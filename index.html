@@ -392,9 +392,14 @@
   <!-- Modal 2.5: Cable Type / Cable Size / Conduit Type Manager -->
   <div id="cableCatalogModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-3 text-xs">
-      <div class="flex items-center justify-between border-b pb-2">
+      <div class="flex items-center justify-between border-b pb-2 gap-2">
         <h3 class="font-bold text-base text-slate-800">🔌 จัดการรายการ ชนิดสาย / ขนาดสาย / ชนิดท่อ</h3>
-        <button id="btnCloseCableCatalogModal" type="button" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnExportCableCatalogCsv" type="button" class="bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold px-2.5 py-1 rounded-lg text-[11px] whitespace-nowrap" title="ส่งออกรายการ ชนิดสาย / ขนาดสาย / ชนิดท่อ เป็น CSV">📤 Export CSV</button>
+          <label for="importCableCatalogCsvInput" class="cursor-pointer bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold px-2.5 py-1 rounded-lg text-[11px] whitespace-nowrap" title="นำเข้ารายการ ชนิดสาย / ขนาดสาย / ชนิดท่อ จาก CSV">📥 Import CSV</label>
+          <input id="importCableCatalogCsvInput" type="file" accept=".csv,text/csv" class="hidden" />
+          <button id="btnCloseCableCatalogModal" type="button" class="text-slate-400 hover:text-slate-600 font-bold pl-1">✕</button>
+        </div>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div class="border rounded-xl p-2.5 space-y-2">
@@ -594,6 +599,7 @@
     }
 
     const FIREBASE_CONFIG_STORAGE_KEY = 'hiroisho_firebase_config_v1';
+    const CATALOG_STORAGE_KEY = 'hiroisho_persistent_catalogs_v1';
     const DEFAULT_FIREBASE_CONFIG = {
       apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
       authDomain: "hiroisho-collab.firebaseapp.com",
@@ -654,6 +660,33 @@
       { id: 'eq6', group: '弱電', code: 'LAN', name: '情報ｺﾝｾﾝﾄ', spec1: 'CAT6', spec2: '1口', spec3: '' }
     ];
 
+    function loadPersistedCatalogs() {
+      try {
+        const raw = localStorage.getItem(CATALOG_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        return parsed;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function savePersistedCatalogs() {
+      try {
+        const payload = {
+          countCatalog: state.countCatalog,
+          cableTypes: state.cableTypes,
+          cableSizes: state.cableSizes,
+          conduitTypes: state.conduitTypes,
+          updatedAt: Date.now()
+        };
+        localStorage.setItem(CATALOG_STORAGE_KEY, JSON.stringify(payload));
+      } catch (_) {}
+    }
+
+    const initialPersisted = loadPersistedCatalogs();
+
     const state = {
       pdfDoc: null,
       pdfArrayBuffer: null,
@@ -679,13 +712,21 @@
       activeZone: '本体',
       activeFloor: '1F',
       activeSubDiv: '屋内',
-      countCatalog: JSON.parse(JSON.stringify(DEFAULT_CATALOG)),
+      countCatalog: Array.isArray(initialPersisted?.countCatalog) && initialPersisted.countCatalog.length > 0
+        ? initialPersisted.countCatalog
+        : JSON.parse(JSON.stringify(DEFAULT_CATALOG)),
       activeEquipGroup: 'ALL',
-      activeEquipId: 'eq1',
+      activeEquipId: (Array.isArray(initialPersisted?.countCatalog) && initialPersisted.countCatalog[0]?.id) || 'eq1',
       editingEquipId: null,
-      cableTypes: [...DEFAULT_CABLE_TYPES],
-      cableSizes: [...DEFAULT_CABLE_SIZES],
-      conduitTypes: [...DEFAULT_CONDUIT_TYPES],
+      cableTypes: Array.isArray(initialPersisted?.cableTypes) && initialPersisted.cableTypes.length > 0
+        ? initialPersisted.cableTypes
+        : [...DEFAULT_CABLE_TYPES],
+      cableSizes: Array.isArray(initialPersisted?.cableSizes) && initialPersisted.cableSizes.length > 0
+        ? initialPersisted.cableSizes
+        : [...DEFAULT_CABLE_SIZES],
+      conduitTypes: Array.isArray(initialPersisted?.conduitTypes) && initialPersisted.conduitTypes.length > 0
+        ? initialPersisted.conduitTypes
+        : [...DEFAULT_CONDUIT_TYPES],
       activeCableType: 'VVF',
       activeCableSize: '2.0-2C',
       activeWiringMethod: 'ｺ',
@@ -999,10 +1040,26 @@
       if (Array.isArray(data.zones)) state.zones = data.zones;
       if (Array.isArray(data.floors)) state.floors = data.floors;
       if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
-      if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
-      if (Array.isArray(data.cableTypes)) state.cableTypes = data.cableTypes;
-      if (Array.isArray(data.cableSizes)) state.cableSizes = data.cableSizes;
-      if (Array.isArray(data.conduitTypes)) state.conduitTypes = data.conduitTypes;
+      let catalogsUpdated = false;
+      if (Array.isArray(data.countCatalog)) {
+        state.countCatalog = data.countCatalog;
+        catalogsUpdated = true;
+      }
+      if (Array.isArray(data.cableTypes)) {
+        state.cableTypes = data.cableTypes;
+        catalogsUpdated = true;
+      }
+      if (Array.isArray(data.cableSizes)) {
+        state.cableSizes = data.cableSizes;
+        catalogsUpdated = true;
+      }
+      if (Array.isArray(data.conduitTypes)) {
+        state.conduitTypes = data.conduitTypes;
+        catalogsUpdated = true;
+      }
+      if (catalogsUpdated) {
+        savePersistedCatalogs();
+      }
       if (data.pageScales) {
         state.pageScales = data.pageScales;
         updateScaleIndicator();
@@ -1061,8 +1118,10 @@
       }
     }
 
-    async function syncRoomMetaToCloud() {
-      if (!state.collab.userId || !state.collab.roomId || !state.collab.isHost) return;
+    async function syncRoomMetaToCloud(allowAnyParticipant = false) {
+      savePersistedCatalogs();
+      if (!state.collab.userId || !state.collab.roomId) return;
+      if (!state.collab.isHost && !allowAnyParticipant) return;
       if (state.collab.transport === 'firebase' && fbDb) {
         try {
           const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', state.collab.roomId);
@@ -1075,13 +1134,21 @@
             zones: state.zones,
             floors: state.floors,
             subDivs: state.subDivs,
+            updatedBy: state.collab.userId,
             updatedAt: Date.now()
           }));
         } catch (err) {
           console.error('Sync room meta error:', err);
         }
       } else if (state.collab.broadcastChannel) {
-        const roomData = buildCurrentRoomPayload(state.collab.roomId);
+        const existingRoom = localRoomsStore.get(state.collab.roomId) || {};
+        const roomData = sanitizeForCloud({
+          ...existingRoom,
+          ...buildCurrentRoomPayload(state.collab.roomId),
+          hostId: state.collab.hostId || existingRoom.hostId || state.collab.userId,
+          updatedBy: state.collab.userId,
+          updatedAt: Date.now()
+        });
         localRoomsStore.set(state.collab.roomId, roomData);
         state.collab.broadcastChannel.postMessage({
           type: 'ROOM_META',
@@ -1633,7 +1700,7 @@
             if (type === 'conduitType') state.activeConduitType = arr[0];
             renderCableCatalogLists();
             syncCableDropdowns();
-            syncRoomMetaToCloud();
+            syncRoomMetaToCloud(true);
           });
         });
       };
@@ -1717,7 +1784,7 @@
           if (delBtn) {
             state.countCatalog = state.countCatalog.filter(x => x.id !== delBtn.dataset.del);
             renderCountCatalog();
-            syncRoomMetaToCloud();
+            syncRoomMetaToCloud(true);
             return;
           }
           state.activeEquipId = card.dataset.id;
@@ -2081,6 +2148,7 @@
         if (Array.isArray(data.cableTypes)) state.cableTypes = data.cableTypes;
         if (Array.isArray(data.cableSizes)) state.cableSizes = data.cableSizes;
         if (Array.isArray(data.conduitTypes)) state.conduitTypes = data.conduitTypes;
+        savePersistedCatalogs();
         if (data.pageScales) state.pageScales = data.pageScales;
         if (Array.isArray(data.annotations)) state.annotations = data.annotations;
         syncZoneFloorDropdowns();
@@ -2358,7 +2426,7 @@
             if (type === 'subDiv') state.activeSubDiv = arr[0];
             renderZoneManagerLists();
             syncZoneFloorDropdowns();
-            syncRoomMetaToCloud();
+            syncRoomMetaToCloud(true);
           });
         });
       };
@@ -2469,7 +2537,7 @@
           document.getElementById('inputNewZone').value = '';
           renderZoneManagerLists();
           syncZoneFloorDropdowns();
-          syncRoomMetaToCloud();
+          syncRoomMetaToCloud(true);
         }
       });
       document.getElementById('btnAddFloor').addEventListener('click', () => {
@@ -2480,7 +2548,7 @@
           document.getElementById('inputNewFloor').value = '';
           renderZoneManagerLists();
           syncZoneFloorDropdowns();
-          syncRoomMetaToCloud();
+          syncRoomMetaToCloud(true);
         }
       });
       document.getElementById('btnAddSubDiv').addEventListener('click', () => {
@@ -2491,17 +2559,76 @@
           document.getElementById('inputNewSubDiv').value = '';
           renderZoneManagerLists();
           syncZoneFloorDropdowns();
-          syncRoomMetaToCloud();
+          syncRoomMetaToCloud(true);
         }
       });
 
-      // Cable & Conduit Catalog Management (Add/Delete)
+      // Cable & Conduit Catalog Management (Add/Delete - persisted for all users)
       document.getElementById('btnOpenCableCatalogModal').addEventListener('click', () => {
         renderCableCatalogLists();
         document.getElementById('cableCatalogModal').classList.remove('hidden');
       });
       document.getElementById('btnCloseCableCatalogModal').addEventListener('click', () => {
         document.getElementById('cableCatalogModal').classList.add('hidden');
+      });
+
+      document.getElementById('btnExportCableCatalogCsv').addEventListener('click', () => {
+        const maxLen = Math.max(state.cableTypes.length, state.cableSizes.length, state.conduitTypes.length);
+        const header = ['CableType', 'CableSize', 'ConduitType'];
+        const lines = [header.join(',')];
+        for (let i = 0; i < maxLen; i++) {
+          const row = [
+            state.cableTypes[i] || '',
+            state.cableSizes[i] || '',
+            state.conduitTypes[i] || ''
+          ].map(v => `"${String(v).replace(/"/g, '""')}"`);
+          lines.push(row.join(','));
+        }
+        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'cable_conduit_catalog.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('ส่งออกรายการ ชนิดสาย / ขนาดสาย / ชนิดท่อ CSV เรียบร้อย');
+      });
+
+      const cableCatalogCsvInput = document.getElementById('importCableCatalogCsvInput');
+      cableCatalogCsvInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const rows = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(r => r.trim());
+          if (rows.length > 1) {
+            const newCableTypes = [];
+            const newCableSizes = [];
+            const newConduitTypes = [];
+            for (let i = 1; i < rows.length; i++) {
+              const cols = rows[i].split(',').map(c => c.replace(/^"|"$/g, '').replace(/""/g, '"').trim());
+              const ct = toHalfWidthKatakana(cols[0] || '');
+              const cs = toHalfWidthKatakana(cols[1] || '');
+              const pt = toHalfWidthKatakana(cols[2] || '');
+              if (ct && !newCableTypes.includes(ct)) newCableTypes.push(ct);
+              if (cs && !newCableSizes.includes(cs)) newCableSizes.push(cs);
+              if (pt && !newConduitTypes.includes(pt)) newConduitTypes.push(pt);
+            }
+            if (newCableTypes.length > 0) state.cableTypes = newCableTypes;
+            if (newCableSizes.length > 0) state.cableSizes = newCableSizes;
+            if (newConduitTypes.length > 0) state.conduitTypes = newConduitTypes;
+            renderCableCatalogLists();
+            syncCableDropdowns();
+            syncRoomMetaToCloud(true);
+            showToast('นำเข้ารายการ ชนิดสาย / ขนาดสาย / ชนิดท่อ CSV เรียบร้อย');
+          } else {
+            showToast('ไม่พบข้อมูลในไฟล์ CSV');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast('ไม่สามารถอ่านไฟล์ CSV ได้');
+        }
+        cableCatalogCsvInput.value = '';
       });
 
       document.getElementById('btnAddCableType').addEventListener('click', () => {
@@ -2512,7 +2639,8 @@
           document.getElementById('inputNewCableType').value = '';
           renderCableCatalogLists();
           syncCableDropdowns();
-          syncRoomMetaToCloud();
+          syncRoomMetaToCloud(true);
+          showToast(`บันทึกชนิดสาย "${v}" สำหรับใช้งานถัดไปเรียบร้อย`);
         }
       });
       document.getElementById('btnAddCableSize').addEventListener('click', () => {
@@ -2523,7 +2651,8 @@
           document.getElementById('inputNewCableSize').value = '';
           renderCableCatalogLists();
           syncCableDropdowns();
-          syncRoomMetaToCloud();
+          syncRoomMetaToCloud(true);
+          showToast(`บันทึกขนาดสาย "${v}" สำหรับใช้งานถัดไปเรียบร้อย`);
         }
       });
       document.getElementById('btnAddConduitType').addEventListener('click', () => {
@@ -2534,7 +2663,8 @@
           document.getElementById('inputNewConduitType').value = '';
           renderCableCatalogLists();
           syncCableDropdowns();
-          syncRoomMetaToCloud();
+          syncRoomMetaToCloud(true);
+          showToast(`บันทึกชนิดท่อ "${v}" สำหรับใช้งานถัดไปเรียบร้อย`);
         }
       });
 
@@ -2549,7 +2679,7 @@
         state.cableTypes = state.cableTypes.filter(x => x !== removed);
         state.activeCableType = state.cableTypes[0];
         syncCableDropdowns();
-        syncRoomMetaToCloud();
+        syncRoomMetaToCloud(true);
         showToast(`ลบชนิดสาย "${removed}" เรียบร้อย`);
       });
 
@@ -2564,7 +2694,7 @@
         state.cableSizes = state.cableSizes.filter(x => x !== removed);
         state.activeCableSize = state.cableSizes[0];
         syncCableDropdowns();
-        syncRoomMetaToCloud();
+        syncRoomMetaToCloud(true);
         showToast(`ลบขนาดสาย "${removed}" เรียบร้อย`);
       });
 
@@ -2579,7 +2709,7 @@
         state.conduitTypes = state.conduitTypes.filter(x => x !== removed);
         state.activeConduitType = state.conduitTypes[0];
         syncCableDropdowns();
-        syncRoomMetaToCloud();
+        syncRoomMetaToCloud(true);
         showToast(`ลบชนิดท่อ "${removed}" เรียบร้อย`);
       });
 
@@ -2636,7 +2766,7 @@
             state.countCatalog = parsed;
             state.activeEquipGroup = 'ALL';
             renderCountCatalog();
-            syncRoomMetaToCloud();
+            syncRoomMetaToCloud(true);
             showToast(`นำเข้ารายการอุปกรณ์ ${parsed.length} รายการเรียบร้อย`);
           }
         }
@@ -2682,7 +2812,8 @@
         renderCountCatalog();
         renderRecentActivity();
         renderCanvas();
-        syncRoomMetaToCloud();
+        syncRoomMetaToCloud(true);
+        showToast(`บันทึกรายการอุปกรณ์ "${code} ${name}" เรียบร้อย`);
       });
 
       document.getElementById('btnCalibrateScale').addEventListener('click', () => {
