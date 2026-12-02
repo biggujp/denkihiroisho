@@ -29,11 +29,11 @@
     </div>
 
     <div class="flex items-center gap-2 shrink-0">
-      <!-- Open PDF -->
-      <label for="pdfFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap">
+      <!-- Open PDF (Supports Multiple Files) -->
+      <label for="pdfFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap" title="เปิดไฟล์ PDF ใหม่ (เลือกพร้อมกันได้หลายไฟล์)">
         <span>📂 เปิดไฟล์ PDF</span>
       </label>
-      <input id="pdfFileInput" type="file" accept="application/pdf" class="hidden" />
+      <input id="pdfFileInput" type="file" accept="application/pdf" multiple class="hidden" />
 
       <!-- Save & Resume Project -->
       <button id="btnSaveProject" type="button" class="bg-amber-600 hover:bg-amber-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap" title="บันทึกไฟล์งาน (.hiroisho.json) เพื่อกลับมาทำต่อภายหลัง (เฉพาะเจ้าของหลักเมื่อแชร์ห้อง)">
@@ -253,6 +253,17 @@
       <!-- Canvas Top Sub-Toolbar -->
       <div class="bg-white border-b border-slate-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs shrink-0 overflow-x-auto">
         <div class="flex items-center gap-1.5 shrink-0">
+          <!-- Multi-PDF File Selector & Revision Controls -->
+          <div id="pdfDocSwitcherBar" class="hidden flex items-center gap-1 bg-indigo-50 border border-indigo-200 rounded-lg px-1.5 py-0.5 shrink-0">
+            <span class="text-[10px] font-bold text-indigo-800 whitespace-nowrap">📄 ไฟล์:</span>
+            <select id="selectActivePdfDoc" class="max-w-[160px] bg-white border border-indigo-200 rounded px-1.5 py-0.5 font-bold text-slate-800 text-[11px] truncate focus:outline-none"></select>
+            <label for="addMorePdfInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-1.5 py-0.5 rounded text-[10px] whitespace-nowrap" title="เพิ่มไฟล์ PDF เข้าโครงการนี้">➕ เพิ่ม PDF</label>
+            <input id="addMorePdfInput" type="file" accept="application/pdf" multiple class="hidden" />
+            <label for="replaceRevPdfInput" class="cursor-pointer bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-1.5 py-0.5 rounded text-[10px] whitespace-nowrap" title="อัปเดตแบบแก้ไข (เปลี่ยนไฟล์ PDF ใหม่โดยเก็บข้อมูลนับ/สายไฟเดิมไว้)">🔄 แบบแก้ไข</label>
+            <input id="replaceRevPdfInput" type="file" accept="application/pdf" class="hidden" />
+            <button id="btnRemoveActivePdfDoc" type="button" class="text-rose-500 hover:text-rose-700 font-bold px-1 text-[11px]" title="ลบไฟล์ PDF นี้ออกจากโครงการ">✕</button>
+          </div>
+
           <button id="btnPrevPage" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold whitespace-nowrap shrink-0">◀ ก่อนหน้า</button>
           <span id="pageIndicator" class="font-bold text-slate-700 px-2 whitespace-nowrap shrink-0">หน้า 1 / 1</span>
           <button id="btnNextPage" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold whitespace-nowrap shrink-0">ถัดไป ▶</button>
@@ -312,7 +323,7 @@
           <div class="bg-white/95 border border-slate-200 rounded-2xl p-6 shadow-xl max-w-md space-y-2">
             <div class="text-3xl">📐</div>
             <div class="font-bold text-base text-slate-800">ยังไม่ได้เปิดไฟล์แบบแปลน PDF</div>
-            <p class="text-xs text-slate-500">กดปุ่ม <b>"📂 เปิดไฟล์ PDF"</b> ด้านบน หรือลากไฟล์ PDF มาวางในพื้นที่นี้เพื่อเริ่มนับอุปกรณ์และเดินสายไฟ</p>
+            <p class="text-xs text-slate-500">กดปุ่ม <b>"📂 เปิดไฟล์ PDF"</b> ด้านบน (เลือกพร้อมกันได้หลายไฟล์) หรือลากไฟล์ PDF มาวางในพื้นที่นี้เพื่อเริ่มนับอุปกรณ์และเดินสายไฟ</p>
           </div>
         </div>
 
@@ -516,7 +527,7 @@
     <div class="bg-white rounded-2xl max-w-6xl w-full h-[85vh] p-5 shadow-2xl flex flex-col text-xs">
       <div class="flex items-center justify-between border-b pb-2.5">
         <div class="flex items-center gap-2">
-          <h3 class="font-bold text-base text-slate-800">📋 拾い書 (ใบถอดแบบรายรายการ)</h3>
+          <h3 class="font-bold text-base text-slate-800">📋 拾い書 (ใบถอดแบบรายรายการรวมทุกไฟล์ PDF)</h3>
           <div class="flex items-center gap-1 ml-2">
             <button type="button" data-tab="equip" class="sched-tab px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold">個数もの(集計)</button>
             <button type="button" data-tab="cable" class="sched-tab px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">ｹｰﾌﾞﾙ(拾い)</button>
@@ -537,7 +548,7 @@
       <div class="flex items-center justify-between border-b pb-2.5">
         <div>
           <h3 class="font-bold text-base text-slate-800">👥 แชร์ไฟล์ทำงานร่วมกัน (共同拾い作業)</h3>
-          <p class="text-[11px] text-slate-500">ร่วมนับอุปกรณ์และเดินสายในไฟล์ PDF เดียวกันแบบเรียลไทม์ (สิทธิ์การ Save งานเป็นของเจ้าของหลักเท่านั้น)</p>
+          <p class="text-[11px] text-slate-500">ร่วมนับอุปกรณ์และเดินสายในโครงการเดียวกันแบบเรียลไทม์ (รองรับหลายไฟล์ PDF และแบบแก้ไข)</p>
         </div>
         <button id="btnCloseShareModal" type="button" class="text-slate-400 hover:text-slate-600 font-bold text-base px-1">✕</button>
       </div>
@@ -602,7 +613,7 @@
         <div class="border border-indigo-200 bg-indigo-50/60 rounded-xl p-3.5 space-y-2">
           <div class="font-bold text-indigo-900 text-xs">1. สร้างห้องแชร์ใหม่ (คุณจะเป็น 👑 เจ้าของหลัก)</div>
           <p class="text-[11px] text-indigo-800 leading-relaxed">
-            เปิดไฟล์ PDF แปลนงานให้เรียบร้อย แล้วกดสร้างห้องเพื่อส่งรหัสให้ทีมงานเข้ามาช่วยนับอุปกรณ์และเดินสาย (เฉพาะคุณเท่านั้นที่กด Save งานได้)
+            เปิดไฟล์ PDF แปลนงาน (1 ไฟล์หรือหลายไฟล์) ให้เรียบร้อย แล้วกดสร้างห้องเพื่อส่งรหัสให้ทีมงานเข้ามาช่วยนับอุปกรณ์และเดินสาย (เฉพาะคุณเท่านั้นที่กด Save งานได้)
           </p>
           <button id="btnCreateShareRoom" type="button" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 rounded-xl shadow whitespace-nowrap">
             👑 สร้างห้องแชร์จากไฟล์ PDF ปัจจุบัน
@@ -612,7 +623,7 @@
         <div class="border border-emerald-200 bg-emerald-50/60 rounded-xl p-3.5 space-y-2">
           <div class="font-bold text-emerald-900 text-xs">2. เข้าร่วมห้องแชร์ของเพื่อน (ในฐานะ 🤝 ผู้ร่วมงาน)</div>
           <p class="text-[11px] text-emerald-800 leading-relaxed">
-            กรอกรหัสห้องที่ได้รับจากเจ้าของหลัก ระบบจะโหลดไฟล์ PDF และซิงค์รายการถอดแบบให้ช่วยกันทำทันที
+            กรอกรหัสห้องที่ได้รับจากเจ้าของหลัก ระบบจะโหลดไฟล์ PDF ทุกไฟล์และซิงค์รายการถอดแบบให้ช่วยกันทำทันที
           </p>
           <div class="flex items-center gap-2">
             <input id="inputJoinRoomCode" type="text" placeholder="กรอกรหัสห้อง เช่น ROOM-XXXX" class="flex-1 min-w-0 border border-emerald-300 rounded-xl px-3 py-2 font-mono font-bold uppercase bg-white" />
@@ -781,6 +792,8 @@
     const persistedCatalogs = loadPersistedCatalogs();
 
     const state = {
+      pdfDocuments: [], // [{ id, fileName, arrayBuffer, pdfDoc, totalPages, revision }]
+      activeDocId: null,
       pdfDoc: null,
       pdfArrayBuffer: null,
       pdfFileName: '',
@@ -863,6 +876,7 @@
         roomId: null,
         role: 'solo',
         unsubRoom: null,
+        unsubDocs: null,
         unsubAnns: null,
         unsubGlobalEquip: null,
         unsubGlobalCable: null
@@ -877,6 +891,108 @@
       box.classList.remove('hidden');
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    function getActiveDoc() {
+      return state.pdfDocuments.find(d => d.id === state.activeDocId) || state.pdfDocuments[0] || null;
+    }
+
+    function getScaleKey(docId, pageNum) {
+      return `${docId || 'doc_default'}::${pageNum}`;
+    }
+
+    function isAnnOnCurrentDocPage(ann) {
+      if (ann.page !== state.currentPage) return false;
+      const curDocId = state.activeDocId || 'doc_default';
+      if (!ann.docId) return state.pdfDocuments.length <= 1 || curDocId === state.pdfDocuments[0]?.id;
+      return ann.docId === curDocId;
+    }
+
+    function syncPdfDocSwitcherUI() {
+      const bar = document.getElementById('pdfDocSwitcherBar');
+      const sel = document.getElementById('selectActivePdfDoc');
+      const delBtn = document.getElementById('btnRemoveActivePdfDoc');
+      if (!bar || !sel) return;
+      if (state.pdfDocuments.length === 0) {
+        bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+      sel.innerHTML = state.pdfDocuments.map((d, i) => {
+        const revTag = d.revision && d.revision > 1 ? ` [Rev.${d.revision}]` : '';
+        return `<option value="${d.id}">${i + 1}. ${d.fileName}${revTag} (${d.totalPages}p)</option>`;
+      }).join('');
+      if (state.activeDocId) sel.value = state.activeDocId;
+      if (delBtn) delBtn.classList.toggle('hidden', state.pdfDocuments.length <= 1);
+    }
+
+    async function switchActivePdfDocument(docId, targetPage = 1, preserveView = false) {
+      const docObj = state.pdfDocuments.find(d => d.id === docId);
+      if (!docObj) return;
+      if (!docObj.pdfDoc && docObj.arrayBuffer) {
+        const task = pdfjsLib.getDocument({ data: new Uint8Array(docObj.arrayBuffer.slice(0)) });
+        docObj.pdfDoc = await task.promise;
+        docObj.totalPages = docObj.pdfDoc.numPages;
+      }
+      state.activeDocId = docObj.id;
+      state.pdfDoc = docObj.pdfDoc;
+      state.pdfArrayBuffer = docObj.arrayBuffer;
+      state.pdfFileName = docObj.fileName;
+      state.totalPages = docObj.totalPages;
+      state.currentPage = Math.max(1, Math.min(docObj.totalPages, targetPage || 1));
+      state.currentPolyline = [];
+      updatePolylineTouchBar();
+      selectAnnotation(null);
+      document.getElementById('emptyStateOverlay').classList.add('hidden');
+      syncPdfDocSwitcherUI();
+      await renderPdfPage(state.currentPage);
+      renderCountCatalog();
+      if (!preserveView) fitPageToViewport();
+    }
+
+    async function syncPdfDocToCloud(docObj) {
+      if (!docObj || !docObj.arrayBuffer) return;
+      if (state.collab.bc && state.collab.roomId) {
+        state.collab.bc.postMessage({
+          type: 'upsert_pdf_doc',
+          roomId: state.collab.roomId,
+          senderId: state.collab.userId,
+          docMeta: {
+            id: docObj.id,
+            fileName: docObj.fileName,
+            revision: docObj.revision || 1,
+            pdfBytes: Array.from(new Uint8Array(docObj.arrayBuffer))
+          }
+        });
+      }
+      if (state.collab.db && state.collab.roomId) {
+        try {
+          if (docObj.arrayBuffer.byteLength > 680 * 1024) {
+            showToast(`ไฟล์ "${docObj.fileName}" มีขนาดเกิน 680KB จึงไม่สามารถซิงค์ข้ามเครื่องอัตโนมัติได้`);
+            return;
+          }
+          const docRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', `room_${state.collab.roomId}_docs`, docObj.id);
+          await setDoc(docRef, {
+            id: docObj.id,
+            fileName: docObj.fileName,
+            revision: docObj.revision || 1,
+            pdfBase64: arrayBufferToBase64(docObj.arrayBuffer),
+            updatedAt: Date.now()
+          });
+        } catch (e) {}
+      }
+    }
+
+    async function removePdfDocFromCloud(docId) {
+      if (state.collab.bc && state.collab.roomId) {
+        state.collab.bc.postMessage({ type: 'delete_pdf_doc', roomId: state.collab.roomId, docId, senderId: state.collab.userId });
+      }
+      if (state.collab.db && state.collab.roomId) {
+        try {
+          const docRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', `room_${state.collab.roomId}_docs`, docId);
+          await deleteDoc(docRef);
+        } catch (e) {}
+      }
     }
 
     function parseFirebaseConfigInput(rawText) {
@@ -1007,6 +1123,7 @@
     function subscribeToRoomRealtime(roomId) {
       if (!state.collab.db) return;
       if (state.collab.unsubRoom) state.collab.unsubRoom();
+      if (state.collab.unsubDocs) state.collab.unsubDocs();
       if (state.collab.unsubAnns) state.collab.unsubAnns();
 
       const handleSnapshotError = (err) => {
@@ -1023,6 +1140,50 @@
         if (data.catalogs) applyRemoteCatalogs(data.catalogs);
         updateScaleIndicator();
         renderCanvas();
+      }, handleSnapshotError);
+
+      const docsCol = collection(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', `room_${roomId}_docs`);
+      state.collab.unsubDocs = onSnapshot(docsCol, async (snap) => {
+        let changed = false;
+        const remoteIds = new Set();
+        for (const d of snap.docs) {
+          const item = d.data();
+          remoteIds.add(item.id);
+          const existing = state.pdfDocuments.find(x => x.id === item.id);
+          if (!existing || existing.revision !== (item.revision || 1) || existing.fileName !== item.fileName) {
+            if (item.pdfBase64) {
+              const buf = base64ToArrayBuffer(item.pdfBase64);
+              const task = pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) });
+              const pdfDoc = await task.promise;
+              if (existing) {
+                existing.fileName = item.fileName;
+                existing.revision = item.revision || 1;
+                existing.arrayBuffer = buf;
+                existing.pdfDoc = pdfDoc;
+                existing.totalPages = pdfDoc.numPages;
+              } else {
+                state.pdfDocuments.push({
+                  id: item.id,
+                  fileName: item.fileName,
+                  revision: item.revision || 1,
+                  arrayBuffer: buf,
+                  pdfDoc,
+                  totalPages: pdfDoc.numPages
+                });
+              }
+              changed = true;
+            }
+          }
+        }
+        if (remoteIds.size > 0 && state.pdfDocuments.length > remoteIds.size) {
+          state.pdfDocuments = state.pdfDocuments.filter(x => remoteIds.has(x.id));
+          changed = true;
+        }
+        if (changed && state.pdfDocuments.length > 0) {
+          syncPdfDocSwitcherUI();
+          const targetId = state.pdfDocuments.some(x => x.id === state.activeDocId) ? state.activeDocId : state.pdfDocuments[0].id;
+          await switchActivePdfDocument(targetId, state.currentPage, true);
+        }
       }, handleSnapshotError);
 
       const annsCol = collection(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', `room_${roomId}_anns`);
@@ -1110,7 +1271,7 @@
     async function initCollabBackend() {
       if (typeof BroadcastChannel !== 'undefined' && !state.collab.bc) {
         state.collab.bc = new BroadcastChannel('hiroisho_collab_channel_v1');
-        state.collab.bc.onmessage = (ev) => {
+        state.collab.bc.onmessage = async (ev) => {
           const msg = ev.data;
           if (!msg || msg.senderId === state.collab.userId) return;
           if (msg.type === 'global_equip_update' && Array.isArray(msg.countCatalog)) {
@@ -1122,8 +1283,13 @@
               type: 'room_snapshot',
               roomId: state.collab.roomId,
               senderId: state.collab.userId,
-              pdfFileName: state.pdfFileName,
-              pdfBytes: state.pdfArrayBuffer ? Array.from(new Uint8Array(state.pdfArrayBuffer)) : null,
+              activeDocId: state.activeDocId,
+              pdfDocs: state.pdfDocuments.map(d => ({
+                id: d.id,
+                fileName: d.fileName,
+                revision: d.revision || 1,
+                pdfBytes: d.arrayBuffer ? Array.from(new Uint8Array(d.arrayBuffer)) : null
+              })),
               annotations: state.annotations,
               pageScales: state.pageScales,
               catalogs: {
@@ -1134,7 +1300,40 @@
               }
             });
           } else if (state.collab.roomId && msg.roomId === state.collab.roomId) {
-            if (msg.type === 'upsert_ann' && msg.ann) {
+            if (msg.type === 'upsert_pdf_doc' && msg.docMeta && msg.docMeta.pdfBytes) {
+              const buf = new Uint8Array(msg.docMeta.pdfBytes).buffer;
+              const task = pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) });
+              const pdfDoc = await task.promise;
+              const existing = state.pdfDocuments.find(d => d.id === msg.docMeta.id);
+              if (existing) {
+                existing.fileName = msg.docMeta.fileName;
+                existing.revision = msg.docMeta.revision || 1;
+                existing.arrayBuffer = buf;
+                existing.pdfDoc = pdfDoc;
+                existing.totalPages = pdfDoc.numPages;
+              } else {
+                state.pdfDocuments.push({
+                  id: msg.docMeta.id,
+                  fileName: msg.docMeta.fileName,
+                  revision: msg.docMeta.revision || 1,
+                  arrayBuffer: buf,
+                  pdfDoc,
+                  totalPages: pdfDoc.numPages
+                });
+              }
+              syncPdfDocSwitcherUI();
+              if (state.activeDocId === msg.docMeta.id) {
+                await switchActivePdfDocument(msg.docMeta.id, state.currentPage, true);
+              }
+              showToast(`อัปเดตไฟล์ PDF "${msg.docMeta.fileName}" จากทีมงาน`);
+            } else if (msg.type === 'delete_pdf_doc' && msg.docId) {
+              state.pdfDocuments = state.pdfDocuments.filter(d => d.id !== msg.docId);
+              state.annotations = state.annotations.filter(a => a.docId !== msg.docId);
+              syncPdfDocSwitcherUI();
+              if (state.activeDocId === msg.docId && state.pdfDocuments.length > 0) {
+                await switchActivePdfDocument(state.pdfDocuments[0].id, 1, false);
+              }
+            } else if (msg.type === 'upsert_ann' && msg.ann) {
               const idx = state.annotations.findIndex(a => a.id === msg.ann.id);
               if (idx >= 0) state.annotations[idx] = msg.ann;
               else state.annotations.push(msg.ann);
@@ -1196,7 +1395,7 @@
     }
 
     async function createShareRoom() {
-      if (!state.pdfArrayBuffer) {
+      if (state.pdfDocuments.length === 0 && !state.pdfArrayBuffer) {
         showToast('กรุณาเปิดไฟล์ PDF ก่อนสร้างห้องแชร์ครับ');
         return;
       }
@@ -1210,21 +1409,35 @@
 
       if (state.collab.db) {
         try {
-          if (state.pdfArrayBuffer.byteLength > 680 * 1024) {
-            showToast('ไฟล์ PDF มีขนาดใหญ่เกิน 680KB สำหรับ Firestore กรุณาลดขนาดไฟล์ PDF ก่อนสร้างห้องข้ามเครื่อง');
-            return;
+          for (const d of state.pdfDocuments) {
+            if (d.arrayBuffer && d.arrayBuffer.byteLength > 680 * 1024) {
+              showToast(`ไฟล์ "${d.fileName}" มีขนาดเกิน 680KB สำหรับ Firestore กรุณาลดขนาดไฟล์ PDF ก่อนสร้างห้องข้ามเครื่อง`);
+              return;
+            }
           }
-          const pdfB64 = arrayBufferToBase64(state.pdfArrayBuffer);
+          const primaryDoc = getActiveDoc();
+          const pdfB64 = primaryDoc?.arrayBuffer ? arrayBufferToBase64(primaryDoc.arrayBuffer) : '';
           const roomRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'rooms', roomId);
           await setDoc(roomRef, {
             roomId,
             hostId: state.collab.userId,
+            activeDocId: state.activeDocId,
             pdfFileName: state.pdfFileName,
             pdfBase64: pdfB64,
             pageScales: state.pageScales,
             catalogs,
             createdAt: Date.now()
           });
+          for (const d of state.pdfDocuments) {
+            const docRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', `room_${roomId}_docs`, d.id);
+            await setDoc(docRef, {
+              id: d.id,
+              fileName: d.fileName,
+              revision: d.revision || 1,
+              pdfBase64: arrayBufferToBase64(d.arrayBuffer),
+              updatedAt: Date.now()
+            });
+          }
           for (const ann of state.annotations) {
             const annRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', `room_${roomId}_anns`, ann.id);
             await setDoc(annRef, ann);
@@ -1239,7 +1452,7 @@
       state.collab.roomId = roomId;
       state.collab.role = 'host';
       updateShareModalUI();
-      showToast(`สร้างห้องแชร์ ${roomId} สำเร็จ!`);
+      showToast(`สร้างห้องแชร์ ${roomId} (${state.pdfDocuments.length} ไฟล์ PDF) สำเร็จ!`);
     }
 
     async function joinShareRoom(rawCode) {
@@ -1258,14 +1471,27 @@
             return;
           }
           const data = snap.data();
+          state.pdfDocuments = [];
           if (data.pdfBase64) {
             const buf = base64ToArrayBuffer(data.pdfBase64);
-            await loadPdfFromArrayBuffer(buf, data.pdfFileName || `${roomId}.pdf`, true);
+            const task = pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) });
+            const pdfDoc = await task.promise;
+            state.pdfDocuments.push({
+              id: data.activeDocId || 'doc_primary',
+              fileName: data.pdfFileName || `${roomId}.pdf`,
+              revision: 1,
+              arrayBuffer: buf,
+              pdfDoc,
+              totalPages: pdfDoc.numPages
+            });
           }
           if (data.pageScales) state.pageScales = data.pageScales;
           if (data.catalogs) applyRemoteCatalogs(data.catalogs);
           state.collab.roomId = roomId;
           state.collab.role = data.hostId === state.collab.userId ? 'host' : 'collaborator';
+          if (state.pdfDocuments.length > 0) {
+            await switchActivePdfDocument(state.pdfDocuments[0].id, 1, false);
+          }
           subscribeToRoomRealtime(roomId);
           updateScaleIndicator();
           updateShareModalUI();
@@ -1280,21 +1506,36 @@
       if (state.collab.bc) {
         state.collab.roomId = roomId;
         state.collab.role = 'collaborator';
-        const onSnapMsg = (ev) => {
+        const onSnapMsg = async (ev) => {
           const msg = ev.data;
           if (msg && msg.type === 'room_snapshot' && msg.roomId === roomId) {
             state.collab.bc.removeEventListener('message', onSnapMsg);
-            if (msg.pdfBytes) {
-              const buf = new Uint8Array(msg.pdfBytes).buffer;
-              loadPdfFromArrayBuffer(buf, msg.pdfFileName || `${roomId}.pdf`, true).then(() => {
-                state.annotations = msg.annotations || [];
-                state.pageScales = msg.pageScales || {};
-                if (msg.catalogs) applyRemoteCatalogs(msg.catalogs);
-                updateScaleIndicator();
-                renderRecentActivity();
-                renderCanvas();
-              });
+            state.pdfDocuments = [];
+            if (Array.isArray(msg.pdfDocs) && msg.pdfDocs.length > 0) {
+              for (const d of msg.pdfDocs) {
+                if (!d.pdfBytes) continue;
+                const buf = new Uint8Array(d.pdfBytes).buffer;
+                const task = pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) });
+                const pdfDoc = await task.promise;
+                state.pdfDocuments.push({
+                  id: d.id,
+                  fileName: d.fileName,
+                  revision: d.revision || 1,
+                  arrayBuffer: buf,
+                  pdfDoc,
+                  totalPages: pdfDoc.numPages
+                });
+              }
             }
+            state.annotations = msg.annotations || [];
+            state.pageScales = msg.pageScales || {};
+            if (msg.catalogs) applyRemoteCatalogs(msg.catalogs);
+            if (state.pdfDocuments.length > 0) {
+              await switchActivePdfDocument(msg.activeDocId || state.pdfDocuments[0].id, 1, false);
+            }
+            updateScaleIndicator();
+            renderRecentActivity();
+            renderCanvas();
           }
         };
         state.collab.bc.addEventListener('message', onSnapMsg);
@@ -1306,6 +1547,7 @@
 
     function leaveShareRoom() {
       if (state.collab.unsubRoom) { state.collab.unsubRoom(); state.collab.unsubRoom = null; }
+      if (state.collab.unsubDocs) { state.collab.unsubDocs(); state.collab.unsubDocs = null; }
       if (state.collab.unsubAnns) { state.collab.unsubAnns(); state.collab.unsubAnns = null; }
       state.collab.roomId = null;
       state.collab.role = 'solo';
@@ -1314,12 +1556,18 @@
     }
 
     function getCurrentScale() {
-      if (!state.pageScales[state.currentPage]) {
-        const denom = 100;
-        const metersPerPdfPt = (0.352777778 / 1000) * denom;
-        state.pageScales[state.currentPage] = { denom, metersPerPdfPt };
+      const key = getScaleKey(state.activeDocId, state.currentPage);
+      if (!state.pageScales[key]) {
+        const legacy = state.pageScales[state.currentPage];
+        if (legacy && typeof legacy === 'object') {
+          state.pageScales[key] = { ...legacy };
+        } else {
+          const denom = 100;
+          const metersPerPdfPt = (0.352777778 / 1000) * denom;
+          state.pageScales[key] = { denom, metersPerPdfPt };
+        }
       }
-      return state.pageScales[state.currentPage];
+      return state.pageScales[key];
     }
 
     function updateScaleIndicator() {
@@ -1333,7 +1581,8 @@
     function updateSubtitle() {
       const el = document.getElementById('fileInfoSubtitle');
       if (!el) return;
-      const filePart = state.pdfFileName ? `${state.pdfFileName} (หน้า ${state.currentPage}/${state.totalPages})` : 'ยังไม่ได้เปิดไฟล์ PDF';
+      const docCountInfo = state.pdfDocuments.length > 1 ? ` [${state.pdfDocuments.length} ไฟล์]` : '';
+      const filePart = state.pdfFileName ? `${state.pdfFileName}${docCountInfo} (หน้า ${state.currentPage}/${state.totalPages})` : 'ยังไม่ได้เปิดไฟล์ PDF';
       el.textContent = `${state.activeZone} • ${state.activeFloor} • ${state.activeSubDiv} | ${filePart}`;
     }
 
@@ -1351,1146 +1600,12 @@
       };
     }
 
-    function getCadScaleMetrics() {
-      const sc = getCurrentScale();
-      const scaleRatio = Math.max(0.5, (sc.denom || 100) / 100);
-      const baseLineWidth = 0.85 * scaleRatio;
-      const markerRadiusPx = 2.38 * scaleRatio;
-      const endpointRadiusPx = 1.48 * scaleRatio;
-      const fontSizePx = 5.4 * scaleRatio;
-      return { scaleRatio, baseLineWidth, markerRadiusPx, endpointRadiusPx, fontSizePx };
-    }
-
-    function formatAnnotationTagText(ann) {
-      if (ann.type === 'count') {
-        const base = ann.code || ann.name || '';
-        const qty = Math.max(1, Number(ann.qty || 1));
-        return qty > 1 ? `${base}×${qty}` : base;
-      }
-      const lenStr = Number(ann.totalLengthM || 0).toFixed(2) + 'm';
-      const prefix = ann.type === 'riser' ? (ann.riserDir || '↑') : '';
-      const wm = ann.wiringMethod || '';
-      const cm = ann.conduitMethod || '';
-      const hasConduit = Number(ann.conduitCount || 0) > 0 || wm === 'PF' || wm === 'ｶ';
-      const methodPart = (hasConduit && cm) ? `${wm}､${cm}` : wm;
-      return `${prefix}${lenStr} ${methodPart}`.trim();
-    }
-
-    function getCadDashPattern(ann, baseLineWidth) {
-      const wm = ann.wiringMethod || '';
-      const cm = ann.conduitMethod || '';
-      const hasConduit = Number(ann.conduitCount || 0) > 0 || wm === 'PF' || wm === 'ｶ';
-      const unit = Math.max(2, baseLineWidth * 4.5);
-
-      if (wm === 'ﾄﾞ' || (hasConduit && cm === 'ﾄﾞ')) {
-        const s = unit * 2.0;
-        return [s * 3.2, s * 0.9, s * 0.45, s * 0.9, s * 0.45, s * 0.9];
-      }
-      if (hasConduit && (cm === 'ﾛ' || cm === 'ﾛﾄ')) {
-        const s = unit * 0.5;
-        return [s * 2.4, s * 1.4];
-      }
-      if (wm === 'ｺ' || wm === 'ﾗ') {
-        const s = unit * 1.0;
-        return [s * 2.8, s * 1.1, s * 0.4, s * 1.1];
-      }
-      return [];
-    }
-
-    function getAnnotationAnchorPdf(ann) {
-      if (ann.type === 'count' || ann.type === 'riser') {
-        return { x: ann.x, y: ann.y };
-      }
-      if (ann.type === 'horizontal' && Array.isArray(ann.points) && ann.points.length > 0) {
-        const midIdx = Math.floor(ann.points.length / 2);
-        if (ann.points.length >= 2) {
-          const p1 = ann.points[midIdx - 1];
-          const p2 = ann.points[midIdx];
-          return { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
-        }
-        return { ...ann.points[0] };
-      }
-      return { x: 0, y: 0 };
-    }
-
-    function getTagBoxPdf(ann) {
-      const m = getCadScaleMetrics();
-      const anchor = getAnnotationAnchorPdf(ann);
-      const off = ann.tagOffset || { x: 0, y: 0 };
-      const text = formatAnnotationTagText(ann);
-      const charW = m.fontSizePx * 0.62;
-      const w = Math.max(m.fontSizePx * 1.4, text.length * charW + m.fontSizePx * 0.4);
-      const h = m.fontSizePx * 1.25;
-      const clearance = ann.type === 'horizontal'
-        ? (m.baseLineWidth * 1.6 + m.fontSizePx * 0.25)
-        : (m.markerRadiusPx * 1.35 + m.fontSizePx * 0.25);
-      const x = anchor.x - w / 2 + off.x;
-      const y = anchor.y - h - clearance + off.y;
-      return { x, y, w, h, text, anchor };
-    }
-
-    function resizeCanvas() {
-      if (!canvas || !viewportEl) return;
-      const rect = viewportEl.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      renderCanvas();
-    }
-
-    function fitPageToViewport() {
-      if (!viewportEl) return;
-      const rect = viewportEl.getBoundingClientRect();
-      if (!state.pdfDoc || !state.pdfPageWidth || !state.pdfPageHeight) {
-        state.zoom = 1;
-        state.panX = 40;
-        state.panY = 40;
-        document.getElementById('zoomLabel').textContent = '100%';
-        renderCanvas();
-        return;
-      }
-      const pad = 32;
-      const zx = (rect.width - pad * 2) / state.pdfPageWidth;
-      const zy = (rect.height - pad * 2) / state.pdfPageHeight;
-      state.zoom = Math.max(0.15, Math.min(4, Math.min(zx, zy)));
-      state.panX = (rect.width - state.pdfPageWidth * state.zoom) / 2;
-      state.panY = (rect.height - state.pdfPageHeight * state.zoom) / 2;
-      document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
-      renderCanvas();
-    }
-
-    async function renderPdfPage(pageNum) {
-      if (!state.pdfDoc) return;
-      state.pageRendering = true;
-      const page = await state.pdfDoc.getPage(pageNum);
-      const baseViewport = page.getViewport({ scale: 1 });
-      state.pdfPageWidth = baseViewport.width;
-      state.pdfPageHeight = baseViewport.height;
-
-      const quality = Number(document.getElementById('selectPdfQuality')?.value || 1);
-      state.pdfRenderScale = quality;
-      const renderViewport = page.getViewport({ scale: quality });
-      state.pdfCanvas.width = Math.floor(renderViewport.width);
-      state.pdfCanvas.height = Math.floor(renderViewport.height);
-      const pctx = state.pdfCanvas.getContext('2d');
-      pctx.clearRect(0, 0, state.pdfCanvas.width, state.pdfCanvas.height);
-      await page.render({ canvasContext: pctx, viewport: renderViewport }).promise;
-
-      state.pageRendering = false;
-      document.getElementById('pageIndicator').textContent = `หน้า ${state.currentPage} / ${state.totalPages}`;
-      updateScaleIndicator();
-      updateSubtitle();
-      renderRecentActivity();
-      renderCanvas();
-    }
-
-    async function loadPdfFromArrayBuffer(arrayBuffer, fileName, preserveView = false) {
-      state.pdfArrayBuffer = arrayBuffer.slice(0);
-      state.pdfFileName = fileName || 'drawing.pdf';
-      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
-      state.pdfDoc = await loadingTask.promise;
-      state.totalPages = state.pdfDoc.numPages;
-      state.currentPage = 1;
-      document.getElementById('emptyStateOverlay').classList.add('hidden');
-      await renderPdfPage(1);
-      if (!preserveView) fitPageToViewport();
-    }
-
-    function renderCanvas() {
-      if (!canvas || !ctx || !viewportEl) return;
-      const rect = viewportEl.getBoundingClientRect();
-      ctx.clearRect(0, 0, rect.width, rect.height);
-
-      if (!state.pdfDoc) return;
-
-      ctx.save();
-      ctx.translate(state.panX, state.panY);
-      ctx.scale(state.zoom, state.zoom);
-
-      // Draw PDF sheet shadow & page
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.18)';
-      ctx.shadowBlur = 16 / state.zoom;
-      ctx.fillRect(0, 0, state.pdfPageWidth, state.pdfPageHeight);
-      ctx.shadowBlur = 0;
-
-      if (state.pdfCanvas.width > 0 && state.pdfCanvas.height > 0) {
-        ctx.drawImage(state.pdfCanvas, 0, 0, state.pdfPageWidth, state.pdfPageHeight);
-      }
-
-      const m = getCadScaleMetrics();
-      const pageAnns = state.annotations.filter(a => a.page === state.currentPage);
-
-      for (const ann of pageAnns) {
-        if (ann.type === 'count' && !state.layerVisibility.count) continue;
-        if (ann.type === 'horizontal' && !state.layerVisibility.horizontal) continue;
-        if (ann.type === 'riser' && !state.layerVisibility.riser) continue;
-
-        const isSelected = ann.id === state.selectedAnnId;
-        ctx.save();
-        ctx.globalAlpha = 0.85;
-        ctx.strokeStyle = ann.color || '#dc2626';
-        ctx.fillStyle = ann.color || '#dc2626';
-        ctx.lineWidth = isSelected ? m.baseLineWidth * 2.2 : m.baseLineWidth;
-
-        if (ann.type === 'count') {
-          ctx.beginPath();
-          ctx.arc(ann.x, ann.y, m.markerRadiusPx, 0, Math.PI * 2);
-          ctx.fill();
-          if (isSelected) {
-            ctx.strokeStyle = '#0ea5e9';
-            ctx.lineWidth = m.baseLineWidth * 1.5;
-            ctx.beginPath();
-            ctx.arc(ann.x, ann.y, m.markerRadiusPx * 1.65, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-        } else if (ann.type === 'horizontal' && Array.isArray(ann.points) && ann.points.length >= 2) {
-          ctx.setLineDash(getCadDashPattern(ann, m.baseLineWidth));
-          ctx.beginPath();
-          ctx.moveTo(ann.points[0].x, ann.points[0].y);
-          for (let i = 1; i < ann.points.length; i++) {
-            ctx.lineTo(ann.points[i].x, ann.points[i].y);
-          }
-          ctx.stroke();
-          ctx.setLineDash([]);
-
-          for (const pt of ann.points) {
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, m.endpointRadiusPx, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } else if (ann.type === 'riser') {
-          const r = m.markerRadiusPx * 1.15;
-          ctx.beginPath();
-          ctx.arc(ann.x, ann.y, r, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        if (state.layerVisibility.tags) {
-          const box = getTagBoxPdf(ann);
-          ctx.setLineDash([]);
-          if (isSelected) {
-            ctx.save();
-            ctx.globalAlpha = 0.7;
-            ctx.strokeStyle = '#0284c7';
-            ctx.lineWidth = m.baseLineWidth * 0.7;
-            ctx.setLineDash([2, 2]);
-            ctx.strokeRect(box.x, box.y, box.w, box.h);
-            ctx.restore();
-          }
-
-          ctx.globalAlpha = 0.92;
-          ctx.fillStyle = ann.color || '#dc2626';
-          ctx.font = `bold ${m.fontSizePx}px "MS Gothic", "ＭＳ ゴシック", monospace`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(box.text, box.x + box.w / 2, box.y + box.h / 2);
-          ctx.textAlign = 'left';
-        }
-
-        ctx.restore();
-      }
-
-      // Active polyline preview
-      if (state.mode === 'horizontal' && state.currentPolyline.length > 0) {
-        ctx.save();
-        ctx.strokeStyle = state.activeColor;
-        ctx.fillStyle = state.activeColor;
-        ctx.lineWidth = m.baseLineWidth;
-        const previewAnn = {
-          wiringMethod: state.activeWiringMethod,
-          conduitMethod: state.activeConduitMethod,
-          conduitCount: Number(document.getElementById('inputConduitCount')?.value || 0)
-        };
-        ctx.setLineDash(getCadDashPattern(previewAnn, m.baseLineWidth));
-        ctx.beginPath();
-        ctx.moveTo(state.currentPolyline[0].x, state.currentPolyline[0].y);
-        for (let i = 1; i < state.currentPolyline.length; i++) {
-          ctx.lineTo(state.currentPolyline[i].x, state.currentPolyline[i].y);
-        }
-        if (state.mousePdfPos) {
-          ctx.lineTo(state.mousePdfPos.x, state.mousePdfPos.y);
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-        for (const pt of state.currentPolyline) {
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, m.endpointRadiusPx, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // Calibration line preview
-      if (state.calibMode && state.calibPoints.length > 0) {
-        ctx.save();
-        ctx.strokeStyle = '#f59e0b';
-        ctx.fillStyle = '#f59e0b';
-        ctx.lineWidth = m.baseLineWidth * 1.8;
-        ctx.beginPath();
-        ctx.arc(state.calibPoints[0].x, state.calibPoints[0].y, m.markerRadiusPx * 1.4, 0, Math.PI * 2);
-        ctx.fill();
-        if (state.mousePdfPos) {
-          ctx.beginPath();
-          ctx.moveTo(state.calibPoints[0].x, state.calibPoints[0].y);
-          ctx.lineTo(state.mousePdfPos.x, state.mousePdfPos.y);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      ctx.restore();
-    }
-
-    function updatePolylineTouchBar() {
-      const bar = document.getElementById('polylineTouchBar');
-      if (!bar) return;
-      if (state.mode === 'horizontal' && state.currentPolyline.length > 0) {
-        bar.classList.remove('hidden');
-      } else {
-        bar.classList.add('hidden');
-      }
-    }
-
-    function syncZoneFloorDropdowns() {
-      const zSel = document.getElementById('selectZone');
-      const fSel = document.getElementById('selectFloor');
-      const sSel = document.getElementById('selectSubDiv');
-      if (zSel) {
-        zSel.innerHTML = state.zones.map(z => `<option value="${z}">${z}</option>`).join('');
-        zSel.value = state.activeZone;
-      }
-      if (fSel) {
-        fSel.innerHTML = state.floors.map(f => `<option value="${f}">${f}</option>`).join('');
-        fSel.value = state.activeFloor;
-      }
-      if (sSel) {
-        sSel.innerHTML = state.subDivs.map(s => `<option value="${s}">${s}</option>`).join('');
-        sSel.value = state.activeSubDiv;
-      }
-      updateSubtitle();
-    }
-
-    function renderZoneManagerLists() {
-      const renderList = (elId, arr, onDel) => {
-        const el = document.getElementById(elId);
-        if (!el) return;
-        el.innerHTML = arr.map((item, idx) => `
-          <div class="flex items-center justify-between bg-slate-50 px-2 py-1 rounded border border-slate-200">
-            <span class="font-semibold truncate">${item}</span>
-            <button type="button" data-idx="${idx}" class="del-item text-rose-500 hover:text-rose-700 font-bold px-1">✕</button>
-          </div>
-        `).join('');
-        el.querySelectorAll('.del-item').forEach(btn => {
-          btn.addEventListener('click', () => onDel(Number(btn.dataset.idx)));
-        });
-      };
-
-      renderList('listZones', state.zones, (idx) => {
-        if (state.zones.length <= 1) return showToast('ต้องมีอย่างน้อย 1 อาคาร');
-        state.zones.splice(idx, 1);
-        if (!state.zones.includes(state.activeZone)) state.activeZone = state.zones[0];
-        syncZoneFloorDropdowns();
-        renderZoneManagerLists();
-      });
-
-      renderList('listFloors', state.floors, (idx) => {
-        if (state.floors.length <= 1) return showToast('ต้องมีอย่างน้อย 1 ชั้น');
-        state.floors.splice(idx, 1);
-        if (!state.floors.includes(state.activeFloor)) state.activeFloor = state.floors[0];
-        syncZoneFloorDropdowns();
-        renderZoneManagerLists();
-      });
-
-      renderList('listSubDivs', state.subDivs, (idx) => {
-        if (state.subDivs.length <= 1) return showToast('ต้องมีอย่างน้อย 1 พื้นที่');
-        state.subDivs.splice(idx, 1);
-        if (!state.subDivs.includes(state.activeSubDiv)) state.activeSubDiv = state.subDivs[0];
-        syncZoneFloorDropdowns();
-        renderZoneManagerLists();
-      });
-    }
-
-    function renderColorPalette() {
-      const wrap = document.getElementById('colorPalette');
-      if (!wrap) return;
-      wrap.innerHTML = COLOR_PALETTE.map(c => `
-        <button type="button" data-color="${c}" class="w-5 h-5 rounded-full border-2 transition transform ${state.activeColor === c ? 'border-slate-900 scale-115 shadow' : 'border-white opacity-80 hover:opacity-100'}" style="background-color:${c}"></button>
-      `).join('');
-      wrap.querySelectorAll('button').forEach(btn => {
-        btn.addEventListener('click', () => {
-          state.activeColor = btn.dataset.color;
-          renderColorPalette();
-          renderCanvas();
-        });
-      });
-    }
-
-    function renderCountCatalog() {
-      const groupSel = document.getElementById('selectEquipGroupFilter');
-      const listEl = document.getElementById('countCatalogList');
-      const datalistEl = document.getElementById('equipGroupDatalist');
-      if (!listEl) return;
-
-      const groups = Array.from(new Set(state.countCatalog.map(e => e.group || 'ทั่วไป')));
-      if (groupSel) {
-        groupSel.innerHTML = `<option value="ALL">ทุก Group (${state.countCatalog.length})</option>` +
-          groups.map(g => `<option value="${g}">${g}</option>`).join('');
-        if (state.activeEquipGroup !== 'ALL' && !groups.includes(state.activeEquipGroup)) {
-          state.activeEquipGroup = 'ALL';
-        }
-        groupSel.value = state.activeEquipGroup;
-      }
-      if (datalistEl) {
-        datalistEl.innerHTML = groups.map(g => `<option value="${g}"></option>`).join('');
-      }
-
-      const rawQ = (state.equipSearchQuery || '').trim().toLowerCase();
-      const halfQ = toHalfWidthKatakana(rawQ).toLowerCase();
-
-      const filtered = state.countCatalog.filter(eq => {
-        if (state.activeEquipGroup !== 'ALL' && (eq.group || 'ทั่วไป') !== state.activeEquipGroup) return false;
-        if (!rawQ) return true;
-        const hay = `${eq.code} ${eq.name} ${eq.group} ${eq.spec1} ${eq.spec2} ${eq.spec3}`.toLowerCase();
-        const hayHalf = toHalfWidthKatakana(hay).toLowerCase();
-        return hay.includes(rawQ) || hayHalf.includes(halfQ);
-      });
-
-      if (filtered.length === 0) {
-        listEl.innerHTML = `<div class="text-center text-slate-400 py-4 text-[11px]">ไม่พบรายการอุปกรณ์ที่ค้นหา</div>`;
-        return;
-      }
-
-      listEl.innerHTML = filtered.map(eq => {
-        const active = eq.id === state.activeEquipId;
-        const pageCnt = state.annotations
-          .filter(a => a.page === state.currentPage && a.type === 'count' && a.equipId === eq.id)
-          .reduce((sum, a) => sum + Math.max(1, Number(a.qty || 1)), 0);
-        return `
-          <div data-id="${eq.id}" class="equip-card cursor-pointer rounded-xl border p-2 transition flex items-center justify-between gap-2 ${active ? 'border-indigo-600 bg-indigo-50/90 shadow-xs' : 'border-slate-200 bg-white hover:bg-slate-50'}">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5">
-                <span class="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono font-bold text-[10px]">${eq.code}</span>
-                <span class="font-bold text-slate-800 truncate">${eq.name}</span>
-              </div>
-              <div class="text-[10px] text-slate-500 truncate mt-0.5">${[eq.group, eq.spec1, eq.spec2, eq.spec3].filter(Boolean).join(' • ')}</div>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <span class="px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold text-[10px]" title="จำนวนในหน้านี้">${pageCnt}</span>
-              <button type="button" data-edit="${eq.id}" class="edit-eq-btn text-slate-400 hover:text-indigo-600 px-1 font-bold" title="แก้ไข">✎</button>
-              <button type="button" data-del="${eq.id}" class="del-eq-btn text-slate-400 hover:text-rose-600 px-1 font-bold" title="ลบ">✕</button>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      listEl.querySelectorAll('.equip-card').forEach(card => {
-        card.addEventListener('click', (e) => {
-          if (e.target.closest('.edit-eq-btn') || e.target.closest('.del-eq-btn')) return;
-          state.activeEquipId = card.dataset.id;
-          renderCountCatalog();
-        });
-      });
-
-      listEl.querySelectorAll('.edit-eq-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const eq = state.countCatalog.find(x => x.id === btn.dataset.edit);
-          if (!eq) return;
-          state.editingEquipId = eq.id;
-          document.getElementById('equipModalTitle').textContent = '✎ แก้ไขรายการอุปกรณ์ (器具編集)';
-          document.getElementById('inputEquipGroup').value = eq.group || '';
-          document.getElementById('inputEquipCode').value = eq.code || '';
-          document.getElementById('inputEquipName').value = eq.name || '';
-          document.getElementById('inputEquipSpec1').value = eq.spec1 || '';
-          document.getElementById('inputEquipSpec2').value = eq.spec2 || '';
-          document.getElementById('inputEquipSpec3').value = eq.spec3 || '';
-          document.getElementById('addEquipModal').classList.remove('hidden');
-        });
-      });
-
-      listEl.querySelectorAll('.del-eq-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (state.countCatalog.length <= 1) return showToast('ต้องมีรายการอุปกรณ์อย่างน้อย 1 รายการ');
-          state.countCatalog = state.countCatalog.filter(x => x.id !== btn.dataset.del);
-          if (state.activeEquipId === btn.dataset.del) state.activeEquipId = state.countCatalog[0].id;
-          renderCountCatalog();
-          persistEquipmentCatalogGlobal();
-          syncCatalogsToCloud();
-        });
-      });
-    }
-
-    function applyAutoConduitDefaultByWiringMethod() {
-      const wm = state.activeWiringMethod;
-      const conduitInput = document.getElementById('inputConduitCount');
-      if (!conduitInput) return;
-      if (wm === 'ｶ' || wm === 'PF') {
-        conduitInput.value = '1';
-      } else {
-        conduitInput.value = '0';
-      }
-    }
-
-    function syncCableDropdowns() {
-      const ctSel = document.getElementById('selectCableType');
-      const csSel = document.getElementById('selectCableSize');
-      const wmSel = document.getElementById('selectWiringMethod');
-      const ptSel = document.getElementById('selectConduitType');
-      const pmSel = document.getElementById('selectConduitMethod');
-
-      if (ctSel) {
-        ctSel.innerHTML = state.cableTypes.map(v => `<option value="${v}">${v}</option>`).join('');
-        if (!state.cableTypes.includes(state.activeCableType)) state.activeCableType = state.cableTypes[0] || '';
-        ctSel.value = state.activeCableType;
-      }
-      if (csSel) {
-        csSel.innerHTML = state.cableSizes.map(v => `<option value="${v}">${v}</option>`).join('');
-        if (!state.cableSizes.includes(state.activeCableSize)) state.activeCableSize = state.cableSizes[0] || '';
-        csSel.value = state.activeCableSize;
-      }
-      if (wmSel) {
-        wmSel.innerHTML = CABLE_METHODS.map(v => `<option value="${v}">${v}</option>`).join('');
-        wmSel.value = state.activeWiringMethod;
-      }
-      if (ptSel) {
-        ptSel.innerHTML = state.conduitTypes.map(v => `<option value="${v}">${v}</option>`).join('');
-        if (!state.conduitTypes.includes(state.activeConduitType)) state.activeConduitType = state.conduitTypes[0] || '';
-        ptSel.value = state.activeConduitType;
-      }
-      if (pmSel) {
-        pmSel.innerHTML = CONDUIT_METHODS.map(v => `<option value="${v}">${v}</option>`).join('');
-        pmSel.value = state.activeConduitMethod;
-      }
-    }
-
-    function renderCableCatalogManagerLists() {
-      const buildList = (containerId, arr, activeKey, onUpdated) => {
-        const el = document.getElementById(containerId);
-        if (!el) return;
-        el.innerHTML = arr.map((val, idx) => `
-          <div class="flex items-center justify-between gap-1 bg-slate-50 px-2 py-1 rounded border border-slate-200">
-            <span class="font-semibold truncate flex-1">${val}</span>
-            <button type="button" data-idx="${idx}" class="edit-cat text-indigo-600 hover:text-indigo-800 font-bold px-1" title="แก้ไข">✎</button>
-            <button type="button" data-idx="${idx}" class="del-cat text-rose-500 hover:text-rose-700 font-bold px-1" title="ลบ">✕</button>
-          </div>
-        `).join('');
-
-        el.querySelectorAll('.edit-cat').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const idx = Number(btn.dataset.idx);
-            const row = btn.parentElement;
-            const oldVal = arr[idx];
-            row.innerHTML = `
-              <input type="text" value="${oldVal}" class="edit-inp flex-1 min-w-0 border border-indigo-400 rounded px-1.5 py-0.5 font-semibold" />
-              <button type="button" class="save-edit bg-indigo-600 text-white font-bold px-2 py-0.5 rounded">✔</button>
-            `;
-            const inp = row.querySelector('.edit-inp');
-            const commit = () => {
-              const nv = toHalfWidthKatakana(inp.value.trim());
-              if (nv) {
-                if (hasFlatStringItem(arr, nv, idx)) {
-                  showToast(`มีรายการ "${nv}" อยู่แล้ว ไม่สามารถบันทึกชื่อซ้ำได้`);
-                } else {
-                  arr[idx] = nv;
-                  if (state[activeKey] === oldVal) state[activeKey] = nv;
-                }
-              }
-              onUpdated();
-            };
-            inp.focus();
-            inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') commit(); });
-            row.querySelector('.save-edit').addEventListener('click', commit);
-          });
-        });
-
-        el.querySelectorAll('.del-cat').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const idx = Number(btn.dataset.idx);
-            if (arr.length <= 1) return showToast('ต้องมีอย่างน้อย 1 รายการ');
-            arr.splice(idx, 1);
-            onUpdated();
-          });
-        });
-      };
-
-      const refreshAll = () => {
-        syncCableDropdowns();
-        renderCableCatalogManagerLists();
-        persistCableConduitCatalogGlobal();
-        syncCatalogsToCloud();
-      };
-
-      buildList('listCableTypes', state.cableTypes, 'activeCableType', refreshAll);
-      buildList('listCableSizes', state.cableSizes, 'activeCableSize', refreshAll);
-      buildList('listConduitTypes', state.conduitTypes, 'activeConduitType', refreshAll);
-    }
-
-    function setMode(newMode) {
-      state.mode = newMode;
-      state.currentPolyline = [];
-      updatePolylineTouchBar();
-
-      document.querySelectorAll('.tool-btn').forEach(btn => {
-        const isAct = btn.dataset.mode === newMode;
-        btn.className = isAct
-          ? 'tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-indigo-600 bg-indigo-600 text-white font-semibold shadow-xs transition'
-          : 'tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 font-semibold transition';
-      });
-
-      document.getElementById('panel-count').classList.toggle('hidden', newMode !== 'count');
-      document.getElementById('panel-cable').classList.toggle('hidden', newMode !== 'horizontal' && newMode !== 'riser');
-      document.getElementById('riserDirGroup').classList.toggle('hidden', newMode !== 'riser');
-
-      const hints = {
-        select: 'โหมดเลือก/เลื่อน: คลิกลากป้าย Tag เพื่อย้ายตำแหน่ง หรือคลิกเลือกเส้น/จุดเพื่อลบ',
-        count: 'โหมดนับอุปกรณ์: คลิกหรือแตะปากกาบนแบบเพื่อวางจุดนับ (ป้องกันนับซ้ำจุดเดิมอัตโนมัติ)',
-        horizontal: 'โหมดเดินสายแนวราบ: แตะจุดเริ่ม → จุดหักมุม → ดับเบิลคลิก/แตะ 2 ครั้งหรือกด ✔ จบเส้น',
-        riser: 'โหมดแนวดิ่ง: คลิกหรือแตะตำแหน่งท่อ/สายแนวดิ่ง แล้วกรอกความสูง (m)'
-      };
-      document.getElementById('toolHintOverlay').textContent = hints[newMode] || '';
-      renderCanvas();
-    }
-
-    function selectAnnotation(annId) {
-      state.selectedAnnId = annId;
-      const bar = document.getElementById('selectedAnnBar');
-      const lbl = document.getElementById('selectedAnnLabel');
-      const ann = state.annotations.find(a => a.id === annId);
-      if (ann && bar && lbl) {
-        bar.classList.remove('hidden');
-        lbl.textContent = `เลือกอยู่: ${formatAnnotationTagText(ann)} (${ann.zone} / ${ann.floor} / ${ann.subDiv})`;
-      } else if (bar) {
-        bar.classList.add('hidden');
-      }
-      renderCanvas();
-    }
-
-    function addAnnotation(ann) {
-      ann.id = ann.id || ('ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
-      ann.createdAt = Date.now();
-      ann.page = state.currentPage;
-      ann.zone = state.activeZone;
-      ann.floor = state.activeFloor;
-      ann.subDiv = state.activeSubDiv;
-      ann.color = state.activeColor;
-      ann.tagOffset = ann.tagOffset || { x: 0, y: 0 };
-      state.annotations.push(ann);
-      renderCountCatalog();
-      renderRecentActivity();
-      renderCanvas();
-      syncAnnotationToCloud(ann);
-    }
-
-    function removeAnnotationById(annId) {
-      state.annotations = state.annotations.filter(a => a.id !== annId);
-      if (state.selectedAnnId === annId) selectAnnotation(null);
-      renderCountCatalog();
-      renderRecentActivity();
-      renderCanvas();
-      deleteAnnotationFromCloud(annId);
-    }
-
-    function renderRecentActivity() {
-      const listEl = document.getElementById('recentActivityList');
-      const cntEl = document.getElementById('pageAnnCount');
-      const pageAnns = state.annotations.filter(a => a.page === state.currentPage);
-      if (cntEl) cntEl.textContent = String(pageAnns.length);
-      if (!listEl) return;
-
-      if (pageAnns.length === 0) {
-        listEl.innerHTML = `<div class="text-slate-400 text-center py-3 text-[11px]">ยังไม่มีรายการในหน้านี้</div>`;
-        return;
-      }
-
-      listEl.innerHTML = pageAnns.slice().reverse().map(ann => {
-        const icon = ann.type === 'count' ? '📍' : (ann.type === 'horizontal' ? '📏' : '↕️');
-        const countQty = Math.max(1, Number(ann.qty || 1));
-        const desc = ann.type === 'count'
-          ? `${ann.code} ${ann.name}${countQty > 1 ? ` (×${countQty})` : ''}`
-          : `${formatAnnotationTagText(ann)} (${ann.cableType} ${ann.cableSize}×${ann.cableCount})`;
-        return `
-          <div data-id="${ann.id}" class="act-row cursor-pointer flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border ${state.selectedAnnId === ann.id ? 'border-sky-500 bg-sky-50' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'}">
-            <div class="truncate flex items-center gap-1">
-              <span>${icon}</span>
-              <span class="w-2 h-2 rounded-full shrink-0" style="background:${ann.color}"></span>
-              <span class="font-semibold truncate">${desc}</span>
-            </div>
-            <button type="button" data-del="${ann.id}" class="del-act text-rose-500 hover:text-rose-700 font-bold px-1 shrink-0">✕</button>
-          </div>
-        `;
-      }).join('');
-
-      listEl.querySelectorAll('.act-row').forEach(row => {
-        row.addEventListener('click', (e) => {
-          if (e.target.closest('.del-act')) return;
-          selectAnnotation(row.dataset.id);
-        });
-      });
-
-      listEl.querySelectorAll('.del-act').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          removeAnnotationById(btn.dataset.del);
-        });
-      });
-    }
-
-    function computePolylineLengthM(points) {
-      if (!Array.isArray(points) || points.length < 2) return 0;
-      const sc = getCurrentScale();
-      let totalPt = 0;
-      for (let i = 1; i < points.length; i++) {
-        totalPt += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-      }
-      const allowance = Number(document.getElementById('inputAllowanceM')?.value || 0);
-      return Number((totalPt * sc.metersPerPdfPt + allowance).toFixed(2));
-    }
-
-    function finishHorizontalPolyline(switchToRiserAfter = false) {
-      if (state.currentPolyline.length < 2) {
-        state.currentPolyline = [];
-        updatePolylineTouchBar();
-        renderCanvas();
-        return;
-      }
-      const pts = state.currentPolyline.map(p => ({ x: p.x, y: p.y }));
-      const endPt = pts[pts.length - 1];
-      const totalLengthM = computePolylineLengthM(pts);
-      const cableCount = Math.max(1, Number(document.getElementById('inputCableCount')?.value || 1));
-      const conduitCount = Math.max(0, Number(document.getElementById('inputConduitCount')?.value || 0));
-      const allowanceM = Math.max(0, Number(document.getElementById('inputAllowanceM')?.value || 0));
-
-      addAnnotation({
-        type: 'horizontal',
-        points: pts,
-        totalLengthM,
-        cableType: state.activeCableType,
-        cableSize: state.activeCableSize,
-        wiringMethod: state.activeWiringMethod,
-        cableCount,
-        conduitType: state.activeConduitType,
-        conduitMethod: state.activeConduitMethod,
-        conduitCount,
-        allowanceM
-      });
-
-      state.currentPolyline = [];
-      updatePolylineTouchBar();
-      renderCanvas();
-
-      if (switchToRiserAfter) {
-        setMode('riser');
-        openRiserPopupAtPdf(endPt);
-      }
-    }
-
-    function openRiserPopupAtPdf(pdfPt) {
-      state.pendingRiserPos = { x: pdfPt.x, y: pdfPt.y };
-      const scr = pdfToScreen(pdfPt);
-      const popup = document.getElementById('riserPopup');
-      const rect = viewportEl.getBoundingClientRect();
-      popup.style.left = Math.min(rect.width - 220, Math.max(12, scr.x + 12)) + 'px';
-      popup.style.top = Math.min(rect.height - 130, Math.max(12, scr.y + 12)) + 'px';
-      popup.classList.remove('hidden');
-      const inp = document.getElementById('inputRiserHeight');
-      inp.focus();
-      inp.select();
-    }
-
-    function confirmRiserHeight() {
-      if (!state.pendingRiserPos) return;
-      const heightM = Math.max(0.1, Number(document.getElementById('inputRiserHeight')?.value || 3.0));
-      const cableCount = Math.max(1, Number(document.getElementById('inputCableCount')?.value || 1));
-      const conduitCount = Math.max(0, Number(document.getElementById('inputConduitCount')?.value || 0));
-      const allowanceM = Math.max(0, Number(document.getElementById('inputAllowanceM')?.value || 0));
-      const totalLengthM = Number((heightM + allowanceM).toFixed(2));
-
-      addAnnotation({
-        type: 'riser',
-        x: state.pendingRiserPos.x,
-        y: state.pendingRiserPos.y,
-        riserDir: state.activeRiserDir,
-        heightM,
-        totalLengthM,
-        cableType: state.activeCableType,
-        cableSize: state.activeCableSize,
-        wiringMethod: state.activeWiringMethod,
-        cableCount,
-        conduitType: state.activeConduitType,
-        conduitMethod: state.activeConduitMethod,
-        conduitCount,
-        allowanceM
-      });
-
-      state.pendingRiserPos = null;
-      document.getElementById('riserPopup').classList.add('hidden');
-      setMode('horizontal');
-    }
-
-    function hitTestTag(pdfPt) {
-      if (!state.layerVisibility.tags) return null;
-      const pageAnns = state.annotations.filter(a => a.page === state.currentPage).slice().reverse();
-      for (const ann of pageAnns) {
-        if (ann.type === 'count' && !state.layerVisibility.count) continue;
-        if (ann.type === 'horizontal' && !state.layerVisibility.horizontal) continue;
-        if (ann.type === 'riser' && !state.layerVisibility.riser) continue;
-        const box = getTagBoxPdf(ann);
-        if (pdfPt.x >= box.x && pdfPt.x <= box.x + box.w && pdfPt.y >= box.y && pdfPt.y <= box.y + box.h) {
-          return ann;
-        }
-      }
-      return null;
-    }
-
-    function distToSegment(p, v, w) {
-      const l2 = (v.x - w.x) ** 2 + (v.y - w.y) ** 2;
-      if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
-      let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
-      t = Math.max(0, Math.min(1, t));
-      return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
-    }
-
-    function hitTestAnnotation(pdfPt) {
-      const m = getCadScaleMetrics();
-      const tol = Math.max(6 / state.zoom, m.markerRadiusPx * 2.4);
-      const pageAnns = state.annotations.filter(a => a.page === state.currentPage).slice().reverse();
-      for (const ann of pageAnns) {
-        if (ann.type === 'count' && state.layerVisibility.count) {
-          if (Math.hypot(pdfPt.x - ann.x, pdfPt.y - ann.y) <= tol) return ann;
-        } else if (ann.type === 'riser' && state.layerVisibility.riser) {
-          if (Math.hypot(pdfPt.x - ann.x, pdfPt.y - ann.y) <= tol) return ann;
-        } else if (ann.type === 'horizontal' && state.layerVisibility.horizontal && Array.isArray(ann.points)) {
-          for (let i = 1; i < ann.points.length; i++) {
-            if (distToSegment(pdfPt, ann.points[i - 1], ann.points[i]) <= tol) return ann;
-          }
-        }
-      }
-      return null;
-    }
-
-    function handlePrimaryCanvasTap(pdfPt, screenPt, isDoubleTap) {
-      if (!state.pdfDoc) return;
-
-      // Calibration 2-point mode
-      if (state.calibMode) {
-        state.calibPoints.push(pdfPt);
-        if (state.calibPoints.length === 2) {
-          const pxDist = Math.hypot(
-            state.calibPoints[1].x - state.calibPoints[0].x,
-            state.calibPoints[1].y - state.calibPoints[0].y
-          );
-          state.calibMode = false;
-          document.getElementById('calibPixelInfo').textContent = `วัดระยะได้ ${pxDist.toFixed(2)} pt บนแบบแปลน`;
-          document.getElementById('calibPixelInfo').dataset.pxDist = String(pxDist);
-          document.getElementById('calibModal').classList.remove('hidden');
-        } else {
-          showToast('คลิกจุดที่ 2 บนแบบแปลนเพื่อวัดระยะ');
-        }
-        renderCanvas();
-        return;
-      }
-
-      // Check Tag drag start first in select mode (or any mode if clicking tag)
-      const hitTag = hitTestTag(pdfPt);
-      if (hitTag) {
-        selectAnnotation(hitTag.id);
-        state.draggingTagAnnId = hitTag.id;
-        state.dragTagStartPdf = { ...pdfPt };
-        state.dragTagOrigOffset = { ...(hitTag.tagOffset || { x: 0, y: 0 }) };
-        return;
-      }
-
-      if (state.mode === 'select') {
-        const hitAnn = hitTestAnnotation(pdfPt);
-        selectAnnotation(hitAnn ? hitAnn.id : null);
-        return;
-      }
-
-      if (state.mode === 'count') {
-        const eq = state.countCatalog.find(e => e.id === state.activeEquipId) || state.countCatalog[0];
-        if (!eq) return;
-        const clickQty = Math.max(1, Number(document.getElementById('inputCountClickQty')?.value || 1));
-        const m = getCadScaleMetrics();
-        const dupThreshold = Math.max(4, m.markerRadiusPx * 1.9);
-        const dup = state.annotations.find(a =>
-          a.page === state.currentPage &&
-          a.type === 'count' &&
-          Math.hypot(a.x - pdfPt.x, a.y - pdfPt.y) <= dupThreshold
-        );
-        if (dup) {
-          const curQty = Math.max(1, Number(dup.qty || 1));
-          state.pendingDupContext = { dupAnnId: dup.id, pdfPt: { ...pdfPt }, eq };
-          document.getElementById('inputDupAddQty').value = String(clickQty);
-          document.getElementById('duplicateCountDetail').textContent =
-            `จุดนี้มี "${dup.code} ${dup.name}" จำนวน ${curQty} ตัวแล้ว — ต้องการนับเพิ่มที่จุดนี้หรือวางจุดใหม่?`;
-          const dupModal = document.getElementById('duplicateCountModal');
-          dupModal.classList.remove('hidden');
-          const addBtn = document.getElementById('btnAddMoreAtDup');
-          if (addBtn) setTimeout(() => addBtn.focus(), 10);
-          return;
-        }
-        addAnnotation({
-          type: 'count',
-          x: pdfPt.x,
-          y: pdfPt.y,
-          qty: clickQty,
-          equipId: eq.id,
-          group: eq.group,
-          code: eq.code,
-          name: eq.name,
-          spec1: eq.spec1,
-          spec2: eq.spec2,
-          spec3: eq.spec3
-        });
-        return;
-      }
-
-      if (state.mode === 'horizontal') {
-        if (isDoubleTap && state.currentPolyline.length >= 1) {
-          const last = state.currentPolyline[state.currentPolyline.length - 1];
-          if (Math.hypot(last.x - pdfPt.x, last.y - pdfPt.y) > 2 / state.zoom) {
-            state.currentPolyline.push(pdfPt);
-          }
-          finishHorizontalPolyline(true);
-          return;
-        }
-        state.currentPolyline.push(pdfPt);
-        updatePolylineTouchBar();
-        renderCanvas();
-        return;
-      }
-
-      if (state.mode === 'riser') {
-        openRiserPopupAtPdf(pdfPt);
-      }
-    }
-
-    function setupPointerAndCanvasEvents() {
-      viewportEl.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        if (state.mode === 'horizontal' && state.currentPolyline.length >= 2) {
-          finishHorizontalPolyline(false);
-        }
-      });
-
-      viewportEl.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        const rect = viewportEl.getBoundingClientRect();
-        const sx = e.clientX - rect.left;
-        const sy = e.clientY - rect.top;
-        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-        const newZoom = Math.max(0.15, Math.min(8, state.zoom * factor));
-        state.panX = sx - ((sx - state.panX) / state.zoom) * newZoom;
-        state.panY = sy - ((sy - state.panY) / state.zoom) * newZoom;
-        state.zoom = newZoom;
-        document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
-        renderCanvas();
-      }, { passive: false });
-
-      viewportEl.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('#riserPopup') || e.target.closest('#polylineTouchBar') || e.target.closest('#duplicateCountModal')) return;
-        viewportEl.setPointerCapture(e.pointerId);
-        state.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
-
-        const rect = viewportEl.getBoundingClientRect();
-        const sx = e.clientX - rect.left;
-        const sy = e.clientY - rect.top;
-
-        if (state.activePointers.size === 2) {
-          const pts = Array.from(state.activePointers.values());
-          state.pinchLastDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-          state.pinchLastCenter = { x: (pts[0].x + pts[1].x) / 2 - rect.left, y: (pts[0].y + pts[1].y) / 2 - rect.top };
-          state.isPanning = false;
-          return;
-        }
-
-        if (e.button === 1 || e.button === 2 || (state.stylusPalmReject && e.pointerType === 'touch')) {
-          state.isPanning = true;
-          state.panStartX = e.clientX - state.panX;
-          state.panStartY = e.clientY - state.panY;
-          return;
-        }
-
-        const pdfPt = screenToPdf(sx, sy);
-        if (state.mode === 'select' && !hitTestTag(pdfPt) && !hitTestAnnotation(pdfPt)) {
-          state.isPanning = true;
-          state.panStartX = e.clientX - state.panX;
-          state.panStartY = e.clientY - state.panY;
-          selectAnnotation(null);
-          return;
-        }
-
-        const now = Date.now();
-        const isDoubleTap = state.lastTapScreenPos &&
-          (now - state.lastTapTime) < 350 &&
-          Math.hypot(sx - state.lastTapScreenPos.x, sy - state.lastTapScreenPos.y) < 18;
-        state.lastTapTime = now;
-        state.lastTapScreenPos = { x: sx, y: sy };
-
-        handlePrimaryCanvasTap(pdfPt, { x: sx, y: sy }, isDoubleTap);
-      });
-
-      viewportEl.addEventListener('pointermove', (e) => {
-        if (state.activePointers.has(e.pointerId)) {
-          state.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
-        }
-        const rect = viewportEl.getBoundingClientRect();
-        const sx = e.clientX - rect.left;
-        const sy = e.clientY - rect.top;
-        state.mousePdfPos = screenToPdf(sx, sy);
-
-        if (state.activePointers.size === 2) {
-          const pts = Array.from(state.activePointers.values());
-          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-          const center = { x: (pts[0].x + pts[1].x) / 2 - rect.left, y: (pts[0].y + pts[1].y) / 2 - rect.top };
-          if (state.pinchLastDist && state.pinchLastCenter) {
-            const factor = dist / state.pinchLastDist;
-            const newZoom = Math.max(0.15, Math.min(8, state.zoom * factor));
-            state.panX = center.x - ((state.pinchLastCenter.x - state.panX) / state.zoom) * newZoom;
-            state.panY = center.y - ((state.pinchLastCenter.y - state.panY) / state.zoom) * newZoom;
-            state.zoom = newZoom;
-            document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
-          }
-          state.pinchLastDist = dist;
-          state.pinchLastCenter = center;
-          renderCanvas();
-          return;
-        }
-
-        if (state.draggingTagAnnId && state.dragTagStartPdf) {
-          const ann = state.annotations.find(a => a.id === state.draggingTagAnnId);
-          if (ann) {
-            ann.tagOffset = {
-              x: state.dragTagOrigOffset.x + (state.mousePdfPos.x - state.dragTagStartPdf.x),
-              y: state.dragTagOrigOffset.y + (state.mousePdfPos.y - state.dragTagStartPdf.y)
-            };
-            renderCanvas();
-          }
-          return;
-        }
-
-        if (state.isPanning) {
-          state.panX = e.clientX - state.panStartX;
-          state.panY = e.clientY - state.panStartY;
-          renderCanvas();
-          return;
-        }
-
-        if ((state.mode === 'horizontal' && state.currentPolyline.length > 0) || (state.calibMode && state.calibPoints.length > 0)) {
-          renderCanvas();
-        }
-      });
-
-      const endPointer = (e) => {
-        state.activePointers.delete(e.pointerId);
-        if (state.activePointers.size < 2) {
-          state.pinchLastDist = null;
-          state.pinchLastCenter = null;
-        }
-        if (state.draggingTagAnnId) {
-          const movedAnn = state.annotations.find(a => a.id === state.draggingTagAnnId);
-          state.draggingTagAnnId = null;
-          state.dragTagStartPdf = null;
-          if (movedAnn) syncAnnotationToCloud(movedAnn);
-        }
-        if (state.activePointers.size === 0) {
-          state.isPanning = false;
-        }
-      };
-
-      viewportEl.addEventListener('pointerup', endPointer);
-      viewportEl.addEventListener('pointercancel', endPointer);
-
-      // Drag and drop PDF file onto viewport
-      viewportEl.addEventListener('dragover', (e) => e.preventDefault());
-      viewportEl.addEventListener('drop', async (e) => {
-        e.preventDefault();
-        const file = e.dataTransfer?.files?.[0];
-        if (file && file.type === 'application/pdf') {
-          const buf = await file.arrayBuffer();
-          await loadPdfFromArrayBuffer(buf, file.name);
-        }
-      });
-    }
-
-    function buildHiroishoData() {
-      const areaKeys = [];
-      const areaSet = new Set();
-      for (const ann of state.annotations) {
-        const key = `${ann.zone || '本体'} / ${ann.floor || '1F'} / ${ann.subDiv || '屋内'}`;
-        if (!areaSet.has(key)) {
-          areaSet.add(key);
-          areaKeys.push(key);
-        }
-      }
-      if (areaKeys.length === 0) {
-        areaKeys.push(`${state.activeZone} / ${state.activeFloor} / ${state.activeSubDiv}`);
-      }
-
-      const equipMap = new Map();
-      for (const ann of state.annotations) {
-        if (ann.type !== 'count') continue;
-        const k = `${ann.group || ''}||${ann.code || ''}||${ann.name || ''}||${ann.spec1 || ''}||${ann.spec2 || ''}||${ann.spec3 || ''}`;
-        if (!equipMap.has(k)) {
-          equipMap.set(k, {
-            group: ann.group || '',
-            code: ann.code || '',
-            name: ann.name || '',
-            spec1: ann.spec1 || '',
-            spec2: ann.spec2 || '',
-            spec3: ann.spec3 || '',
-            totalQty: 0,
-            byArea: {}
-          });
-        }
-        const row = equipMap.get(k);
-        const q = Math.max(1, Number(ann.qty || 1));
-        const area = `${ann.zone || '本体'} / ${ann.floor || '1F'} / ${ann.subDiv || '屋内'}`;
-        row.totalQty += q;
-        row.byArea[area] = (row.byArea[area] || 0) + q;
-      }
-
-      const cableMap = new Map();
-      for (const ann of state.annotations) {
-        if (ann.type !== 'horizontal' && ann.type !== 'riser') continue;
-        const k = `${ann.zone}||${ann.floor}||${ann.subDiv}||${ann.cableType}||${ann.cableSize}||${ann.cableCount}||${ann.wiringMethod}||${ann.conduitType}||${ann.conduitMethod}||${ann.conduitCount}`;
-        if (!cableMap.has(k)) {
-          cableMap.set(k, {
-            zone: ann.zone || '本体',
-            floor: ann.floor || '1F',
-            subDiv: ann.subDiv || '屋内',
-            cableType: ann.cableType || '',
-            cableSize: ann.cableSize || '',
-            cableCount: Number(ann.cableCount || 1),
-            wiringMethod: ann.wiringMethod || '',
-            conduitType: ann.conduitType || '',
-            conduitMethod: ann.conduitMethod || '',
-            conduitCount: Number(ann.conduitCount || 0),
-            horizM: 0,
-            riserM: 0,
-            riserCount: 0,
-            allowanceM: 0
-          });
-        }
-        const row = cableMap.get(k);
-        const allow = Number(ann.allowanceM || 0);
-        const baseLen = Math.max(0, Number(ann.totalLengthM || 0) - allow);
-        if (ann.type === 'horizontal') {
-          row.horizM += baseLen;
-        } else {
-          row.riserM += baseLen;
-          row.riserCount += 1;
-        }
-        row.allowanceM += allow;
-      }
-
+    function getPointerCanvasOffset(e) {
+      const targetEl = canvas || viewportEl;
+      const rect = targetEl.getBoundingClientRect();
       return {
-        areaKeys,
-        equipRows: Array.from(equipMap.values()),
-        cableRows: Array.from(cableMap.values())
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
       };
     }
 
@@ -2592,6 +1707,419 @@
       }
     }
 
+    function resizeCanvas() {
+      if (!canvas || !viewportEl) return;
+      const rect = viewportEl.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = Math.max(1, rect.width);
+      const cssH = Math.max(1, rect.height);
+      canvas.style.width = cssW + 'px';
+      canvas.style.height = cssH + 'px';
+      canvas.width = Math.max(1, Math.round(cssW * dpr));
+      canvas.height = Math.max(1, Math.round(cssH * dpr));
+      ctx.setTransform(canvas.width / cssW, 0, 0, canvas.height / cssH, 0, 0);
+      renderCanvas();
+    }
+
+    function fitPageToViewport() {
+      if (!viewportEl || !state.pdfPageWidth || !state.pdfPageHeight) return;
+      const rect = viewportEl.getBoundingClientRect();
+      const pad = 48;
+      const scaleX = (rect.width - pad) / state.pdfPageWidth;
+      const scaleY = (rect.height - pad) / state.pdfPageHeight;
+      state.zoom = Math.max(0.15, Math.min(4, Math.min(scaleX, scaleY)));
+      state.panX = (rect.width - state.pdfPageWidth * state.zoom) / 2;
+      state.panY = (rect.height - state.pdfPageHeight * state.zoom) / 2;
+      const zl = document.getElementById('zoomLabel');
+      if (zl) zl.textContent = Math.round(state.zoom * 100) + '%';
+      renderCanvas();
+    }
+
+    async function renderPdfPage(pageNum) {
+      if (!state.pdfDoc || state.pageRendering) return;
+      state.pageRendering = true;
+      try {
+        const page = await state.pdfDoc.getPage(pageNum);
+        const baseViewport = page.getViewport({ scale: 1 });
+        state.pdfPageWidth = baseViewport.width;
+        state.pdfPageHeight = baseViewport.height;
+        const quality = Number(document.getElementById('selectPdfQuality')?.value || 1);
+        state.pdfRenderScale = quality;
+        const renderViewport = page.getViewport({ scale: quality });
+        state.pdfCanvas.width = Math.floor(renderViewport.width);
+        state.pdfCanvas.height = Math.floor(renderViewport.height);
+        const pctx = state.pdfCanvas.getContext('2d');
+        await page.render({ canvasContext: pctx, viewport: renderViewport }).promise;
+        document.getElementById('pageIndicator').textContent = `หน้า ${state.currentPage} / ${state.totalPages}`;
+        updateSubtitle();
+        updateScaleIndicator();
+        renderRecentActivity();
+        renderCountCatalog();
+        renderCanvas();
+      } finally {
+        state.pageRendering = false;
+      }
+    }
+
+    async function loadPdfFromArrayBuffer(arrayBuffer, fileName, preserveAnnotations = false, opts = {}) {
+      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
+      const pdfDoc = await loadingTask.promise;
+
+      if (opts.replaceDocId) {
+        const target = state.pdfDocuments.find(d => d.id === opts.replaceDocId);
+        if (target) {
+          target.fileName = fileName;
+          target.arrayBuffer = arrayBuffer;
+          target.pdfDoc = pdfDoc;
+          target.totalPages = pdfDoc.numPages;
+          target.revision = (target.revision || 1) + 1;
+          await syncPdfDocToCloud(target);
+          await switchActivePdfDocument(target.id, Math.min(state.currentPage, pdfDoc.numPages), true);
+          return;
+        }
+      }
+
+      const newDocObj = {
+        id: opts.docId || ('doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+        fileName,
+        arrayBuffer,
+        pdfDoc,
+        totalPages: pdfDoc.numPages,
+        revision: 1
+      };
+
+      if (opts.append) {
+        state.pdfDocuments.push(newDocObj);
+      } else {
+        state.pdfDocuments = [newDocObj];
+        if (!preserveAnnotations) state.annotations = [];
+      }
+
+      await syncPdfDocToCloud(newDocObj);
+      await switchActivePdfDocument(newDocObj.id, 1, false);
+    }
+
+    function getCadScaleMetrics() {
+      const sc = getCurrentScale();
+      const scaleRatio = Math.max(0.5, (sc.denom || 100) / 100);
+      return {
+        scaleRatio,
+        baseLineWidth: 0.85 * scaleRatio,
+        markerRadiusPx: 2.38 * scaleRatio,
+        endpointRadiusPx: 1.48 * scaleRatio,
+        fontSizePx: 5.4 * scaleRatio
+      };
+    }
+
+    function getCadDashPattern(ann, baseLw) {
+      const wm = ann.wiringMethod || '';
+      const cm = ann.conduitCount > 0 ? (ann.conduitMethod || '') : '';
+      const sc = getCurrentScale();
+      const ltScale = Math.max(0.5, (sc.denom || 100) / 100);
+      const u = Math.max(0.6, baseLw) * ltScale;
+
+      if (wm === 'ﾄﾞ' || cm === 'ﾄﾞ') {
+        return [14 * u, 3 * u, 1.5 * u, 3 * u, 1.5 * u, 3 * u];
+      }
+      if (wm === 'ｺ' || wm === 'ﾗ') {
+        return [6 * u, 2.5 * u, 1.2 * u, 2.5 * u];
+      }
+      if (cm === 'ﾛ' || cm === 'ﾛﾄ') {
+        return [3 * u, 2 * u];
+      }
+      return [];
+    }
+
+    function calcPolylineMeters(points) {
+      if (!Array.isArray(points) || points.length < 2) return 0;
+      const sc = getCurrentScale();
+      let totalPx = 0;
+      for (let i = 1; i < points.length; i++) {
+        totalPx += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+      }
+      return totalPx * sc.metersPerPdfPt;
+    }
+
+    function formatMethodTag(ann) {
+      const wm = ann.wiringMethod || '';
+      const hasConduit = Number(ann.conduitCount || 0) > 0 || wm === 'PF' || wm === 'ｶ';
+      const cm = ann.conduitMethod || '';
+      if (hasConduit && cm) return `${wm}､${cm}`;
+      return wm;
+    }
+
+    function formatAnnotationTagText(ann) {
+      if (ann.type === 'count') {
+        const q = Math.max(1, Number(ann.qty || 1));
+        return q > 1 ? `${ann.code}×${q}` : `${ann.code}`;
+      }
+      if (ann.type === 'horizontal') {
+        const lenStr = Number(ann.lengthM || 0).toFixed(2) + 'm';
+        const mStr = formatMethodTag(ann);
+        return mStr ? `${lenStr} ${mStr}` : lenStr;
+      }
+      if (ann.type === 'riser') {
+        const dir = ann.riserDir || '↑';
+        const lenStr = `${dir}${Number(ann.lengthM || 0).toFixed(2)}m`;
+        const mStr = formatMethodTag(ann);
+        return mStr ? `${lenStr} ${mStr}` : lenStr;
+      }
+      return '';
+    }
+
+    function getAnnotationAnchorPdf(ann) {
+      if (ann.type === 'count' || ann.type === 'riser') {
+        return { x: ann.x, y: ann.y };
+      }
+      if (ann.type === 'horizontal' && Array.isArray(ann.points) && ann.points.length > 0) {
+        if (ann.points.length === 1) return { x: ann.points[0].x, y: ann.points[0].y };
+        let bestIdx = 0;
+        let bestLen = -1;
+        for (let i = 0; i < ann.points.length - 1; i++) {
+          const d = Math.hypot(ann.points[i + 1].x - ann.points[i].x, ann.points[i + 1].y - ann.points[i].y);
+          if (d > bestLen) {
+            bestLen = d;
+            bestIdx = i;
+          }
+        }
+        return {
+          x: (ann.points[bestIdx].x + ann.points[bestIdx + 1].x) / 2,
+          y: (ann.points[bestIdx].y + ann.points[bestIdx + 1].y) / 2
+        };
+      }
+      return { x: 0, y: 0 };
+    }
+
+    function getTagBoxPdf(ann) {
+      const anchor = getAnnotationAnchorPdf(ann);
+      const off = ann.tagOffset || { x: 0, y: 0 };
+      const text = formatAnnotationTagText(ann);
+      const m = getCadScaleMetrics();
+      const charW = m.fontSizePx * 0.62;
+      const w = Math.max(m.fontSizePx * 1.4, text.length * charW + m.fontSizePx * 0.4);
+      const h = m.fontSizePx * 1.25;
+      const clearance = ann.type === 'horizontal'
+        ? (m.baseLineWidth * 1.6 + m.fontSizePx * 0.25)
+        : (m.markerRadiusPx * 1.35 + m.fontSizePx * 0.25);
+      return {
+        x: anchor.x - w / 2 + off.x,
+        y: anchor.y - h - clearance + off.y,
+        w,
+        h,
+        text
+      };
+    }
+
+    function renderCanvas() {
+      if (!ctx || !canvas) return;
+      const rect = viewportEl.getBoundingClientRect();
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      ctx.save();
+      ctx.translate(state.panX, state.panY);
+      ctx.scale(state.zoom, state.zoom);
+
+      if (state.pdfDoc && state.pdfPageWidth > 0) {
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.18)';
+        ctx.shadowBlur = 16 / state.zoom;
+        ctx.fillRect(0, 0, state.pdfPageWidth, state.pdfPageHeight);
+        ctx.shadowBlur = 0;
+        ctx.drawImage(state.pdfCanvas, 0, 0, state.pdfPageWidth, state.pdfPageHeight);
+      }
+
+      const m = getCadScaleMetrics();
+      const pageAnns = state.annotations.filter(a => isAnnOnCurrentDocPage(a));
+
+      for (const ann of pageAnns) {
+        if (ann.type === 'count' && !state.layerVisibility.count) continue;
+        if (ann.type === 'horizontal' && !state.layerVisibility.horizontal) continue;
+        if (ann.type === 'riser' && !state.layerVisibility.riser) continue;
+
+        const isSel = ann.id === state.selectedAnnId;
+        ctx.save();
+        ctx.globalAlpha = isSel ? 1 : 0.85;
+        ctx.strokeStyle = ann.color || '#dc2626';
+        ctx.fillStyle = ann.color || '#dc2626';
+
+        if (ann.type === 'count') {
+          ctx.beginPath();
+          ctx.arc(ann.x, ann.y, m.markerRadiusPx, 0, Math.PI * 2);
+          ctx.fill();
+          if (isSel) {
+            ctx.lineWidth = m.baseLineWidth * 1.2;
+            ctx.strokeStyle = '#0ea5e9';
+            ctx.stroke();
+          }
+        } else if (ann.type === 'riser') {
+          ctx.lineWidth = m.baseLineWidth;
+          ctx.beginPath();
+          ctx.arc(ann.x, ann.y, m.markerRadiusPx * 1.15, 0, Math.PI * 2);
+          ctx.stroke();
+          if (isSel) {
+            ctx.strokeStyle = '#0ea5e9';
+            ctx.stroke();
+          }
+        } else if (ann.type === 'horizontal' && Array.isArray(ann.points) && ann.points.length >= 2) {
+          ctx.lineWidth = isSel ? m.baseLineWidth * 1.6 : m.baseLineWidth;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.setLineDash(getCadDashPattern(ann, m.baseLineWidth));
+          ctx.beginPath();
+          ctx.moveTo(ann.points[0].x, ann.points[0].y);
+          for (let i = 1; i < ann.points.length; i++) {
+            ctx.lineTo(ann.points[i].x, ann.points[i].y);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          for (const pt of ann.points) {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, m.endpointRadiusPx, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        if (state.layerVisibility.tags) {
+          const box = getTagBoxPdf(ann);
+          ctx.font = `bold ${m.fontSizePx}px "MS Gothic", "ＭＳ ゴシック", monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = ann.color || '#dc2626';
+          ctx.fillText(box.text, box.x + box.w / 2, box.y + box.h / 2);
+
+          if (isSel) {
+            ctx.strokeStyle = '#0284c7';
+            ctx.lineWidth = 0.6 / state.zoom;
+            ctx.setLineDash([2 / state.zoom, 2 / state.zoom]);
+            ctx.strokeRect(box.x, box.y, box.w, box.h);
+            ctx.setLineDash([]);
+          }
+        }
+        ctx.restore();
+      }
+
+      if (state.mode === 'horizontal' && state.currentPolyline.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = state.activeColor;
+        ctx.fillStyle = state.activeColor;
+        ctx.lineWidth = m.baseLineWidth;
+        const previewAnn = {
+          wiringMethod: state.activeWiringMethod,
+          conduitMethod: state.activeConduitMethod,
+          conduitCount: Number(document.getElementById('inputConduitCount')?.value || 0)
+        };
+        ctx.setLineDash(getCadDashPattern(previewAnn, m.baseLineWidth));
+        ctx.beginPath();
+        ctx.moveTo(state.currentPolyline[0].x, state.currentPolyline[0].y);
+        for (let i = 1; i < state.currentPolyline.length; i++) {
+          ctx.lineTo(state.currentPolyline[i].x, state.currentPolyline[i].y);
+        }
+        if (state.mousePdfPos) {
+          ctx.lineTo(state.mousePdfPos.x, state.mousePdfPos.y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (const pt of state.currentPolyline) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, m.endpointRadiusPx, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      if (state.calibMode && state.calibPoints.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.fillStyle = '#f59e0b';
+        ctx.lineWidth = 1.5 / state.zoom;
+        ctx.beginPath();
+        ctx.moveTo(state.calibPoints[0].x, state.calibPoints[0].y);
+        const targetPt = state.calibPoints[1] || state.mousePdfPos;
+        if (targetPt) ctx.lineTo(targetPt.x, targetPt.y);
+        ctx.stroke();
+        for (const p of state.calibPoints) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 3.5 / state.zoom, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function buildHiroishoData() {
+      const areaSet = new Set();
+      const equipMap = new Map();
+      const cableMap = new Map();
+
+      for (const ann of state.annotations) {
+        const zone = ann.zone || '本体';
+        const floor = ann.floor || '1F';
+        const subDiv = ann.subDiv || '屋内';
+        const areaKey = `${zone}/${floor}/${subDiv}`;
+
+        if (ann.type === 'count') {
+          areaSet.add(areaKey);
+          const key = `${ann.group}|${ann.code}|${ann.name}|${ann.spec1 || ''}|${ann.spec2 || ''}|${ann.spec3 || ''}`;
+          if (!equipMap.has(key)) {
+            equipMap.set(key, {
+              group: ann.group || '一般',
+              code: ann.code || '',
+              name: ann.name || '',
+              spec1: ann.spec1 || '',
+              spec2: ann.spec2 || '',
+              spec3: ann.spec3 || '',
+              totalQty: 0,
+              byArea: {}
+            });
+          }
+          const row = equipMap.get(key);
+          const q = Math.max(1, Number(ann.qty || 1));
+          row.totalQty += q;
+          row.byArea[areaKey] = (row.byArea[areaKey] || 0) + q;
+        } else if (ann.type === 'horizontal' || ann.type === 'riser') {
+          const cableType = ann.cableType || 'VVF';
+          const cableSize = ann.cableSize || '1.6-2C';
+          const cableCount = Math.max(1, Number(ann.cableCount || 1));
+          const wiringMethod = ann.wiringMethod || 'ｺ';
+          const conduitCount = Math.max(0, Number(ann.conduitCount || 0));
+          const conduitType = conduitCount > 0 ? (ann.conduitType || '') : '';
+          const conduitMethod = conduitCount > 0 ? (ann.conduitMethod || '') : '';
+          const key = `${zone}|${floor}|${subDiv}|${cableType}|${cableSize}|${cableCount}|${wiringMethod}|${conduitType}|${conduitMethod}|${conduitCount}`;
+
+          if (!cableMap.has(key)) {
+            cableMap.set(key, {
+              zone, floor, subDiv,
+              cableType, cableSize, cableCount, wiringMethod,
+              conduitType, conduitMethod, conduitCount,
+              horizM: 0,
+              riserM: 0,
+              riserCount: 0,
+              allowanceM: 0
+            });
+          }
+          const cRow = cableMap.get(key);
+          const len = Number(ann.lengthM || 0);
+          const allow = Number(ann.allowanceM || 0);
+          if (ann.type === 'horizontal') {
+            cRow.horizM += len;
+          } else {
+            cRow.riserM += len;
+            cRow.riserCount += 1;
+          }
+          cRow.allowanceM += allow;
+        }
+      }
+
+      return {
+        areaKeys: Array.from(areaSet),
+        equipRows: Array.from(equipMap.values()),
+        cableRows: Array.from(cableMap.values())
+      };
+    }
+
     function exportExcelHiroisho() {
       if (!window.XLSX) return showToast('ไม่พบไลบรารี XLSX');
       const { areaKeys, equipRows, cableRows } = buildHiroishoData();
@@ -2635,68 +2163,316 @@
       showToast('ส่งออกไฟล์ Excel 拾い書 เรียบร้อยแล้ว');
     }
 
-    async function exportAnnotatedPdf() {
-      if (!state.pdfArrayBuffer || !window.PDFLib) return showToast('กรุณาเปิดไฟล์ PDF ก่อนครับ');
-      const { PDFDocument, rgb, StandardFonts } = PDFLib;
-      const pdfDoc = await PDFDocument.load(state.pdfArrayBuffer.slice(0));
-      const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    async function exportAnnotatedPdfForDoc(targetDoc) {
+      if (!targetDoc || !targetDoc.arrayBuffer || !window.PDFLib) return;
+      const { PDFDocument, PDFName, PDFString, PDFNumber, PDFArray, PDFDict, PDFHexString } = PDFLib;
+      const pdfDoc = await PDFDocument.load(targetDoc.arrayBuffer.slice(0));
+      const context = pdfDoc.context;
       const pages = pdfDoc.getPages();
 
-      const hexToRgb = (hex) => {
+      const hexToRgbArr = (hex) => {
         const clean = (hex || '#dc2626').replace('#', '');
         const r = parseInt(clean.substring(0, 2), 16) / 255;
         const g = parseInt(clean.substring(2, 4), 16) / 255;
         const b = parseInt(clean.substring(4, 6), 16) / 255;
-        return rgb(isNaN(r) ? 0.86 : r, isNaN(g) ? 0.15 : g, isNaN(b) ? 0.15 : b);
+        return [isNaN(r) ? 0.86 : r, isNaN(g) ? 0.15 : g, isNaN(b) ? 0.15 : b];
       };
 
-      for (const ann of state.annotations) {
+      const makePdfFloatArray = (nums) => {
+        const arr = PDFArray.withContext(context);
+        nums.forEach(n => arr.push(PDFNumber.of(Number(n.toFixed(4)))));
+        return arr;
+      };
+
+      const toUtf16BeHex = (str) => {
+        let hex = 'FEFF';
+        for (let i = 0; i < str.length; i++) {
+          hex += str.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0');
+        }
+        return PDFHexString.of(hex);
+      };
+
+      const createTagAppearanceStream = async (text, colorHex, fontSizePt, boxW, boxH) => {
+        const scale = 4;
+        const tmpCanvas = document.createElement('canvas');
+        tmpCanvas.width = Math.max(4, Math.ceil(boxW * scale));
+        tmpCanvas.height = Math.max(4, Math.ceil(boxH * scale));
+        const tctx = tmpCanvas.getContext('2d');
+        tctx.scale(scale, scale);
+        tctx.clearRect(0, 0, boxW, boxH);
+        tctx.fillStyle = colorHex || '#dc2626';
+        tctx.font = `bold ${fontSizePt}px "MS Gothic", "ＭＳ ゴシック", monospace`;
+        tctx.textAlign = 'center';
+        tctx.textBaseline = 'middle';
+        tctx.fillText(text, boxW / 2, boxH / 2);
+
+        const pngDataUrl = tmpCanvas.toDataURL('image/png');
+        const pngImage = await pdfDoc.embedPng(pngDataUrl);
+
+        const xObjDict = PDFDict.withContext(context);
+        xObjDict.set(PDFName.of('Im0'), pngImage.ref);
+        const resDict = PDFDict.withContext(context);
+        resDict.set(PDFName.of('XObject'), xObjDict);
+
+        const ops = `q ${boxW.toFixed(4)} 0 0 ${boxH.toFixed(4)} 0 0 cm /Im0 Do Q`;
+        const stream = context.flateStream(ops, {
+          Type: 'XObject',
+          Subtype: 'Form',
+          FormType: 1,
+          BBox: makePdfFloatArray([0, 0, boxW, boxH]),
+          Resources: resDict
+        });
+        return context.register(stream);
+      };
+
+      const createVectorAppearanceStream = (bbox, opsStr) => {
+        const stream = context.flateStream(opsStr, {
+          Type: 'XObject',
+          Subtype: 'Form',
+          FormType: 1,
+          BBox: makePdfFloatArray(bbox)
+        });
+        return context.register(stream);
+      };
+
+      const addAnnotToPage = (page, annotDict) => {
+        const ref = context.register(annotDict);
+        let annots = page.node.lookup(PDFName.of('Annots'));
+        if (!annots) {
+          annots = PDFArray.withContext(context);
+          page.node.set(PDFName.of('Annots'), annots);
+        }
+        annots.push(ref);
+      };
+
+      const docAnns = state.annotations.filter(a => {
+        if (!a.docId) return targetDoc.id === state.pdfDocuments[0]?.id;
+        return a.docId === targetDoc.id;
+      });
+
+      for (const ann of docAnns) {
+        if (ann.type === 'count' && !state.layerVisibility.count) continue;
+        if (ann.type === 'horizontal' && !state.layerVisibility.horizontal) continue;
+        if (ann.type === 'riser' && !state.layerVisibility.riser) continue;
+
         const page = pages[(ann.page || 1) - 1];
         if (!page) continue;
         const { height } = page.getSize();
-        const col = hexToRgb(ann.color);
-        const m = getCadScaleMetrics();
+        const [r, g, b] = hexToRgbArr(ann.color);
+        const scObj = state.pageScales[getScaleKey(targetDoc.id, ann.page || 1)] || state.pageScales[ann.page || 1] || { denom: 100 };
+        const scaleRatio = Math.max(0.5, (scObj.denom || 100) / 100);
+        const m = {
+          scaleRatio,
+          baseLineWidth: 0.85 * scaleRatio,
+          markerRadiusPx: 2.38 * scaleRatio,
+          endpointRadiusPx: 1.48 * scaleRatio,
+          fontSizePx: 5.4 * scaleRatio
+        };
+        const subjectStr = `${ann.zone || '本体'} / ${ann.floor || '1F'} / ${ann.subDiv || '屋内'}`;
+        const contentsStr = formatAnnotationTagText(ann);
 
         if (ann.type === 'count') {
-          page.drawCircle({
-            x: ann.x,
-            y: height - ann.y,
-            size: m.markerRadiusPx,
-            color: col,
-            opacity: 0.85
-          });
+          const rad = m.markerRadiusPx;
+          const pad = m.baseLineWidth + 1;
+          const x1 = ann.x - rad - pad;
+          const y1 = (height - ann.y) - rad - pad;
+          const x2 = ann.x + rad + pad;
+          const y2 = (height - ann.y) + rad + pad;
+          const k = 0.5522847498 * rad;
+          const cx = ann.x;
+          const cy = height - ann.y;
+
+          const circleOps = [
+            'q',
+            `${r.toFixed(4)} ${g.toFixed(4)} ${b.toFixed(4)} rg`,
+            `${(cx + rad).toFixed(4)} ${cy.toFixed(4)} m`,
+            `${(cx + rad).toFixed(4)} ${(cy + k).toFixed(4)} ${(cx + k).toFixed(4)} ${(cy + rad).toFixed(4)} ${cx.toFixed(4)} ${(cy + rad).toFixed(4)} c`,
+            `${(cx - k).toFixed(4)} ${(cy + rad).toFixed(4)} ${(cx - rad).toFixed(4)} ${(cy + k).toFixed(4)} ${(cx - rad).toFixed(4)} ${cy.toFixed(4)} c`,
+            `${(cx - rad).toFixed(4)} ${(cy - k).toFixed(4)} ${(cx - k).toFixed(4)} ${(cy - rad).toFixed(4)} ${cx.toFixed(4)} ${(cy - rad).toFixed(4)} c`,
+            `${(cx + k).toFixed(4)} ${(cy - rad).toFixed(4)} ${(cx + rad).toFixed(4)} ${(cy - k).toFixed(4)} ${(cx + rad).toFixed(4)} ${cy.toFixed(4)} c`,
+            'f',
+            'Q'
+          ].join('\n');
+
+          const bsDict = PDFDict.withContext(context);
+          bsDict.set(PDFName.of('W'), PDFNumber.of(0));
+          bsDict.set(PDFName.of('S'), PDFName.of('S'));
+
+          const apDict = PDFDict.withContext(context);
+          apDict.set(PDFName.of('N'), createVectorAppearanceStream([x1, y1, x2, y2], circleOps));
+
+          const annotDict = PDFDict.withContext(context);
+          annotDict.set(PDFName.of('Type'), PDFName.of('Annot'));
+          annotDict.set(PDFName.of('Subtype'), PDFName.of('Circle'));
+          annotDict.set(PDFName.of('Rect'), makePdfFloatArray([x1, y1, x2, y2]));
+          annotDict.set(PDFName.of('C'), makePdfFloatArray([r, g, b]));
+          annotDict.set(PDFName.of('IC'), makePdfFloatArray([r, g, b]));
+          annotDict.set(PDFName.of('CA'), PDFNumber.of(0.85));
+          annotDict.set(PDFName.of('BS'), bsDict);
+          annotDict.set(PDFName.of('F'), PDFNumber.of(4));
+          annotDict.set(PDFName.of('Subj'), toUtf16BeHex(subjectStr));
+          annotDict.set(PDFName.of('Contents'), toUtf16BeHex(`${contentsStr} (${ann.name || ''})`));
+          annotDict.set(PDFName.of('AP'), apDict);
+          addAnnotToPage(page, annotDict);
+
         } else if (ann.type === 'riser') {
-          page.drawCircle({
-            x: ann.x,
-            y: height - ann.y,
-            size: m.markerRadiusPx * 1.15,
-            borderColor: col,
-            borderWidth: m.baseLineWidth,
-            opacity: 0.85
-          });
+          const rad = m.markerRadiusPx * 1.15;
+          const lw = m.baseLineWidth;
+          const pad = lw + 1;
+          const x1 = ann.x - rad - pad;
+          const y1 = (height - ann.y) - rad - pad;
+          const x2 = ann.x + rad + pad;
+          const y2 = (height - ann.y) + rad + pad;
+          const k = 0.5522847498 * rad;
+          const cx = ann.x;
+          const cy = height - ann.y;
+
+          const riserOps = [
+            'q',
+            `${lw.toFixed(4)} w`,
+            `${r.toFixed(4)} ${g.toFixed(4)} ${b.toFixed(4)} RG`,
+            `${(cx + rad).toFixed(4)} ${cy.toFixed(4)} m`,
+            `${(cx + rad).toFixed(4)} ${(cy + k).toFixed(4)} ${(cx + k).toFixed(4)} ${(cy + rad).toFixed(4)} ${cx.toFixed(4)} ${(cy + rad).toFixed(4)} c`,
+            `${(cx - k).toFixed(4)} ${(cy + rad).toFixed(4)} ${(cx - rad).toFixed(4)} ${(cy + k).toFixed(4)} ${(cx - rad).toFixed(4)} ${cy.toFixed(4)} c`,
+            `${(cx - rad).toFixed(4)} ${(cy - k).toFixed(4)} ${(cx - k).toFixed(4)} ${(cy - rad).toFixed(4)} ${cx.toFixed(4)} ${(cy - rad).toFixed(4)} c`,
+            `${(cx + k).toFixed(4)} ${(cy - rad).toFixed(4)} ${(cx + rad).toFixed(4)} ${(cy - k).toFixed(4)} ${(cx + rad).toFixed(4)} ${cy.toFixed(4)} c`,
+            'S',
+            'Q'
+          ].join('\n');
+
+          const bsDict = PDFDict.withContext(context);
+          bsDict.set(PDFName.of('W'), PDFNumber.of(Number(lw.toFixed(4))));
+          bsDict.set(PDFName.of('S'), PDFName.of('S'));
+
+          const apDict = PDFDict.withContext(context);
+          apDict.set(PDFName.of('N'), createVectorAppearanceStream([x1, y1, x2, y2], riserOps));
+
+          const annotDict = PDFDict.withContext(context);
+          annotDict.set(PDFName.of('Type'), PDFName.of('Annot'));
+          annotDict.set(PDFName.of('Subtype'), PDFName.of('Circle'));
+          annotDict.set(PDFName.of('Rect'), makePdfFloatArray([x1, y1, x2, y2]));
+          annotDict.set(PDFName.of('C'), makePdfFloatArray([r, g, b]));
+          annotDict.set(PDFName.of('CA'), PDFNumber.of(0.85));
+          annotDict.set(PDFName.of('BS'), bsDict);
+          annotDict.set(PDFName.of('F'), PDFNumber.of(4));
+          annotDict.set(PDFName.of('Subj'), toUtf16BeHex(subjectStr));
+          annotDict.set(PDFName.of('Contents'), toUtf16BeHex(contentsStr));
+          annotDict.set(PDFName.of('AP'), apDict);
+          addAnnotToPage(page, annotDict);
+
         } else if (ann.type === 'horizontal' && Array.isArray(ann.points) && ann.points.length >= 2) {
-          for (let i = 1; i < ann.points.length; i++) {
-            page.drawLine({
-              start: { x: ann.points[i - 1].x, y: height - ann.points[i - 1].y },
-              end: { x: ann.points[i].x, y: height - ann.points[i].y },
-              thickness: m.baseLineWidth,
-              color: col,
-              opacity: 0.85
-            });
+          const lw = m.baseLineWidth;
+          const epRad = m.endpointRadiusPx;
+          const pad = Math.max(lw, epRad) + 2;
+          const pdfPts = ann.points.map(p => ({ x: p.x, y: height - p.y }));
+          const xs = pdfPts.map(p => p.x);
+          const ys = pdfPts.map(p => p.y);
+          const x1 = Math.min(...xs) - pad;
+          const y1 = Math.min(...ys) - pad;
+          const x2 = Math.max(...xs) + pad;
+          const y2 = Math.max(...ys) + pad;
+
+          const dashArr = getCadDashPattern(ann, lw);
+          const dashCmd = dashArr.length > 0
+            ? `[${dashArr.map(d => d.toFixed(4)).join(' ')}] 0 d`
+            : '[] 0 d';
+
+          const opsLines = [
+            'q',
+            `${lw.toFixed(4)} w`,
+            '1 J 1 j',
+            `${r.toFixed(4)} ${g.toFixed(4)} ${b.toFixed(4)} RG`,
+            `${r.toFixed(4)} ${g.toFixed(4)} ${b.toFixed(4)} rg`,
+            dashCmd,
+            `${pdfPts[0].x.toFixed(4)} ${pdfPts[0].y.toFixed(4)} m`
+          ];
+          for (let i = 1; i < pdfPts.length; i++) {
+            opsLines.push(`${pdfPts[i].x.toFixed(4)} ${pdfPts[i].y.toFixed(4)} l`);
           }
+          opsLines.push('S');
+          opsLines.push('[] 0 d');
+
+          const kEp = 0.5522847498 * epRad;
+          for (const pt of pdfPts) {
+            opsLines.push(
+              `${(pt.x + epRad).toFixed(4)} ${pt.y.toFixed(4)} m`,
+              `${(pt.x + epRad).toFixed(4)} ${(pt.y + kEp).toFixed(4)} ${(pt.x + kEp).toFixed(4)} ${(pt.y + epRad).toFixed(4)} ${pt.x.toFixed(4)} ${(pt.y + epRad).toFixed(4)} c`,
+              `${(pt.x - kEp).toFixed(4)} ${(pt.y + epRad).toFixed(4)} ${(pt.x - epRad).toFixed(4)} ${(pt.y + kEp).toFixed(4)} ${(pt.x - epRad).toFixed(4)} ${pt.y.toFixed(4)} c`,
+              `${(pt.x - epRad).toFixed(4)} ${(pt.y - kEp).toFixed(4)} ${(pt.x - kEp).toFixed(4)} ${(pt.y - epRad).toFixed(4)} ${pt.x.toFixed(4)} ${(pt.y - epRad).toFixed(4)} c`,
+              `${(pt.x + kEp).toFixed(4)} ${(pt.y - epRad).toFixed(4)} ${(pt.x + epRad).toFixed(4)} ${(pt.y - kEp).toFixed(4)} ${(pt.x + epRad).toFixed(4)} ${pt.y.toFixed(4)} c`,
+              'f'
+            );
+          }
+          opsLines.push('Q');
+
+          const verticesArr = [];
+          pdfPts.forEach(p => { verticesArr.push(p.x, p.y); });
+
+          const bsDict = PDFDict.withContext(context);
+          bsDict.set(PDFName.of('W'), PDFNumber.of(Number(lw.toFixed(4))));
+          if (dashArr.length > 0) {
+            bsDict.set(PDFName.of('S'), PDFName.of('D'));
+            bsDict.set(PDFName.of('D'), makePdfFloatArray(dashArr));
+          } else {
+            bsDict.set(PDFName.of('S'), PDFName.of('S'));
+          }
+
+          const apDict = PDFDict.withContext(context);
+          apDict.set(PDFName.of('N'), createVectorAppearanceStream([x1, y1, x2, y2], opsLines.join('\n')));
+
+          const annotDict = PDFDict.withContext(context);
+          annotDict.set(PDFName.of('Type'), PDFName.of('Annot'));
+          annotDict.set(PDFName.of('Subtype'), PDFName.of('PolyLine'));
+          annotDict.set(PDFName.of('Rect'), makePdfFloatArray([x1, y1, x2, y2]));
+          annotDict.set(PDFName.of('Vertices'), makePdfFloatArray(verticesArr));
+          annotDict.set(PDFName.of('C'), makePdfFloatArray([r, g, b]));
+          annotDict.set(PDFName.of('CA'), PDFNumber.of(0.85));
+          annotDict.set(PDFName.of('BS'), bsDict);
+          annotDict.set(PDFName.of('F'), PDFNumber.of(4));
+          annotDict.set(PDFName.of('Subj'), toUtf16BeHex(subjectStr));
+          annotDict.set(PDFName.of('Contents'), toUtf16BeHex(contentsStr));
+          annotDict.set(PDFName.of('AP'), apDict);
+          addAnnotToPage(page, annotDict);
         }
 
         if (state.layerVisibility.tags) {
-          const box = getTagBoxPdf(ann);
-          const asciiTag = box.text.replace(/[^\x20-\x7E]/g, '?');
-          page.drawText(asciiTag, {
-            x: box.x,
-            y: height - (box.y + box.h * 0.8),
-            size: m.fontSizePx,
-            font,
-            color: col,
-            opacity: 0.92
-          });
+          const anchor = getAnnotationAnchorPdf(ann);
+          const off = ann.tagOffset || { x: 0, y: 0 };
+          const text = formatAnnotationTagText(ann);
+          const charW = m.fontSizePx * 0.62;
+          const w = Math.max(m.fontSizePx * 1.4, text.length * charW + m.fontSizePx * 0.4);
+          const h = m.fontSizePx * 1.25;
+          const clearance = ann.type === 'horizontal'
+            ? (m.baseLineWidth * 1.6 + m.fontSizePx * 0.25)
+            : (m.markerRadiusPx * 1.35 + m.fontSizePx * 0.25);
+          const bx = anchor.x - w / 2 + off.x;
+          const by = anchor.y - h - clearance + off.y;
+
+          const rx1 = bx;
+          const ry1 = height - (by + h);
+          const rx2 = bx + w;
+          const ry2 = height - by;
+
+          const bsTag = PDFDict.withContext(context);
+          bsTag.set(PDFName.of('W'), PDFNumber.of(0));
+
+          const apTag = PDFDict.withContext(context);
+          const tagApRef = await createTagAppearanceStream(text, ann.color || '#dc2626', m.fontSizePx, w, h);
+          apTag.set(PDFName.of('N'), tagApRef);
+
+          const tagAnnot = PDFDict.withContext(context);
+          tagAnnot.set(PDFName.of('Type'), PDFName.of('Annot'));
+          tagAnnot.set(PDFName.of('Subtype'), PDFName.of('FreeText'));
+          tagAnnot.set(PDFName.of('Rect'), makePdfFloatArray([rx1, ry1, rx2, ry2]));
+          tagAnnot.set(PDFName.of('Contents'), toUtf16BeHex(text));
+          tagAnnot.set(PDFName.of('DA'), PDFString.of(`/Helv ${m.fontSizePx.toFixed(2)} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg`));
+          tagAnnot.set(PDFName.of('Q'), PDFNumber.of(1));
+          tagAnnot.set(PDFName.of('BS'), bsTag);
+          tagAnnot.set(PDFName.of('F'), PDFNumber.of(4));
+          tagAnnot.set(PDFName.of('CA'), PDFNumber.of(0.92));
+          tagAnnot.set(PDFName.of('Subj'), toUtf16BeHex(subjectStr));
+          tagAnnot.set(PDFName.of('AP'), apTag);
+          addAnnotToPage(page, tagAnnot);
         }
       }
 
@@ -2705,10 +2481,17 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = (state.pdfFileName || 'drawing').replace(/\.pdf$/i, '') + '_annotated.pdf';
+      a.download = (targetDoc.fileName || 'drawing').replace(/\.pdf$/i, '') + '_annotated.pdf';
       a.click();
       URL.revokeObjectURL(url);
-      showToast('Export PDF เรียบร้อยแล้ว');
+    }
+
+    async function exportAnnotatedPdf() {
+      const curDoc = getActiveDoc();
+      if (!curDoc && !state.pdfArrayBuffer) return showToast('กรุณาเปิดไฟล์ PDF ก่อนครับ');
+      const target = curDoc || { id: 'doc_default', fileName: state.pdfFileName, arrayBuffer: state.pdfArrayBuffer };
+      await exportAnnotatedPdfForDoc(target);
+      showToast(`Export PDF "${target.fileName}" (Non-flatten) เรียบร้อยแล้ว`);
     }
 
     function downloadTextFile(filename, content, mime = 'text/plain;charset=utf-8') {
@@ -2719,6 +2502,818 @@
       a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
+    }
+
+    function syncZoneFloorDropdowns() {
+      const zSel = document.getElementById('selectZone');
+      const fSel = document.getElementById('selectFloor');
+      const sSel = document.getElementById('selectSubDiv');
+      if (zSel) {
+        zSel.innerHTML = state.zones.map(z => `<option value="${z}">${z}</option>`).join('');
+        if (!state.zones.includes(state.activeZone)) state.activeZone = state.zones[0] || '本体';
+        zSel.value = state.activeZone;
+      }
+      if (fSel) {
+        fSel.innerHTML = state.floors.map(f => `<option value="${f}">${f}</option>`).join('');
+        if (!state.floors.includes(state.activeFloor)) state.activeFloor = state.floors[0] || '1F';
+        fSel.value = state.activeFloor;
+      }
+      if (sSel) {
+        sSel.innerHTML = state.subDivs.map(s => `<option value="${s}">${s}</option>`).join('');
+        if (!state.subDivs.includes(state.activeSubDiv)) state.activeSubDiv = state.subDivs[0] || '屋内';
+        sSel.value = state.activeSubDiv;
+      }
+      updateSubtitle();
+    }
+
+    function renderZoneManagerLists() {
+      const renderList = (elId, arr, key) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        el.innerHTML = arr.map((item, idx) => `
+          <div class="flex items-center justify-between bg-slate-50 border rounded px-2 py-1">
+            <span class="font-semibold text-slate-700 truncate">${item}</span>
+            <button type="button" data-del-${key}="${idx}" class="text-rose-500 hover:text-rose-700 font-bold px-1">✕</button>
+          </div>
+        `).join('');
+        el.querySelectorAll(`[data-del-${key}]`).forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (arr.length <= 1) return showToast('ต้องมีอย่างน้อย 1 รายการ');
+            arr.splice(Number(btn.getAttribute(`data-del-${key}`)), 1);
+            syncZoneFloorDropdowns();
+            renderZoneManagerLists();
+          });
+        });
+      };
+      renderList('listZones', state.zones, 'zone');
+      renderList('listFloors', state.floors, 'floor');
+      renderList('listSubDivs', state.subDivs, 'subdiv');
+    }
+
+    function renderColorPalette() {
+      const el = document.getElementById('colorPalette');
+      if (!el) return;
+      el.innerHTML = COLOR_PALETTE.map(c => {
+        const active = c === state.activeColor;
+        return `<button type="button" data-color="${c}" style="background:${c}" class="w-5 h-5 rounded-full border-2 ${active ? 'border-slate-900 scale-110 ring-2 ring-indigo-300' : 'border-white shadow-xs'} transition"></button>`;
+      }).join('');
+      el.querySelectorAll('[data-color]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeColor = btn.dataset.color;
+          renderColorPalette();
+          if (state.selectedAnnId) {
+            const ann = state.annotations.find(a => a.id === state.selectedAnnId);
+            if (ann) {
+              ann.color = state.activeColor;
+              renderCanvas();
+              syncAnnotationToCloud(ann);
+            }
+          }
+        });
+      });
+    }
+
+    function renderCountCatalog() {
+      const groupFilterEl = document.getElementById('selectEquipGroupFilter');
+      const datalistEl = document.getElementById('equipGroupDatalist');
+      const listEl = document.getElementById('countCatalogList');
+      if (!listEl) return;
+
+      const groups = Array.from(new Set(state.countCatalog.map(e => e.group || '一般')));
+      if (groupFilterEl) {
+        groupFilterEl.innerHTML = `<option value="ALL">ทุก Group (${state.countCatalog.length})</option>` +
+          groups.map(g => `<option value="${g}">${g}</option>`).join('');
+        if (state.activeEquipGroup !== 'ALL' && !groups.includes(state.activeEquipGroup)) {
+          state.activeEquipGroup = 'ALL';
+        }
+        groupFilterEl.value = state.activeEquipGroup;
+      }
+      if (datalistEl) {
+        datalistEl.innerHTML = groups.map(g => `<option value="${g}">`).join('');
+      }
+
+      const q = toHalfWidthKatakana(state.equipSearchQuery || '').trim().toLowerCase();
+      const filtered = state.countCatalog.filter(item => {
+        if (state.activeEquipGroup !== 'ALL' && (item.group || '一般') !== state.activeEquipGroup) return false;
+        if (!q) return true;
+        const hay = toHalfWidthKatakana(`${item.group} ${item.code} ${item.name} ${item.spec1} ${item.spec2} ${item.spec3}`).toLowerCase();
+        return hay.includes(q);
+      });
+
+      const pageCounts = {};
+      state.annotations.filter(a => a.type === 'count' && isAnnOnCurrentDocPage(a)).forEach(a => {
+        pageCounts[a.equipId] = (pageCounts[a.equipId] || 0) + Math.max(1, Number(a.qty || 1));
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-slate-400 py-4 text-[11px]">ไม่พบรายการอุปกรณ์ที่ค้นหา</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(item => {
+        const isSel = item.id === state.activeEquipId;
+        const cnt = pageCounts[item.id] || 0;
+        const specs = [item.spec1, item.spec2, item.spec3].filter(Boolean).join(' / ');
+        return `
+          <div data-equip-id="${item.id}" class="cursor-pointer rounded-xl border p-2 transition flex items-center justify-between gap-1.5 ${isSel ? 'border-indigo-600 bg-indigo-50/90 shadow-xs' : 'border-slate-200 bg-white hover:bg-slate-50'}">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono font-bold text-[10px] shrink-0">${item.code || '-'}</span>
+                <span class="font-bold text-slate-800 truncate">${item.name || '-'}</span>
+              </div>
+              <div class="text-[10px] text-slate-500 truncate mt-0.5">${item.group || '一般'}${specs ? ' • ' + specs : ''}</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <span class="px-2 py-0.5 rounded-full font-mono font-bold text-[11px] ${cnt > 0 ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}">${cnt}</span>
+              <button type="button" data-edit-equip="${item.id}" class="text-slate-400 hover:text-indigo-600 px-1 font-bold" title="แก้ไข">✎</button>
+              <button type="button" data-del-equip="${item.id}" class="text-slate-400 hover:text-rose-600 px-1 font-bold" title="ลบ">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-equip-id]').forEach(card => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('[data-edit-equip]') || e.target.closest('[data-del-equip]')) return;
+          state.activeEquipId = card.dataset.equipId;
+          setMode('count');
+          renderCountCatalog();
+        });
+      });
+
+      listEl.querySelectorAll('[data-edit-equip]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const eq = state.countCatalog.find(x => x.id === btn.dataset.editEquip);
+          if (!eq) return;
+          state.editingEquipId = eq.id;
+          document.getElementById('equipModalTitle').textContent = '✎ แก้ไขรายการอุปกรณ์นับ';
+          document.getElementById('inputEquipGroup').value = eq.group || '';
+          document.getElementById('inputEquipCode').value = eq.code || '';
+          document.getElementById('inputEquipName').value = eq.name || '';
+          document.getElementById('inputEquipSpec1').value = eq.spec1 || '';
+          document.getElementById('inputEquipSpec2').value = eq.spec2 || '';
+          document.getElementById('inputEquipSpec3').value = eq.spec3 || '';
+          document.getElementById('addEquipModal').classList.remove('hidden');
+        });
+      });
+
+      listEl.querySelectorAll('[data-del-equip]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (state.countCatalog.length <= 1) return showToast('ต้องมีรายการอุปกรณ์อย่างน้อย 1 รายการ');
+          state.countCatalog = state.countCatalog.filter(x => x.id !== btn.dataset.delEquip);
+          if (!state.countCatalog.some(x => x.id === state.activeEquipId)) {
+            state.activeEquipId = state.countCatalog[0].id;
+          }
+          renderCountCatalog();
+          persistEquipmentCatalogGlobal();
+          syncCatalogsToCloud();
+        });
+      });
+    }
+
+    function syncCableDropdowns() {
+      const ctSel = document.getElementById('selectCableType');
+      const csSel = document.getElementById('selectCableSize');
+      const wmSel = document.getElementById('selectWiringMethod');
+      const cdtSel = document.getElementById('selectConduitType');
+      const cdmSel = document.getElementById('selectConduitMethod');
+
+      if (ctSel) {
+        ctSel.innerHTML = state.cableTypes.map(v => `<option value="${v}">${v}</option>`).join('');
+        if (!state.cableTypes.includes(state.activeCableType)) state.activeCableType = state.cableTypes[0] || 'VVF';
+        ctSel.value = state.activeCableType;
+      }
+      if (csSel) {
+        csSel.innerHTML = state.cableSizes.map(v => `<option value="${v}">${v}</option>`).join('');
+        if (!state.cableSizes.includes(state.activeCableSize)) state.activeCableSize = state.cableSizes[0] || '1.6-2C';
+        csSel.value = state.activeCableSize;
+      }
+      if (wmSel) {
+        wmSel.innerHTML = CABLE_METHODS.map(v => `<option value="${v}">${v}</option>`).join('');
+        if (!CABLE_METHODS.includes(state.activeWiringMethod)) state.activeWiringMethod = CABLE_METHODS[0];
+        wmSel.value = state.activeWiringMethod;
+      }
+      if (cdtSel) {
+        cdtSel.innerHTML = state.conduitTypes.map(v => `<option value="${v}">${v}</option>`).join('');
+        if (!state.conduitTypes.includes(state.activeConduitType)) state.activeConduitType = state.conduitTypes[0] || 'PF16';
+        cdtSel.value = state.activeConduitType;
+      }
+      if (cdmSel) {
+        cdmSel.innerHTML = CONDUIT_METHODS.map(v => `<option value="${v}">${v}</option>`).join('');
+        if (!CONDUIT_METHODS.includes(state.activeConduitMethod)) state.activeConduitMethod = CONDUIT_METHODS[0];
+        cdmSel.value = state.activeConduitMethod;
+      }
+    }
+
+    function applyAutoConduitDefaultByWiringMethod() {
+      const conduitCountInp = document.getElementById('inputConduitCount');
+      if (!conduitCountInp) return;
+      const wm = state.activeWiringMethod || document.getElementById('selectWiringMethod')?.value || '';
+      conduitCountInp.value = (wm === 'ｶ' || wm === 'PF') ? '1' : '0';
+    }
+
+    function renderCableCatalogManagerLists() {
+      const renderEditableList = (elId, arr, labelName) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        el.innerHTML = arr.map((val, idx) => `
+          <div class="flex items-center justify-between gap-1 bg-slate-50 border rounded px-2 py-1">
+            <span class="font-semibold text-slate-700 truncate flex-1">${val}</span>
+            <button type="button" data-edit-idx="${idx}" class="text-indigo-600 hover:text-indigo-800 font-bold px-1" title="แก้ไข">✎</button>
+            <button type="button" data-del-idx="${idx}" class="text-rose-500 hover:text-rose-700 font-bold px-1" title="ลบ">✕</button>
+          </div>
+        `).join('');
+
+        el.querySelectorAll('[data-edit-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.editIdx);
+            const row = btn.parentElement;
+            const origVal = arr[idx];
+            row.innerHTML = `
+              <input type="text" value="${origVal}" class="flex-1 min-w-0 border border-indigo-400 rounded px-1.5 py-0.5 font-semibold text-slate-800 bg-white" />
+              <button type="button" class="bg-indigo-600 text-white font-bold px-2 py-0.5 rounded text-[10px]">บันทึก</button>
+            `;
+            const inp = row.querySelector('input');
+            const saveBtn = row.querySelector('button');
+            inp.focus();
+            inp.select();
+            const commit = () => {
+              const nextVal = toHalfWidthKatakana(inp.value.trim());
+              if (!nextVal) return renderCableCatalogManagerLists();
+              if (hasFlatStringItem(arr, nextVal, idx)) {
+                showToast(`มีรายการ "${nextVal}" อยู่แล้ว ไม่สามารถซ้ำได้`);
+                return renderCableCatalogManagerLists();
+              }
+              arr[idx] = nextVal;
+              syncCableDropdowns();
+              renderCableCatalogManagerLists();
+              persistCableConduitCatalogGlobal();
+              syncCatalogsToCloud();
+              showToast(`แก้ไข${labelName}เป็น "${nextVal}" เรียบร้อย`);
+            };
+            saveBtn.addEventListener('click', commit);
+            inp.addEventListener('keydown', (e) => {
+              if (e.key === 'Enter') commit();
+              if (e.key === 'Escape') renderCableCatalogManagerLists();
+            });
+          });
+        });
+
+        el.querySelectorAll('[data-del-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (arr.length <= 1) return showToast('ต้องมีอย่างน้อย 1 รายการ');
+            arr.splice(Number(btn.dataset.delIdx), 1);
+            syncCableDropdowns();
+            renderCableCatalogManagerLists();
+            persistCableConduitCatalogGlobal();
+            syncCatalogsToCloud();
+          });
+        });
+      };
+
+      renderEditableList('listCableTypes', state.cableTypes, 'ชนิดสาย');
+      renderEditableList('listCableSizes', state.cableSizes, 'ขนาดสาย');
+      renderEditableList('listConduitTypes', state.conduitTypes, 'ชนิดท่อ');
+    }
+
+    function setMode(nextMode) {
+      state.mode = nextMode;
+      state.currentPolyline = [];
+      updatePolylineTouchBar();
+
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        const active = btn.dataset.mode === nextMode;
+        btn.className = active
+          ? 'tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-indigo-600 bg-indigo-600 text-white font-semibold shadow-xs transition'
+          : 'tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 font-semibold transition';
+      });
+
+      const panelCount = document.getElementById('panel-count');
+      const panelCable = document.getElementById('panel-cable');
+      const riserDirGroup = document.getElementById('riserDirGroup');
+      const hintEl = document.getElementById('toolHintOverlay');
+
+      if (nextMode === 'count') {
+        panelCount?.classList.remove('hidden');
+        panelCable?.classList.add('hidden');
+        if (hintEl) hintEl.textContent = 'โหมดนับอุปกรณ์: คลิกหรือแตะปากกาบนแบบเพื่อวางจุดนับ';
+      } else if (nextMode === 'horizontal' || nextMode === 'riser') {
+        panelCount?.classList.add('hidden');
+        panelCable?.classList.remove('hidden');
+        riserDirGroup?.classList.toggle('hidden', nextMode !== 'riser');
+        if (hintEl) {
+          hintEl.textContent = nextMode === 'horizontal'
+            ? 'โหมดเดินสายแนวราบ: คลิกวางจุดหักมุม • ดับเบิลคลิกจุดปลายเพื่อจบเส้น (+ แนวดิ่ง) หรือคลิกขวา/Enter เพื่อจบเส้น'
+            : 'โหมดแนวดิ่ง: คลิกตำแหน่งจุดขึ้น/ลงบนแบบเพื่อระบุระยะความสูง';
+        }
+      } else {
+        if (hintEl) hintEl.textContent = 'โหมดเลือก/เลื่อน: คลิกเลือกจุด/เส้น หรือลากย้ายป้าย Tag • ลากพื้นที่ว่างเพื่อเลื่อนแบบ';
+      }
+
+      if (viewportEl) {
+        viewportEl.style.cursor = nextMode === 'select' ? 'grab' : 'crosshair';
+      }
+      renderCanvas();
+    }
+
+    function updatePolylineTouchBar() {
+      const bar = document.getElementById('polylineTouchBar');
+      if (!bar) return;
+      if (state.mode === 'horizontal' && state.currentPolyline.length > 0) {
+        bar.classList.remove('hidden');
+      } else {
+        bar.classList.add('hidden');
+      }
+    }
+
+    function selectAnnotation(annId) {
+      state.selectedAnnId = annId;
+      const bar = document.getElementById('selectedAnnBar');
+      const lbl = document.getElementById('selectedAnnLabel');
+      const ann = annId ? state.annotations.find(a => a.id === annId) : null;
+      if (ann && bar && lbl) {
+        bar.classList.remove('hidden');
+        lbl.textContent = `เลือกอยู่: ${formatAnnotationTagText(ann)} (${ann.zone}/${ann.floor}/${ann.subDiv})`;
+      } else if (bar) {
+        bar.classList.add('hidden');
+      }
+      renderCanvas();
+    }
+
+    function addAnnotation(partial) {
+      const ann = {
+        id: 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        docId: state.activeDocId || 'doc_default',
+        page: state.currentPage,
+        zone: state.activeZone,
+        floor: state.activeFloor,
+        subDiv: state.activeSubDiv,
+        color: state.activeColor,
+        tagOffset: { x: 0, y: 0 },
+        createdAt: Date.now(),
+        ...partial
+      };
+      state.annotations.push(ann);
+      renderCountCatalog();
+      renderRecentActivity();
+      renderCanvas();
+      syncAnnotationToCloud(ann);
+      return ann;
+    }
+
+    function removeAnnotationById(annId) {
+      state.annotations = state.annotations.filter(a => a.id !== annId);
+      if (state.selectedAnnId === annId) selectAnnotation(null);
+      renderCountCatalog();
+      renderRecentActivity();
+      renderCanvas();
+      deleteAnnotationFromCloud(annId);
+    }
+
+    function renderRecentActivity() {
+      const listEl = document.getElementById('recentActivityList');
+      const countEl = document.getElementById('pageAnnCount');
+      const pageAnns = state.annotations.filter(a => isAnnOnCurrentDocPage(a));
+      if (countEl) countEl.textContent = String(pageAnns.length);
+      if (!listEl) return;
+
+      if (pageAnns.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-slate-400 py-3 text-[11px]">ยังไม่มีรายการในหน้านี้</div>`;
+        return;
+      }
+
+      listEl.innerHTML = pageAnns.slice().reverse().map(ann => {
+        const icon = ann.type === 'count' ? '📍' : (ann.type === 'horizontal' ? '📏' : '↕️');
+        const label = formatAnnotationTagText(ann);
+        const sub = ann.type === 'count' ? (ann.name || '') : `${ann.cableType || ''} ${ann.cableSize || ''}`;
+        const isSel = ann.id === state.selectedAnnId;
+        return `
+          <div data-act-id="${ann.id}" class="cursor-pointer flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border text-[11px] ${isSel ? 'border-sky-500 bg-sky-50' : 'border-slate-200 bg-slate-50 hover:bg-white'}">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${ann.color || '#dc2626'}"></span>
+              <span>${icon}</span>
+              <span class="font-bold text-slate-800 whitespace-nowrap">${label}</span>
+              <span class="text-slate-500 truncate text-[10px]">${sub}</span>
+            </div>
+            <button type="button" data-del-act="${ann.id}" class="text-rose-500 hover:text-rose-700 font-bold px-1 shrink-0">✕</button>
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-act-id]').forEach(row => {
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('[data-del-act]')) return;
+          selectAnnotation(row.dataset.actId);
+        });
+      });
+      listEl.querySelectorAll('[data-del-act]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeAnnotationById(btn.dataset.delAct);
+        });
+      });
+    }
+
+    function openRiserPopupAt(pdfPt) {
+      state.pendingRiserPos = { x: pdfPt.x, y: pdfPt.y };
+      const popup = document.getElementById('riserPopup');
+      const inp = document.getElementById('inputRiserHeight');
+      if (!popup || !viewportEl) return;
+      const scPt = pdfToScreen(pdfPt);
+      const rect = viewportEl.getBoundingClientRect();
+      const left = Math.max(12, Math.min(rect.width - 220, scPt.x + 12));
+      const top = Math.max(12, Math.min(rect.height - 130, scPt.y + 12));
+      popup.style.left = left + 'px';
+      popup.style.top = top + 'px';
+      popup.classList.remove('hidden');
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    }
+
+    function confirmRiserHeight() {
+      if (!state.pendingRiserPos) return;
+      const hVal = Math.max(0.01, Number(document.getElementById('inputRiserHeight')?.value || 3.0));
+      const cableCount = Math.max(1, Number(document.getElementById('inputCableCount')?.value || 1));
+      const conduitCount = Math.max(0, Number(document.getElementById('inputConduitCount')?.value || 0));
+      const allowanceM = Math.max(0, Number(document.getElementById('inputAllowanceM')?.value || 0));
+
+      addAnnotation({
+        type: 'riser',
+        x: state.pendingRiserPos.x,
+        y: state.pendingRiserPos.y,
+        lengthM: Number(hVal.toFixed(2)),
+        riserDir: state.activeRiserDir || '↑',
+        cableType: state.activeCableType,
+        cableSize: state.activeCableSize,
+        cableCount,
+        wiringMethod: state.activeWiringMethod,
+        conduitType: state.activeConduitType,
+        conduitMethod: state.activeConduitMethod,
+        conduitCount,
+        allowanceM
+      });
+
+      state.pendingRiserPos = null;
+      document.getElementById('riserPopup')?.classList.add('hidden');
+      if (state.mode === 'riser') {
+        setMode('horizontal');
+      }
+    }
+
+    function finishHorizontalPolyline(alsoRiser = false) {
+      if (state.currentPolyline.length < 2) {
+        state.currentPolyline = [];
+        updatePolylineTouchBar();
+        renderCanvas();
+        return;
+      }
+      const pts = state.currentPolyline.map(p => ({ x: p.x, y: p.y }));
+      const lastPt = pts[pts.length - 1];
+      const lenM = calcPolylineMeters(pts);
+      const cableCount = Math.max(1, Number(document.getElementById('inputCableCount')?.value || 1));
+      const conduitCount = Math.max(0, Number(document.getElementById('inputConduitCount')?.value || 0));
+      const allowanceM = Math.max(0, Number(document.getElementById('inputAllowanceM')?.value || 0));
+
+      addAnnotation({
+        type: 'horizontal',
+        points: pts,
+        lengthM: Number(lenM.toFixed(2)),
+        cableType: state.activeCableType,
+        cableSize: state.activeCableSize,
+        cableCount,
+        wiringMethod: state.activeWiringMethod,
+        conduitType: state.activeConduitType,
+        conduitMethod: state.activeConduitMethod,
+        conduitCount,
+        allowanceM
+      });
+
+      state.currentPolyline = [];
+      updatePolylineTouchBar();
+      renderCanvas();
+
+      if (alsoRiser && lastPt) {
+        setMode('riser');
+        openRiserPopupAt(lastPt);
+      }
+    }
+
+    function hitTestTag(pdfPt) {
+      if (!state.layerVisibility.tags) return null;
+      const pageAnns = state.annotations.filter(a => isAnnOnCurrentDocPage(a));
+      for (let i = pageAnns.length - 1; i >= 0; i--) {
+        const ann = pageAnns[i];
+        if (ann.type === 'count' && !state.layerVisibility.count) continue;
+        if (ann.type === 'horizontal' && !state.layerVisibility.horizontal) continue;
+        if (ann.type === 'riser' && !state.layerVisibility.riser) continue;
+
+        if ((state.mode === 'horizontal' || state.mode === 'riser') && ann.type === 'count') continue;
+        if (state.mode === 'count' && (ann.type === 'horizontal' || ann.type === 'riser')) continue;
+
+        const box = getTagBoxPdf(ann);
+        const pad = 2 / state.zoom;
+        if (pdfPt.x >= box.x - pad && pdfPt.x <= box.x + box.w + pad &&
+            pdfPt.y >= box.y - pad && pdfPt.y <= box.y + box.h + pad) {
+          return ann;
+        }
+      }
+      return null;
+    }
+
+    function hitTestAnnotationBody(pdfPt) {
+      const pageAnns = state.annotations.filter(a => isAnnOnCurrentDocPage(a));
+      const tol = Math.max(5, 8 / state.zoom);
+      for (let i = pageAnns.length - 1; i >= 0; i--) {
+        const ann = pageAnns[i];
+        if (ann.type === 'count' && state.layerVisibility.count) {
+          if (Math.hypot(pdfPt.x - ann.x, pdfPt.y - ann.y) <= tol) return ann;
+        } else if (ann.type === 'riser' && state.layerVisibility.riser) {
+          if (Math.hypot(pdfPt.x - ann.x, pdfPt.y - ann.y) <= tol) return ann;
+        } else if (ann.type === 'horizontal' && state.layerVisibility.horizontal && Array.isArray(ann.points)) {
+          for (let j = 0; j < ann.points.length - 1; j++) {
+            const a = ann.points[j];
+            const b = ann.points[j + 1];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const lenSq = dx * dx + dy * dy;
+            const t = lenSq > 0 ? Math.max(0, Math.min(1, ((pdfPt.x - a.x) * dx + (pdfPt.y - a.y) * dy) / lenSq)) : 0;
+            const projX = a.x + t * dx;
+            const projY = a.y + t * dy;
+            if (Math.hypot(pdfPt.x - projX, pdfPt.y - projY) <= tol) return ann;
+          }
+        }
+      }
+      return null;
+    }
+
+    function setupPointerAndCanvasEvents() {
+      if (!viewportEl) return;
+
+      viewportEl.addEventListener('dragover', (e) => {
+        e.preventDefault();
+      });
+
+      viewportEl.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        const files = Array.from(e.dataTransfer?.files || []).filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+        if (files.length === 0) return;
+        for (let i = 0; i < files.length; i++) {
+          const buf = await files[i].arrayBuffer();
+          await loadPdfFromArrayBuffer(buf, files[i].name, false, { append: state.pdfDocuments.length > 0 || i > 0 });
+        }
+        showToast(`เปิดไฟล์ PDF ${files.length} ไฟล์เรียบร้อย`);
+      });
+
+      viewportEl.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const off = getPointerCanvasOffset(e);
+        const beforePdf = screenToPdf(off.x, off.y);
+        const factor = e.deltaY < 0 ? 1.15 : (1 / 1.15);
+        state.zoom = Math.max(0.15, Math.min(8, state.zoom * factor));
+        state.panX = off.x - beforePdf.x * state.zoom;
+        state.panY = off.y - beforePdf.y * state.zoom;
+        const zl = document.getElementById('zoomLabel');
+        if (zl) zl.textContent = Math.round(state.zoom * 100) + '%';
+        renderCanvas();
+      }, { passive: false });
+
+      viewportEl.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (state.mode === 'horizontal' && state.currentPolyline.length >= 2) {
+          finishHorizontalPolyline(false);
+        }
+      });
+
+      viewportEl.addEventListener('dblclick', (e) => {
+        if (state.mode === 'horizontal' && state.currentPolyline.length >= 2) {
+          e.preventDefault();
+          finishHorizontalPolyline(true);
+        }
+      });
+
+      viewportEl.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('#riserPopup') || e.target.closest('#polylineTouchBar')) return;
+        const off = getPointerCanvasOffset(e);
+        state.activePointers.set(e.pointerId, { x: off.x, y: off.y, type: e.pointerType });
+
+        // Two-finger pinch/pan on touchscreens
+        if (state.activePointers.size === 2) {
+          const pts = Array.from(state.activePointers.values());
+          state.pinchLastDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          state.pinchLastCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+          state.isPanning = false;
+          return;
+        }
+
+        // Palm rejection: when enabled, finger touch only pans and never draws/counts
+        if (state.stylusPalmReject && e.pointerType === 'touch') {
+          state.isPanning = true;
+          state.panStartX = off.x - state.panX;
+          state.panStartY = off.y - state.panY;
+          return;
+        }
+
+        // Right or middle mouse button -> pan
+        if (e.button === 1 || e.button === 2) {
+          state.isPanning = true;
+          state.panStartX = off.x - state.panX;
+          state.panStartY = off.y - state.panY;
+          return;
+        }
+
+        const pdfPt = screenToPdf(off.x, off.y);
+
+        // Scale calibration 2-point mode
+        if (state.calibMode) {
+          if (!state.pdfDoc) return;
+          state.calibPoints.push(pdfPt);
+          renderCanvas();
+          if (state.calibPoints.length === 2) {
+            const pxDist = Math.hypot(
+              state.calibPoints[1].x - state.calibPoints[0].x,
+              state.calibPoints[1].y - state.calibPoints[0].y
+            );
+            state.calibMode = false;
+            const infoEl = document.getElementById('calibPixelInfo');
+            if (infoEl) {
+              infoEl.dataset.pxDist = String(pxDist);
+              infoEl.textContent = `ระยะที่วัดได้บนแบบ: ${pxDist.toFixed(2)} px`;
+            }
+            document.getElementById('calibModal')?.classList.remove('hidden');
+          } else {
+            showToast('คลิกจุดที่ 2 บนแบบแปลนเพื่อวัดระยะ');
+          }
+          return;
+        }
+
+        // Check tag drag first (respecting tool mode isolation)
+        const hitTagAnn = hitTestTag(pdfPt);
+        if (hitTagAnn) {
+          selectAnnotation(hitTagAnn.id);
+          state.draggingTagAnnId = hitTagAnn.id;
+          state.dragTagStartPdf = pdfPt;
+          state.dragTagOrigOffset = { ...(hitTagAnn.tagOffset || { x: 0, y: 0 }) };
+          try { viewportEl.setPointerCapture(e.pointerId); } catch (_) {}
+          return;
+        }
+
+        if (state.mode === 'select') {
+          const hitBody = hitTestAnnotationBody(pdfPt);
+          selectAnnotation(hitBody ? hitBody.id : null);
+          state.isPanning = true;
+          state.panStartX = off.x - state.panX;
+          state.panStartY = off.y - state.panY;
+          viewportEl.style.cursor = 'grabbing';
+          try { viewportEl.setPointerCapture(e.pointerId); } catch (_) {}
+          return;
+        }
+
+        if (!state.pdfDoc) {
+          showToast('กรุณาเปิดไฟล์ PDF ก่อนครับ');
+          return;
+        }
+
+        if (state.mode === 'count') {
+          const eq = state.countCatalog.find(x => x.id === state.activeEquipId) || state.countCatalog[0];
+          if (!eq) return;
+          const clickQty = Math.max(1, Number(document.getElementById('inputCountClickQty')?.value || 1));
+
+          // Check duplicate count near same spot
+          const m = getCadScaleMetrics();
+          const dupTol = Math.max(m.markerRadiusPx * 2.2, 6 / state.zoom);
+          const dupAnn = state.annotations.find(a =>
+            a.type === 'count' &&
+            isAnnOnCurrentDocPage(a) &&
+            a.equipId === eq.id &&
+            Math.hypot(a.x - pdfPt.x, a.y - pdfPt.y) <= dupTol
+          );
+
+          if (dupAnn) {
+            state.pendingDupContext = { dupAnnId: dupAnn.id, eq, pdfPt };
+            const detailEl = document.getElementById('duplicateCountDetail');
+            if (detailEl) {
+              detailEl.textContent = `พบ "${dupAnn.code} ${dupAnn.name}" จำนวนปัจจุบัน ${Math.max(1, Number(dupAnn.qty || 1))} ตัว ที่จุดนี้แล้ว`;
+            }
+            const addInp = document.getElementById('inputDupAddQty');
+            if (addInp) addInp.value = String(clickQty);
+            document.getElementById('duplicateCountModal')?.classList.remove('hidden');
+            return;
+          }
+
+          addAnnotation({
+            type: 'count',
+            x: pdfPt.x,
+            y: pdfPt.y,
+            qty: clickQty,
+            equipId: eq.id,
+            group: eq.group,
+            code: eq.code,
+            name: eq.name,
+            spec1: eq.spec1,
+            spec2: eq.spec2,
+            spec3: eq.spec3
+          });
+        } else if (state.mode === 'horizontal') {
+          // Support touch/stylus double-tap to finish polyline + riser
+          const now = Date.now();
+          if ((e.pointerType === 'touch' || e.pointerType === 'pen') &&
+              state.currentPolyline.length >= 2 &&
+              state.lastTapScreenPos &&
+              (now - state.lastTapTime) < 350 &&
+              Math.hypot(off.x - state.lastTapScreenPos.x, off.y - state.lastTapScreenPos.y) < 18) {
+            state.lastTapTime = 0;
+            finishHorizontalPolyline(true);
+            return;
+          }
+          state.lastTapTime = now;
+          state.lastTapScreenPos = { x: off.x, y: off.y };
+
+          state.currentPolyline.push(pdfPt);
+          updatePolylineTouchBar();
+          renderCanvas();
+        } else if (state.mode === 'riser') {
+          openRiserPopupAt(pdfPt);
+        }
+      });
+
+      viewportEl.addEventListener('pointermove', (e) => {
+        const off = getPointerCanvasOffset(e);
+        if (state.activePointers.has(e.pointerId)) {
+          state.activePointers.set(e.pointerId, { x: off.x, y: off.y, type: e.pointerType });
+        }
+
+        // Handle two-finger pinch-zoom & pan
+        if (state.activePointers.size === 2 && state.pinchLastDist && state.pinchLastCenter) {
+          const pts = Array.from(state.activePointers.values());
+          const newDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const newCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+          const beforePdf = screenToPdf(state.pinchLastCenter.x, state.pinchLastCenter.y);
+          const scaleFactor = newDist / Math.max(1, state.pinchLastDist);
+          state.zoom = Math.max(0.15, Math.min(8, state.zoom * scaleFactor));
+          state.panX = newCenter.x - beforePdf.x * state.zoom;
+          state.panY = newCenter.y - beforePdf.y * state.zoom;
+          state.pinchLastDist = newDist;
+          state.pinchLastCenter = newCenter;
+          const zl = document.getElementById('zoomLabel');
+          if (zl) zl.textContent = Math.round(state.zoom * 100) + '%';
+          renderCanvas();
+          return;
+        }
+
+        const pdfPt = screenToPdf(off.x, off.y);
+        state.mousePdfPos = pdfPt;
+
+        if (state.draggingTagAnnId && state.dragTagStartPdf && state.dragTagOrigOffset) {
+          const ann = state.annotations.find(a => a.id === state.draggingTagAnnId);
+          if (ann) {
+            ann.tagOffset = {
+              x: state.dragTagOrigOffset.x + (pdfPt.x - state.dragTagStartPdf.x),
+              y: state.dragTagOrigOffset.y + (pdfPt.y - state.dragTagStartPdf.y)
+            };
+            renderCanvas();
+          }
+          return;
+        }
+
+        if (state.isPanning) {
+          state.panX = off.x - state.panStartX;
+          state.panY = off.y - state.panStartY;
+          renderCanvas();
+          return;
+        }
+
+        if ((state.mode === 'horizontal' && state.currentPolyline.length > 0) ||
+            (state.calibMode && state.calibPoints.length > 0)) {
+          renderCanvas();
+        }
+      });
+
+      const endPointer = (e) => {
+        state.activePointers.delete(e.pointerId);
+        if (state.activePointers.size < 2) {
+          state.pinchLastDist = null;
+          state.pinchLastCenter = null;
+        }
+        if (state.draggingTagAnnId) {
+          const ann = state.annotations.find(a => a.id === state.draggingTagAnnId);
+          if (ann) syncAnnotationToCloud(ann);
+          state.draggingTagAnnId = null;
+          state.dragTagStartPdf = null;
+          state.dragTagOrigOffset = null;
+        }
+        if (state.isPanning) {
+          state.isPanning = false;
+          if (state.mode === 'select') viewportEl.style.cursor = 'grab';
+        }
+        try { viewportEl.releasePointerCapture(e.pointerId); } catch (_) {}
+      };
+
+      viewportEl.addEventListener('pointerup', endPointer);
+      viewportEl.addEventListener('pointercancel', endPointer);
     }
 
     function initApp() {
@@ -2743,77 +3338,157 @@
 
       window.addEventListener('resize', resizeCanvas);
 
-      // PDF Open
+      // PDF Open (supports 1 or multiple PDF files)
       document.getElementById('pdfFileInput').addEventListener('change', async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const buf = await file.arrayBuffer();
-        await loadPdfFromArrayBuffer(buf, file.name);
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+        for (let i = 0; i < files.length; i++) {
+          const buf = await files[i].arrayBuffer();
+          await loadPdfFromArrayBuffer(buf, files[i].name, false, { append: i > 0 });
+        }
+        if (files.length > 1) {
+          showToast(`เปิดไฟล์ PDF พร้อมกัน ${files.length} ไฟล์เรียบร้อย`);
+        }
         e.target.value = '';
       });
 
-      // Save & Load Project (.hiroisho.json)
+      // Add More PDF files into current project
+      document.getElementById('addMorePdfInput').addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+        for (const f of files) {
+          const buf = await f.arrayBuffer();
+          await loadPdfFromArrayBuffer(buf, f.name, false, { append: true });
+        }
+        showToast(`เพิ่มไฟล์ PDF เข้าโครงการ ${files.length} ไฟล์เรียบร้อย`);
+        e.target.value = '';
+      });
+
+      // Replace Active PDF with Revised Drawing (keeps existing annotations & scales)
+      document.getElementById('replaceRevPdfInput').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        const curDoc = getActiveDoc();
+        if (!file || !curDoc) return;
+        const buf = await file.arrayBuffer();
+        await loadPdfFromArrayBuffer(buf, file.name, true, { replaceDocId: curDoc.id });
+        showToast(`อัปเดตแบบแก้ไข "${file.name}" เรียบร้อย (เก็บรายการถอดแบบเดิมไว้ครบถ้วน)`);
+        e.target.value = '';
+      });
+
+      // Switch Active PDF Document
+      document.getElementById('selectActivePdfDoc').addEventListener('change', async (e) => {
+        await switchActivePdfDocument(e.target.value, 1, false);
+      });
+
+      // Remove Active PDF Document from Project
+      bindClick('btnRemoveActivePdfDoc', async () => {
+        if (state.pdfDocuments.length <= 1) return showToast('ต้องมีไฟล์ PDF อย่างน้อย 1 ไฟล์ในโครงการ');
+        const targetId = state.activeDocId;
+        state.pdfDocuments = state.pdfDocuments.filter(d => d.id !== targetId);
+        state.annotations = state.annotations.filter(a => a.docId !== targetId);
+        await removePdfDocFromCloud(targetId);
+        await switchActivePdfDocument(state.pdfDocuments[0].id, 1, false);
+        showToast('ลบไฟล์ PDF ออกจากโครงการแล้ว');
+      });
+
+      // Save & Load Project (.hiroisho.json) - Supports Multi-PDF & Legacy Single-PDF
       bindClick('btnSaveProject', () => {
         if (state.collab.role === 'collaborator') {
           showToast('สิทธิ์การ Save งานสงวนไว้สำหรับเจ้าของหลัก (Host) เท่านั้น');
           return;
         }
+        const docsPayload = state.pdfDocuments.map(d => ({
+          id: d.id,
+          fileName: d.fileName,
+          revision: d.revision || 1,
+          pdfBase64: d.arrayBuffer ? arrayBufferToBase64(d.arrayBuffer) : null
+        }));
+        const primaryDoc = getActiveDoc();
         const payload = {
-          version: 1,
+          version: 2,
+          activeDocId: state.activeDocId,
           pdfFileName: state.pdfFileName,
-          pdfBase64: state.pdfArrayBuffer ? arrayBufferToBase64(state.pdfArrayBuffer) : null,
+          pdfBase64: primaryDoc?.arrayBuffer ? arrayBufferToBase64(primaryDoc.arrayBuffer) : null,
+          pdfDocuments: docsPayload,
+          pageScales: state.pageScales,
+          annotations: state.annotations,
           zones: state.zones,
           floors: state.floors,
           subDivs: state.subDivs,
           countCatalog: state.countCatalog,
           cableTypes: state.cableTypes,
           cableSizes: state.cableSizes,
-          conduitTypes: state.conduitTypes,
-          pageScales: state.pageScales,
-          annotations: state.annotations
+          conduitTypes: state.conduitTypes
         };
-        const baseName = (state.pdfFileName || 'project').replace(/\.pdf$/i, '');
-        downloadTextFile(`${baseName}.hiroisho.json`, JSON.stringify(payload, null, 2), 'application/json');
-        showToast('บันทึกไฟล์งาน (.hiroisho.json) เรียบร้อยแล้ว');
+        const outName = (state.pdfFileName || 'project').replace(/\.pdf$/i, '') + '.hiroisho.json';
+        downloadTextFile(outName, JSON.stringify(payload), 'application/json');
+        showToast(`บันทึกไฟล์งาน ${outName} (${docsPayload.length} ไฟล์ PDF) เรียบร้อย`);
       });
 
       document.getElementById('loadProjectInput').addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
         try {
-          const text = await file.text();
-          const data = JSON.parse(text);
-          if (data.pdfBase64) {
-            await loadPdfFromArrayBuffer(base64ToArrayBuffer(data.pdfBase64), data.pdfFileName || 'project.pdf');
+          const raw = await file.text();
+          const data = JSON.parse(raw);
+          state.pdfDocuments = [];
+          if (Array.isArray(data.pdfDocuments) && data.pdfDocuments.length > 0) {
+            for (const d of data.pdfDocuments) {
+              if (!d.pdfBase64) continue;
+              const buf = base64ToArrayBuffer(d.pdfBase64);
+              const task = pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) });
+              const pdfDoc = await task.promise;
+              state.pdfDocuments.push({
+                id: d.id || ('doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5)),
+                fileName: d.fileName || 'document.pdf',
+                revision: d.revision || 1,
+                arrayBuffer: buf,
+                pdfDoc,
+                totalPages: pdfDoc.numPages
+              });
+            }
+          } else if (data.pdfBase64) {
+            const buf = base64ToArrayBuffer(data.pdfBase64);
+            const task = pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) });
+            const pdfDoc = await task.promise;
+            state.pdfDocuments.push({
+              id: 'doc_default',
+              fileName: data.pdfFileName || 'restored.pdf',
+              revision: 1,
+              arrayBuffer: buf,
+              pdfDoc,
+              totalPages: pdfDoc.numPages
+            });
           }
+
           if (Array.isArray(data.zones)) state.zones = data.zones;
           if (Array.isArray(data.floors)) state.floors = data.floors;
           if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
-          if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
-          if (Array.isArray(data.cableTypes)) state.cableTypes = normalizeFlatStringList(data.cableTypes);
-          if (Array.isArray(data.cableSizes)) state.cableSizes = normalizeFlatStringList(data.cableSizes);
-          if (Array.isArray(data.conduitTypes)) state.conduitTypes = normalizeFlatStringList(data.conduitTypes);
           if (data.pageScales) state.pageScales = data.pageScales;
           if (Array.isArray(data.annotations)) state.annotations = data.annotations;
-
+          applyRemoteCatalogs(data);
           syncZoneFloorDropdowns();
-          renderCountCatalog();
-          syncCableDropdowns();
-          updateScaleIndicator();
-          renderRecentActivity();
-          renderCanvas();
-          syncCatalogsToCloud();
-          showToast('เปิดไฟล์งานที่ Save ไว้สำเร็จ');
+
+          if (state.pdfDocuments.length > 0) {
+            const targetDocId = state.pdfDocuments.some(d => d.id === data.activeDocId) ? data.activeDocId : state.pdfDocuments[0].id;
+            await switchActivePdfDocument(targetDocId, 1, false);
+          } else {
+            renderCountCatalog();
+            renderRecentActivity();
+            renderCanvas();
+          }
+          showToast(`เปิดไฟล์งานสำเร็จ (${state.pdfDocuments.length} ไฟล์ PDF)`);
         } catch (err) {
-          showToast('ไม่สามารถเปิดไฟล์งานได้: ' + err.message);
+          showToast('ไม่สามารถเปิดไฟล์งานได้: ' + (err.message || err));
         }
         e.target.value = '';
       });
 
-      // Zone / Floor / SubDiv selectors & manager
+      // Zone / Floor / SubDiv Manager
       document.getElementById('selectZone').addEventListener('change', (e) => { state.activeZone = e.target.value; updateSubtitle(); });
       document.getElementById('selectFloor').addEventListener('change', (e) => { state.activeFloor = e.target.value; updateSubtitle(); });
       document.getElementById('selectSubDiv').addEventListener('change', (e) => { state.activeSubDiv = e.target.value; updateSubtitle(); });
+
       bindClick('btnOpenZoneManager', () => {
         renderZoneManagerLists();
         document.getElementById('zoneManagerModal').classList.remove('hidden');
@@ -3138,7 +3813,7 @@
       });
       bindClick('btnFitPage', fitPageToViewport);
       bindClick('btnUndo', () => {
-        const pageAnns = state.annotations.filter(a => a.page === state.currentPage);
+        const pageAnns = state.annotations.filter(a => isAnnOnCurrentDocPage(a));
         if (pageAnns.length > 0) {
           removeAnnotationById(pageAnns[pageAnns.length - 1].id);
         }
@@ -3174,7 +3849,7 @@
         if (state.selectedAnnId) removeAnnotationById(state.selectedAnnId);
       });
       bindClick('btnClearPageAnns', () => {
-        const toDel = state.annotations.filter(a => a.page === state.currentPage).map(a => a.id);
+        const toDel = state.annotations.filter(a => isAnnOnCurrentDocPage(a)).map(a => a.id);
         toDel.forEach(id => removeAnnotationById(id));
       });
 
@@ -3251,7 +3926,7 @@
       });
       document.getElementById('btnApplyScaleDenom').addEventListener('click', () => {
         const denom = Math.max(1, Number(document.getElementById('inputScaleDenom').value || 100));
-        state.pageScales[state.currentPage] = {
+        state.pageScales[getScaleKey(state.activeDocId, state.currentPage)] = {
           denom,
           metersPerPdfPt: (0.352777778 / 1000) * denom
         };
@@ -3273,7 +3948,7 @@
         if (pxDist <= 0 || meters <= 0) return showToast('กรุณาวัดระยะ 2 จุดบนแบบก่อนครับ');
         const metersPerPdfPt = meters / pxDist;
         const approxDenom = Math.round(metersPerPdfPt / (0.352777778 / 1000));
-        state.pageScales[state.currentPage] = { denom: approxDenom, metersPerPdfPt };
+        state.pageScales[getScaleKey(state.activeDocId, state.currentPage)] = { denom: approxDenom, metersPerPdfPt };
         updateScaleIndicator();
         renderCanvas();
         document.getElementById('calibModal').classList.add('hidden');
