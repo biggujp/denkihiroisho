@@ -687,84 +687,96 @@
     const DEFAULT_CABLE_SIZES = ['1.6-2C', '1.6-3C', '2.0-2C', '2.0-3C', '5.5sq', '8sq', '14sq', '22sq', '0.5-4P'];
     const DEFAULT_CONDUIT_TYPES = ['PF16', 'PF22', 'PF28', 'VE16', 'VE22', 'E19', 'E25', 'G22'];
 
+    const DEFAULT_COUNT_CATALOG = [
+      { id: 'eq_1', group: 'ｺﾝｾﾝﾄ', code: '2E', name: '接地極付ﾀﾞﾌﾞﾙｺﾝｾﾝﾄ', spec1: '15A 125V', spec2: '', spec3: '' },
+      { id: 'eq_2', group: 'ｺﾝｾﾝﾄ', code: '2EET', name: '接地端子付ﾀﾞﾌﾞﾙｺﾝｾﾝﾄ', spec1: '15A 125V', spec2: '', spec3: '' },
+      { id: 'eq_3', group: 'ｺﾝｾﾝﾄ', code: 'WP', name: '防水ｺﾝｾﾝﾄ', spec1: '15A 125V', spec2: '露出型', spec3: '' },
+      { id: 'eq_4', group: '照明', code: 'DL', name: 'LEDﾀﾞｳﾝﾗｲﾄ', spec1: '100φ', spec2: '昼白色', spec3: '' },
+      { id: 'eq_5', group: '照明', code: 'BL', name: 'LEDﾍﾞｰｽﾗｲﾄ', spec1: '40W×2灯相当', spec2: '逆富士', spec3: '' },
+      { id: 'eq_6', group: 'ｽｲｯﾁ', code: 'S', name: '片切ｽｲｯﾁ', spec1: '15A', spec2: 'ﾜｲﾄﾞﾊﾝﾄﾞﾙ', spec3: '' },
+      { id: 'eq_7', group: 'ｽｲｯﾁ', code: '3S', name: '3路ｽｲｯﾁ', spec1: '15A', spec2: 'ﾜｲﾄﾞﾊﾝﾄﾞﾙ', spec3: '' },
+      { id: 'eq_8', group: '弱電', code: 'LAN', name: '情報ｺﾝｾﾝﾄ', spec1: 'CAT6', spec2: '1口', spec3: '' }
+    ];
+
     function normalizeFlatStringList(arr) {
       if (!Array.isArray(arr)) return [];
-      return arr.map(item => {
-        if (typeof item === 'string') return item;
-        if (item && typeof item === 'object' && item.value) return String(item.value);
-        return '';
-      }).filter(Boolean);
+      const seen = new Set();
+      const result = [];
+      for (const item of arr) {
+        const val = typeof item === 'string'
+          ? item.trim()
+          : (item && typeof item === 'object' && item.value ? String(item.value).trim() : '');
+        if (!val) continue;
+        const key = toHalfWidthKatakana(val).toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          result.push(val);
+        }
+      }
+      return result;
     }
 
-    const DEFAULT_CATALOG = [
-      { id: 'eq1', group: 'ｺﾝｾﾝﾄ', code: '2E', name: 'ｺﾝｾﾝﾄ', spec1: '2P15AEx2', spec2: '新金属P', spec3: '' },
-      { id: 'eq2', group: 'ｺﾝｾﾝﾄ', code: 'WP', name: '防雨ｺﾝｾﾝﾄ', spec1: '2P15AEx2', spec2: '露出', spec3: '' },
-      { id: 'eq3', group: '照明', code: 'L1', name: 'LEDﾍﾞｰｽﾗｲﾄ', spec1: '40W形x2', spec2: '埋込', spec3: '5000K' },
-      { id: 'eq4', group: '照明', code: 'DL', name: 'LEDﾀﾞｳﾝﾗｲﾄ', spec1: '100φ', spec2: '100形相当', spec3: '' },
-      { id: 'eq5', group: 'ｽｲｯﾁ', code: 'S', name: '片切ｽｲｯﾁ', spec1: '15A', spec2: 'ﾜｲﾄﾞﾊﾝﾄﾞﾙ', spec3: '' },
-      { id: 'eq6', group: '弱電', code: 'LAN', name: '情報ｺﾝｾﾝﾄ', spec1: 'CAT6', spec2: '1口', spec3: '' }
-    ];
+    function isDuplicateEquipItem(candidate, excludeId = null) {
+      const cCode = toHalfWidthKatakana(candidate.code || '').trim().toLowerCase();
+      const cName = toHalfWidthKatakana(candidate.name || '').trim().toLowerCase();
+      const cSpec1 = toHalfWidthKatakana(candidate.spec1 || '').trim().toLowerCase();
+      const cSpec2 = toHalfWidthKatakana(candidate.spec2 || '').trim().toLowerCase();
+      const cSpec3 = toHalfWidthKatakana(candidate.spec3 || '').trim().toLowerCase();
+      return state.countCatalog.some(item => {
+        if (excludeId && item.id === excludeId) return false;
+        const iCode = toHalfWidthKatakana(item.code || '').trim().toLowerCase();
+        const iName = toHalfWidthKatakana(item.name || '').trim().toLowerCase();
+        const iSpec1 = toHalfWidthKatakana(item.spec1 || '').trim().toLowerCase();
+        const iSpec2 = toHalfWidthKatakana(item.spec2 || '').trim().toLowerCase();
+        const iSpec3 = toHalfWidthKatakana(item.spec3 || '').trim().toLowerCase();
+        return iCode === cCode && iName === cName && iSpec1 === cSpec1 && iSpec2 === cSpec2 && iSpec3 === cSpec3;
+      });
+    }
+
+    function hasFlatStringItem(arr, val, excludeIdx = -1) {
+      const targetKey = toHalfWidthKatakana(String(val || '').trim()).toLowerCase();
+      if (!targetKey) return false;
+      return arr.some((item, idx) => {
+        if (idx === excludeIdx) return false;
+        return toHalfWidthKatakana(String(item || '').trim()).toLowerCase() === targetKey;
+      });
+    }
 
     function loadPersistedCatalogs() {
       try {
         const raw = localStorage.getItem(CATALOG_STORAGE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object') return null;
-        return parsed;
-      } catch (_) {
-        return null;
-      }
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            countCatalog: Array.isArray(parsed.countCatalog) && parsed.countCatalog.length > 0 ? parsed.countCatalog : JSON.parse(JSON.stringify(DEFAULT_COUNT_CATALOG)),
+            cableTypes: Array.isArray(parsed.cableTypes) && parsed.cableTypes.length > 0 ? normalizeFlatStringList(parsed.cableTypes) : [...DEFAULT_CABLE_TYPES],
+            cableSizes: Array.isArray(parsed.cableSizes) && parsed.cableSizes.length > 0 ? normalizeFlatStringList(parsed.cableSizes) : [...DEFAULT_CABLE_SIZES],
+            conduitTypes: Array.isArray(parsed.conduitTypes) && parsed.conduitTypes.length > 0 ? normalizeFlatStringList(parsed.conduitTypes) : [...DEFAULT_CONDUIT_TYPES]
+          };
+        }
+      } catch (e) {}
+      return {
+        countCatalog: JSON.parse(JSON.stringify(DEFAULT_COUNT_CATALOG)),
+        cableTypes: [...DEFAULT_CABLE_TYPES],
+        cableSizes: [...DEFAULT_CABLE_SIZES],
+        conduitTypes: [...DEFAULT_CONDUIT_TYPES]
+      };
     }
 
-    function savePersistedCatalogs() {
+    function savePersistedCatalogsLocal() {
       try {
-        const payload = {
+        localStorage.setItem(CATALOG_STORAGE_KEY, JSON.stringify({
           countCatalog: state.countCatalog,
           cableTypes: state.cableTypes,
           cableSizes: state.cableSizes,
-          conduitTypes: state.conduitTypes,
-          updatedAt: Date.now()
-        };
-        localStorage.setItem(CATALOG_STORAGE_KEY, JSON.stringify(payload));
-      } catch (_) {}
+          conduitTypes: state.conduitTypes
+        }));
+      } catch (e) {}
     }
 
-    async function persistEquipmentCatalogGlobal() {
-      savePersistedCatalogs();
-      if (!state.collab || !state.collab.db) return;
-      try {
-        const globalRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'global_catalogs', 'shared_equipment_catalog');
-        await setDoc(globalRef, {
-          countCatalog: state.countCatalog,
-          updatedAt: Date.now(),
-          updatedBy: state.collab.userId || 'unknown'
-        }, { merge: true });
-      } catch (_) {}
-    }
-
-    function subscribeToGlobalEquipmentCatalog() {
-      if (!state.collab || !state.collab.db) return;
-      if (state.collab.unsubCatalogs) {
-        state.collab.unsubCatalogs();
-        state.collab.unsubCatalogs = null;
-      }
-      try {
-        const globalRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'global_catalogs', 'shared_equipment_catalog');
-        state.collab.unsubCatalogs = onSnapshot(globalRef, (snap) => {
-          if (!snap.exists()) return;
-          const data = snap.data();
-          if (Array.isArray(data.countCatalog) && data.countCatalog.length > 0) {
-            state.countCatalog = data.countCatalog;
-            if (!state.countCatalog.some(x => x.id === state.activeEquipId)) {
-              state.activeEquipId = state.countCatalog[0].id;
-            }
-            savePersistedCatalogs();
-            renderCountCatalog();
-          }
-        });
-      } catch (_) {}
-    }
+    let canvas = null;
+    let ctx = null;
+    let viewportEl = null;
 
     const persistedCatalogs = loadPersistedCatalogs();
 
@@ -779,122 +791,116 @@
       pdfPageHeight: 0,
       pdfRenderScale: 1,
       pdfCanvas: document.createElement('canvas'),
+
       zoom: 1,
       panX: 40,
       panY: 40,
       isPanning: false,
       panStartX: 0,
       panStartY: 0,
-      mode: 'count',
-      activeColor: '#dc2626',
-      zones: ['本体', '別棟'],
+      mousePdfPos: null,
+
+      zones: ['本体', '別棟', '外構'],
       floors: ['B1F', '1F', '2F', '3F', 'RF'],
-      subDivs: ['屋内', '屋外', '幹線'],
+      subDivs: ['屋内', '屋外', '天井内', '床下'],
       activeZone: '本体',
       activeFloor: '1F',
       activeSubDiv: '屋内',
-      countCatalog: (persistedCatalogs && Array.isArray(persistedCatalogs.countCatalog) && persistedCatalogs.countCatalog.length > 0)
-        ? persistedCatalogs.countCatalog
-        : JSON.parse(JSON.stringify(DEFAULT_CATALOG)),
-      activeEquipId: (persistedCatalogs && Array.isArray(persistedCatalogs.countCatalog) && persistedCatalogs.countCatalog[0])
-        ? persistedCatalogs.countCatalog[0].id
-        : 'eq1',
+
+      mode: 'count',
+      activeColor: COLOR_PALETTE[0],
+
+      countCatalog: persistedCatalogs.countCatalog,
+      activeEquipId: persistedCatalogs.countCatalog[0]?.id || 'eq_1',
       activeEquipGroup: 'ALL',
       equipSearchQuery: '',
       editingEquipId: null,
-      cableTypes: (persistedCatalogs && Array.isArray(persistedCatalogs.cableTypes) && persistedCatalogs.cableTypes.length > 0)
-        ? normalizeFlatStringList(persistedCatalogs.cableTypes)
-        : [...DEFAULT_CABLE_TYPES],
-      cableSizes: (persistedCatalogs && Array.isArray(persistedCatalogs.cableSizes) && persistedCatalogs.cableSizes.length > 0)
-        ? normalizeFlatStringList(persistedCatalogs.cableSizes)
-        : [...DEFAULT_CABLE_SIZES],
-      conduitTypes: (persistedCatalogs && Array.isArray(persistedCatalogs.conduitTypes) && persistedCatalogs.conduitTypes.length > 0)
-        ? normalizeFlatStringList(persistedCatalogs.conduitTypes)
-        : [...DEFAULT_CONDUIT_TYPES],
-      activeCableType: 'VVF',
-      activeCableSize: '2.0-2C',
+
+      cableTypes: persistedCatalogs.cableTypes,
+      cableSizes: persistedCatalogs.cableSizes,
+      conduitTypes: persistedCatalogs.conduitTypes,
+      activeCableType: persistedCatalogs.cableTypes[0] || 'VVF',
+      activeCableSize: persistedCatalogs.cableSizes[0] || '1.6-2C',
       activeWiringMethod: 'ｺ',
-      activeConduitType: 'PF16',
+      activeConduitType: persistedCatalogs.conduitTypes[0] || 'PF16',
       activeConduitMethod: 'ｲ',
       activeRiserDir: '↑',
-      annotations: [],
-      selectedAnnId: null,
-      draggingTagAnnId: null,
-      dragTagStartPdf: null,
-      dragTagOrigOffset: null,
-      currentPolyline: [],
-      mousePdfPos: null,
-      pendingRiserPos: null,
-      pendingDupContext: null,
+
       pageScales: {},
       calibMode: false,
       calibPoints: [],
+
+      annotations: [],
+      currentPolyline: [],
+      pendingRiserPos: null,
+      pendingDupContext: null,
+      selectedAnnId: null,
+
+      draggingTagAnnId: null,
+      dragTagStartPdf: null,
+      dragTagOrigOffset: null,
+
       layerVisibility: {
         count: true,
         horizontal: true,
         riser: true,
         tags: true
       },
+
       stylusPalmReject: false,
       activePointers: new Map(),
       pinchLastDist: null,
       pinchLastCenter: null,
       lastTapTime: 0,
       lastTapScreenPos: null,
+
       collab: {
+        appId: 'hiroisho-takeoff-app',
+        userId: 'user_' + Math.random().toString(36).substring(2, 10),
+        db: null,
+        auth: null,
+        bc: null,
         roomId: null,
         role: 'solo',
-        userId: null,
-        db: null,
-        appId: 'hiroisho-collab',
-        bc: null,
         unsubRoom: null,
         unsubAnns: null,
-        unsubCatalogs: null
+        unsubGlobalEquip: null,
+        unsubGlobalCable: null
       }
     };
 
-    let canvas, ctx, viewportEl;
-
-    function showToast(msg, durationMs = 2800) {
+    let toastTimer = null;
+    function showToast(msg) {
       const box = document.getElementById('toastBox');
       if (!box) return;
       box.textContent = msg;
       box.classList.remove('hidden');
-      clearTimeout(box._timer);
-      box._timer = setTimeout(() => box.classList.add('hidden'), durationMs);
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
     }
 
     function parseFirebaseConfigInput(rawText) {
-      const cleaned = String(rawText || '').trim().replace(/;+\s*$/, '');
-      const firstBrace = cleaned.indexOf('{');
-      const lastBrace = cleaned.lastIndexOf('}');
-      if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-        throw new Error('ไม่พบเครื่องหมาย { ... } ของ Firebase Config');
-      }
-      const objSlice = cleaned.slice(firstBrace, lastBrace + 1);
+      const txt = String(rawText || '').trim();
+      if (!txt) throw new Error('กรุณาวางโค้ด Firebase Config');
       try {
-        return JSON.parse(objSlice);
+        return JSON.parse(txt);
       } catch (_) {
-        const jsonified = objSlice
-          .replace(/\/\/[^\n]*/g, '')
-          .replace(/\/\*[\s\S]*?\*\//g, '')
-          .replace(/([{,]\s*)([A-Za-z0-9_$]+)\s*:/g, '$1"$2":')
-          .replace(/'([^'\\]*(\\.[^'\\]*)*)'/g, '"$1"')
+        const cleaned = txt
+          .replace(/^(const|let|var)\s+\w+\s*=\s*/, '')
+          .replace(/;\s*$/, '')
+          .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+          .replace(/'/g, '"')
           .replace(/,\s*([}\]])/g, '$1');
-        return JSON.parse(jsonified);
+        return JSON.parse(cleaned);
       }
     }
 
     function getActiveFirebaseConfig() {
-      if (window.__FIREBASE_CONFIG__ && typeof window.__FIREBASE_CONFIG__ === 'object') {
-        return window.__FIREBASE_CONFIG__;
-      }
-      if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-        try {
+      try {
+        if (typeof __firebase_config !== 'undefined' && __firebase_config) {
           return typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
       try {
         const saved = localStorage.getItem(FIREBASE_CONFIG_STORAGE_KEY);
         if (saved) return JSON.parse(saved);
@@ -902,238 +908,122 @@
       return DEFAULT_FIREBASE_CONFIG;
     }
 
-    function updateShareModalUI() {
-      const badge = document.getElementById('shareStatusBadge');
-      const activeBox = document.getElementById('shareActiveRoomBox');
-      const setupBox = document.getElementById('shareSetupBox');
-      const roleBadge = document.getElementById('shareRoleBadge');
-      const roomCodeEl = document.getElementById('shareActiveRoomCode');
-      const noticeEl = document.getElementById('shareRoleRuleNotice');
-      const saveBtn = document.getElementById('btnSaveProject');
-
-      const inRoom = Boolean(state.collab.roomId);
-      if (badge) {
-        if (inRoom) {
-          badge.textContent = `${state.collab.role === 'host' ? '👑' : '🤝'} ${state.collab.roomId}`;
-          badge.classList.remove('hidden');
-        } else {
-          badge.classList.add('hidden');
-        }
+    async function persistEquipmentCatalogGlobal() {
+      savePersistedCatalogsLocal();
+      if (state.collab.bc) {
+        state.collab.bc.postMessage({ type: 'global_equip_update', countCatalog: state.countCatalog, senderId: state.collab.userId });
       }
-      if (activeBox) activeBox.classList.toggle('hidden', !inRoom);
-      if (setupBox) setupBox.classList.toggle('hidden', inRoom);
-      if (roomCodeEl) roomCodeEl.textContent = state.collab.roomId || '-';
-
-      if (roleBadge && noticeEl) {
-        if (state.collab.role === 'host') {
-          roleBadge.textContent = '👑 เจ้าของหลัก (Host)';
-          roleBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-violet-700 text-white';
-          noticeEl.innerHTML = '👑 คุณคือ <b>เจ้าของหลัก</b> — คุณสามารถกด <b>💾 Save งาน</b> เพื่อบันทึกไฟล์ต้นฉบับได้แต่เพียงผู้เดียว';
-        } else if (state.collab.role === 'collaborator') {
-          roleBadge.textContent = '🤝 ผู้ร่วมงาน (Collaborator)';
-          roleBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-600 text-white';
-          noticeEl.innerHTML = '🤝 คุณคือ <b>ผู้ร่วมงาน</b> — คุณสามารถร่วมนับอุปกรณ์และเดินสายได้แบบเรียลไทม์ (สิทธิ์ <b>💾 Save งาน</b> สงวนไว้สำหรับเจ้าของหลัก)';
-        }
-      }
-
-      if (saveBtn) {
-        if (state.collab.role === 'collaborator') {
-          saveBtn.classList.add('opacity-50', 'cursor-not-allowed');
-        } else {
-          saveBtn.classList.remove('opacity-50', 'cursor-not-allowed');
-        }
+      if (state.collab.db) {
+        try {
+          const ref = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'global_catalogs', 'shared_equipment_catalog');
+          await setDoc(ref, { countCatalog: state.countCatalog, updatedAt: Date.now() }, { merge: true });
+        } catch (e) {}
       }
     }
 
-    async function initCollabBackend() {
-      const userIdEl = document.getElementById('shareMyUserId');
-      const transportEl = document.getElementById('shareTransportBadge');
-      const cfgTextarea = document.getElementById('inputFirebaseConfigJson');
-      const cfg = getActiveFirebaseConfig();
-
-      if (cfgTextarea && cfg) {
-        cfgTextarea.value = JSON.stringify(cfg, null, 2);
+    async function persistCableConduitCatalogGlobal() {
+      savePersistedCatalogsLocal();
+      const payload = {
+        cableTypes: state.cableTypes,
+        cableSizes: state.cableSizes,
+        conduitTypes: state.conduitTypes
+      };
+      if (state.collab.bc) {
+        state.collab.bc.postMessage({ type: 'global_cable_update', ...payload, senderId: state.collab.userId });
       }
-
-      if (!state.collab.userId) {
-        state.collab.userId = 'user_' + Math.random().toString(36).slice(2, 10);
-      }
-
-      try {
-        if (typeof BroadcastChannel !== 'undefined' && !state.collab.bc) {
-          state.collab.bc = new BroadcastChannel('hiroisho_collab_channel_v1');
-          state.collab.bc.onmessage = (ev) => {
-            const msg = ev.data;
-            if (!msg || !state.collab.roomId || msg.roomId !== state.collab.roomId) return;
-            if (msg.senderId === state.collab.userId) return;
-            if (msg.type === 'ann_upsert' && msg.ann) {
-              const idx = state.annotations.findIndex(a => a.id === msg.ann.id);
-              if (idx >= 0) state.annotations[idx] = msg.ann;
-              else state.annotations.push(msg.ann);
-              renderRecentActivity();
-              renderCanvas();
-            } else if (msg.type === 'ann_delete' && msg.annId) {
-              state.annotations = state.annotations.filter(a => a.id !== msg.annId);
-              if (state.selectedAnnId === msg.annId) selectAnnotation(null);
-              renderRecentActivity();
-              renderCanvas();
-            } else if (msg.type === 'catalog_sync' && msg.catalogs) {
-              applyRemoteCatalogs(msg.catalogs);
-            } else if (msg.type === 'request_room_snapshot' && state.collab.role === 'host' && state.pdfArrayBuffer) {
-              state.collab.bc.postMessage({
-                type: 'room_snapshot',
-                roomId: state.collab.roomId,
-                senderId: state.collab.userId,
-                pdfFileName: state.pdfFileName,
-                pdfBytes: Array.from(new Uint8Array(state.pdfArrayBuffer)),
-                annotations: state.annotations,
-                pageScales: state.pageScales,
-                catalogs: {
-                  countCatalog: state.countCatalog,
-                  cableTypes: state.cableTypes,
-                  cableSizes: state.cableSizes,
-                  conduitTypes: state.conduitTypes
-                }
-              });
-            }
-          };
-        }
-      } catch (_) {}
-
-      if (cfg && cfg.apiKey && cfg.projectId) {
+      if (state.collab.db) {
         try {
-          const appName = 'hiroisho_' + cfg.projectId;
-          const fbApp = getApps().some(a => a.name === appName) ? getApp(appName) : initializeApp(cfg, appName);
-          const auth = getAuth(fbApp);
-          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-            await signInWithCustomToken(auth, __initial_auth_token);
-          } else {
-            await signInAnonymously(auth);
-          }
-          state.collab.userId = auth.currentUser ? auth.currentUser.uid : state.collab.userId;
-          state.collab.db = getFirestore(fbApp);
-          state.collab.appId = typeof __app_id !== 'undefined' ? __app_id : (cfg.projectId || 'hiroisho-collab');
-          if (transportEl) {
-            transportEl.textContent = '🔥 Firebase Firestore (ข้ามเครื่อง)';
-            transportEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
-          }
-          subscribeToGlobalEquipmentCatalog();
-        } catch (err) {
-          console.warn('Firebase init fallback to BroadcastChannel:', err);
-          state.collab.db = null;
-          if (transportEl) {
-            transportEl.textContent = 'โหมดแท็บเดียวกัน (BroadcastChannel)';
-            transportEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
-          }
-        }
+          const ref = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'global_catalogs', 'shared_cable_conduit_catalog');
+          await setDoc(ref, { ...payload, updatedAt: Date.now() }, { merge: true });
+        } catch (e) {}
       }
-
-      if (userIdEl) userIdEl.textContent = state.collab.userId;
-      updateShareModalUI();
     }
 
     function applyRemoteCatalogs(catalogs) {
       if (!catalogs) return;
-      let changed = false;
       if (Array.isArray(catalogs.countCatalog) && catalogs.countCatalog.length > 0) {
         state.countCatalog = catalogs.countCatalog;
-        changed = true;
+        if (!state.countCatalog.some(x => x.id === state.activeEquipId)) {
+          state.activeEquipId = state.countCatalog[0].id;
+        }
+        renderCountCatalog();
       }
       if (Array.isArray(catalogs.cableTypes) && catalogs.cableTypes.length > 0) {
         state.cableTypes = normalizeFlatStringList(catalogs.cableTypes);
-        changed = true;
       }
       if (Array.isArray(catalogs.cableSizes) && catalogs.cableSizes.length > 0) {
         state.cableSizes = normalizeFlatStringList(catalogs.cableSizes);
-        changed = true;
       }
       if (Array.isArray(catalogs.conduitTypes) && catalogs.conduitTypes.length > 0) {
         state.conduitTypes = normalizeFlatStringList(catalogs.conduitTypes);
-        changed = true;
       }
-      if (changed) {
-        savePersistedCatalogs();
-        renderCountCatalog();
-        syncCableDropdowns();
-      }
+      syncCableDropdowns();
+      savePersistedCatalogsLocal();
     }
 
     async function syncCatalogsToCloud() {
-      savePersistedCatalogs();
+      savePersistedCatalogsLocal();
       const catalogs = {
         countCatalog: state.countCatalog,
         cableTypes: state.cableTypes,
         cableSizes: state.cableSizes,
         conduitTypes: state.conduitTypes
       };
-      if (!state.collab.roomId) return;
-      if (state.collab.bc) {
-        state.collab.bc.postMessage({
-          type: 'catalog_sync',
-          roomId: state.collab.roomId,
-          senderId: state.collab.userId,
-          catalogs
-        });
+      if (state.collab.bc && state.collab.roomId) {
+        state.collab.bc.postMessage({ type: 'room_catalogs', roomId: state.collab.roomId, catalogs, senderId: state.collab.userId });
       }
-      if (state.collab.db) {
+      if (state.collab.db && state.collab.roomId) {
         try {
           const roomRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'rooms', state.collab.roomId);
-          await updateDoc(roomRef, { catalogs, updatedAt: Date.now() });
-        } catch (_) {}
+          await updateDoc(roomRef, { catalogs });
+        } catch (e) {}
       }
     }
 
     async function syncAnnotationToCloud(ann) {
-      if (!state.collab.roomId || !ann) return;
-      if (state.collab.bc) {
-        state.collab.bc.postMessage({
-          type: 'ann_upsert',
-          roomId: state.collab.roomId,
-          senderId: state.collab.userId,
-          ann
-        });
+      if (state.collab.bc && state.collab.roomId) {
+        state.collab.bc.postMessage({ type: 'upsert_ann', roomId: state.collab.roomId, ann, senderId: state.collab.userId });
       }
-      if (state.collab.db) {
+      if (state.collab.db && state.collab.roomId) {
         try {
           const annRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', `room_${state.collab.roomId}_anns`, ann.id);
           await setDoc(annRef, ann);
-        } catch (_) {}
+        } catch (e) {}
       }
     }
 
     async function deleteAnnotationFromCloud(annId) {
-      if (!state.collab.roomId || !annId) return;
-      if (state.collab.bc) {
-        state.collab.bc.postMessage({
-          type: 'ann_delete',
-          roomId: state.collab.roomId,
-          senderId: state.collab.userId,
-          annId
-        });
+      if (state.collab.bc && state.collab.roomId) {
+        state.collab.bc.postMessage({ type: 'delete_ann', roomId: state.collab.roomId, annId, senderId: state.collab.userId });
       }
-      if (state.collab.db) {
+      if (state.collab.db && state.collab.roomId) {
         try {
           const annRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', `room_${state.collab.roomId}_anns`, annId);
           await deleteDoc(annRef);
-        } catch (_) {}
+        } catch (e) {}
       }
     }
 
     function subscribeToRoomRealtime(roomId) {
-      if (state.collab.unsubRoom) { state.collab.unsubRoom(); state.collab.unsubRoom = null; }
-      if (state.collab.unsubAnns) { state.collab.unsubAnns(); state.collab.unsubAnns = null; }
-      if (!state.collab.db || !roomId) return;
+      if (!state.collab.db) return;
+      if (state.collab.unsubRoom) state.collab.unsubRoom();
+      if (state.collab.unsubAnns) state.collab.unsubAnns();
+
+      const handleSnapshotError = (err) => {
+        if (err && err.code === 'permission-denied') {
+          showToast('สิทธิ์ Firestore ถูกจำกัด (กรุณาตรวจสอบ Firestore Rules หรือใช้งานแบบออฟไลน์)');
+        }
+      };
 
       const roomRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'rooms', roomId);
       state.collab.unsubRoom = onSnapshot(roomRef, (snap) => {
         if (!snap.exists()) return;
         const data = snap.data();
+        if (data.pageScales) state.pageScales = data.pageScales;
         if (data.catalogs) applyRemoteCatalogs(data.catalogs);
-        if (data.pageScales) {
-          state.pageScales = { ...state.pageScales, ...data.pageScales };
-          updateScaleIndicator();
-        }
-      });
+        updateScaleIndicator();
+        renderCanvas();
+      }, handleSnapshotError);
 
       const annsCol = collection(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', `room_${roomId}_anns`);
       state.collab.unsubAnns = onSnapshot(annsCol, (snap) => {
@@ -1141,9 +1031,150 @@
         snap.forEach(d => list.push(d.data()));
         list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
         state.annotations = list;
+        renderCountCatalog();
         renderRecentActivity();
         renderCanvas();
-      });
+      }, handleSnapshotError);
+    }
+
+    function subscribeToGlobalCatalogs() {
+      if (!state.collab.db) return;
+      if (state.collab.unsubGlobalEquip) state.collab.unsubGlobalEquip();
+      if (state.collab.unsubGlobalCable) state.collab.unsubGlobalCable();
+
+      const handleCatalogSnapshotError = () => {
+        // Fallback silently to localStorage + BroadcastChannel if Firestore rules restrict global_catalogs
+      };
+
+      const eqRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'global_catalogs', 'shared_equipment_catalog');
+      state.collab.unsubGlobalEquip = onSnapshot(eqRef, (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        if (Array.isArray(data.countCatalog) && data.countCatalog.length > 0) {
+          applyRemoteCatalogs({ countCatalog: data.countCatalog });
+        }
+      }, handleCatalogSnapshotError);
+
+      const ccRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'global_catalogs', 'shared_cable_conduit_catalog');
+      state.collab.unsubGlobalCable = onSnapshot(ccRef, (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        applyRemoteCatalogs(data);
+      }, handleCatalogSnapshotError);
+    }
+
+    function updateShareModalUI() {
+      const uidEl = document.getElementById('shareMyUserId');
+      if (uidEl) uidEl.textContent = state.collab.userId;
+
+      const transportBadge = document.getElementById('shareTransportBadge');
+      if (transportBadge) {
+        if (state.collab.db) {
+          transportBadge.textContent = '🔥 Firebase Firestore (ข้ามเครื่อง)';
+          transportBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+        } else {
+          transportBadge.textContent = 'โหมดแท็บเดียวกัน (BroadcastChannel)';
+          transportBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700';
+        }
+      }
+
+      const activeBox = document.getElementById('shareActiveRoomBox');
+      const setupBox = document.getElementById('shareSetupBox');
+      const statusBadge = document.getElementById('shareStatusBadge');
+      const saveBtn = document.getElementById('btnSaveProject');
+
+      if (state.collab.roomId) {
+        activeBox?.classList.remove('hidden');
+        setupBox?.classList.add('hidden');
+        document.getElementById('shareActiveRoomCode').textContent = state.collab.roomId;
+        if (statusBadge) {
+          statusBadge.textContent = state.collab.roomId;
+          statusBadge.classList.remove('hidden');
+        }
+        const isHost = state.collab.role === 'host';
+        document.getElementById('shareRoleBadge').textContent = isHost ? '👑 เจ้าของหลัก (Host)' : '🤝 ผู้ร่วมงาน (Collaborator)';
+        document.getElementById('shareRoleRuleNotice').innerHTML = isHost
+          ? '👑 คุณคือ <b>เจ้าของหลัก</b> — คุณสามารถกด <b>💾 Save งาน</b> เพื่อบันทึกไฟล์ต้นฉบับได้แต่เพียงผู้เดียว'
+          : '🤝 คุณคือ <b>ผู้ร่วมงาน</b> — คุณสามารถช่วยนับอุปกรณ์และเดินสายได้แบบเรียลไทม์ (สิทธิ์ Save งานเป็นของเจ้าของหลัก)';
+        if (saveBtn) {
+          saveBtn.classList.toggle('opacity-50', !isHost);
+        }
+      } else {
+        activeBox?.classList.add('hidden');
+        setupBox?.classList.remove('hidden');
+        statusBadge?.classList.add('hidden');
+        saveBtn?.classList.remove('opacity-50');
+      }
+    }
+
+    async function initCollabBackend() {
+      if (typeof BroadcastChannel !== 'undefined' && !state.collab.bc) {
+        state.collab.bc = new BroadcastChannel('hiroisho_collab_channel_v1');
+        state.collab.bc.onmessage = (ev) => {
+          const msg = ev.data;
+          if (!msg || msg.senderId === state.collab.userId) return;
+          if (msg.type === 'global_equip_update' && Array.isArray(msg.countCatalog)) {
+            applyRemoteCatalogs({ countCatalog: msg.countCatalog });
+          } else if (msg.type === 'global_cable_update') {
+            applyRemoteCatalogs(msg);
+          } else if (msg.type === 'request_room_snapshot' && state.collab.roomId === msg.roomId && state.collab.role === 'host') {
+            state.collab.bc.postMessage({
+              type: 'room_snapshot',
+              roomId: state.collab.roomId,
+              senderId: state.collab.userId,
+              pdfFileName: state.pdfFileName,
+              pdfBytes: state.pdfArrayBuffer ? Array.from(new Uint8Array(state.pdfArrayBuffer)) : null,
+              annotations: state.annotations,
+              pageScales: state.pageScales,
+              catalogs: {
+                countCatalog: state.countCatalog,
+                cableTypes: state.cableTypes,
+                cableSizes: state.cableSizes,
+                conduitTypes: state.conduitTypes
+              }
+            });
+          } else if (state.collab.roomId && msg.roomId === state.collab.roomId) {
+            if (msg.type === 'upsert_ann' && msg.ann) {
+              const idx = state.annotations.findIndex(a => a.id === msg.ann.id);
+              if (idx >= 0) state.annotations[idx] = msg.ann;
+              else state.annotations.push(msg.ann);
+              renderCountCatalog();
+              renderRecentActivity();
+              renderCanvas();
+            } else if (msg.type === 'delete_ann' && msg.annId) {
+              state.annotations = state.annotations.filter(a => a.id !== msg.annId);
+              renderCountCatalog();
+              renderRecentActivity();
+              renderCanvas();
+            } else if (msg.type === 'room_catalogs' && msg.catalogs) {
+              applyRemoteCatalogs(msg.catalogs);
+            }
+          }
+        };
+      }
+
+      try {
+        const cfg = getActiveFirebaseConfig();
+        const cfgInput = document.getElementById('inputFirebaseConfigJson');
+        if (cfgInput && !cfgInput.value) {
+          cfgInput.value = JSON.stringify(cfg, null, 2);
+        }
+        const app = getApps().length ? getApp() : initializeApp(cfg);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        state.collab.auth = auth;
+        state.collab.db = db;
+        if (auth.currentUser?.uid) state.collab.userId = auth.currentUser.uid;
+        subscribeToGlobalCatalogs();
+      } catch (e) {
+        state.collab.db = null;
+      }
+      updateShareModalUI();
     }
 
     function arrayBufferToBase64(buffer) {
@@ -1860,8 +1891,12 @@
             const commit = () => {
               const nv = toHalfWidthKatakana(inp.value.trim());
               if (nv) {
-                arr[idx] = nv;
-                if (state[activeKey] === oldVal) state[activeKey] = nv;
+                if (hasFlatStringItem(arr, nv, idx)) {
+                  showToast(`มีรายการ "${nv}" อยู่แล้ว ไม่สามารถบันทึกชื่อซ้ำได้`);
+                } else {
+                  arr[idx] = nv;
+                  if (state[activeKey] === oldVal) state[activeKey] = nv;
+                }
               }
               onUpdated();
             };
@@ -1884,6 +1919,7 @@
       const refreshAll = () => {
         syncCableDropdowns();
         renderCableCatalogManagerLists();
+        persistCableConduitCatalogGlobal();
         syncCatalogsToCloud();
       };
 
@@ -2859,6 +2895,10 @@
         const spec3 = toHalfWidthKatakana(document.getElementById('inputEquipSpec3').value.trim());
         if (!code && !name) return showToast('กรุณากรอกรหัสย่อหรือชื่ออุปกรณ์');
 
+        if (isDuplicateEquipItem({ code, name, spec1, spec2, spec3 }, state.editingEquipId)) {
+          return showToast(`มีรายการอุปกรณ์ "${code} ${name}" อยู่แล้ว ไม่สามารถเพิ่มซ้ำได้`);
+        }
+
         if (state.editingEquipId) {
           const target = state.countCatalog.find(x => x.id === state.editingEquipId);
           if (target) Object.assign(target, { group, code, name, spec1, spec2, spec3 });
@@ -2886,24 +2926,36 @@
         if (!file) return;
         const text = await file.text();
         const rows = text.split(/\r?\n/).filter(Boolean).slice(1);
+        let addedCount = 0;
+        let skippedCount = 0;
         for (const r of rows) {
           const cols = r.split(',').map(c => c.replace(/^"|"$/g, '').trim());
           if (cols[1] || cols[2]) {
-            state.countCatalog.push({
-              id: 'eq_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+            const candidate = {
               group: toHalfWidthKatakana(cols[0] || '一般'),
               code: toHalfWidthKatakana(cols[1] || ''),
               name: toHalfWidthKatakana(cols[2] || ''),
               spec1: toHalfWidthKatakana(cols[3] || ''),
               spec2: toHalfWidthKatakana(cols[4] || ''),
               spec3: toHalfWidthKatakana(cols[5] || '')
+            };
+            if (isDuplicateEquipItem(candidate)) {
+              skippedCount++;
+              continue;
+            }
+            state.countCatalog.push({
+              id: 'eq_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+              ...candidate
             });
+            addedCount++;
           }
         }
         renderCountCatalog();
         persistEquipmentCatalogGlobal();
         syncCatalogsToCloud();
-        showToast('นำเข้ารายการอุปกรณ์ CSV เรียบร้อย');
+        showToast(skippedCount > 0
+          ? `นำเข้าเพิ่ม ${addedCount} รายการ (ข้ามรายการซ้ำ ${skippedCount} รายการ)`
+          : `นำเข้ารายการอุปกรณ์ CSV สำเร็จ (${addedCount} รายการ)`);
         e.target.value = '';
       });
 
@@ -2932,53 +2984,68 @@
         if (state.cableTypes.length <= 1) return showToast('ต้องมีอย่างน้อย 1 รายการ');
         state.cableTypes = state.cableTypes.filter(x => x !== state.activeCableType);
         syncCableDropdowns();
+        persistCableConduitCatalogGlobal();
         syncCatalogsToCloud();
       });
       bindClick('btnQuickDelCableSize', () => {
         if (state.cableSizes.length <= 1) return showToast('ต้องมีอย่างน้อย 1 รายการ');
         state.cableSizes = state.cableSizes.filter(x => x !== state.activeCableSize);
         syncCableDropdowns();
+        persistCableConduitCatalogGlobal();
         syncCatalogsToCloud();
       });
       bindClick('btnQuickDelConduitType', () => {
         if (state.conduitTypes.length <= 1) return showToast('ต้องมีอย่างน้อย 1 รายการ');
         state.conduitTypes = state.conduitTypes.filter(x => x !== state.activeConduitType);
         syncCableDropdowns();
+        persistCableConduitCatalogGlobal();
         syncCatalogsToCloud();
       });
 
       bindClick('btnAddCableType', () => {
         const v = toHalfWidthKatakana(document.getElementById('inputNewCableType').value.trim());
-        if (v && !state.cableTypes.includes(v)) {
-          state.cableTypes.push(v);
-          state.activeCableType = v;
-          document.getElementById('inputNewCableType').value = '';
-          syncCableDropdowns();
-          renderCableCatalogManagerLists();
-          syncCatalogsToCloud();
+        if (!v) return;
+        if (hasFlatStringItem(state.cableTypes, v)) {
+          return showToast(`มีชนิดสาย "${v}" อยู่แล้ว ไม่สามารถเพิ่มซ้ำได้`);
         }
+        state.cableTypes.push(v);
+        state.activeCableType = v;
+        document.getElementById('inputNewCableType').value = '';
+        syncCableDropdowns();
+        renderCableCatalogManagerLists();
+        persistCableConduitCatalogGlobal();
+        syncCatalogsToCloud();
+        showToast(`เพิ่มชนิดสาย "${v}" เรียบร้อย`);
       });
       bindClick('btnAddCableSize', () => {
         const v = toHalfWidthKatakana(document.getElementById('inputNewCableSize').value.trim());
-        if (v && !state.cableSizes.includes(v)) {
-          state.cableSizes.push(v);
-          state.activeCableSize = v;
-          document.getElementById('inputNewCableSize').value = '';
-          syncCableDropdowns();
-          renderCableCatalogManagerLists();
-          syncCatalogsToCloud();
+        if (!v) return;
+        if (hasFlatStringItem(state.cableSizes, v)) {
+          return showToast(`มีขนาดสาย "${v}" อยู่แล้ว ไม่สามารถเพิ่มซ้ำได้`);
         }
+        state.cableSizes.push(v);
+        state.activeCableSize = v;
+        document.getElementById('inputNewCableSize').value = '';
+        syncCableDropdowns();
+        renderCableCatalogManagerLists();
+        persistCableConduitCatalogGlobal();
+        syncCatalogsToCloud();
+        showToast(`เพิ่มขนาดสาย "${v}" เรียบร้อย`);
       });
       bindClick('btnAddConduitType', () => {
         const v = toHalfWidthKatakana(document.getElementById('inputNewConduitType').value.trim());
-        if (v && !state.conduitTypes.includes(v)) {
-          state.conduitTypes.push(v);
-          state.activeConduitType = v;
-          document.getElementById('inputNewConduitType').value = '';
-          syncCableDropdowns();
-          renderCableCatalogManagerLists();
-          syncCatalogsToCloud();
+        if (!v) return;
+        if (hasFlatStringItem(state.conduitTypes, v)) {
+          return showToast(`มีชนิดท่อ "${v}" อยู่แล้ว ไม่สามารถเพิ่มซ้ำได้`);
         }
+        state.conduitTypes.push(v);
+        state.activeConduitType = v;
+        document.getElementById('inputNewConduitType').value = '';
+        syncCableDropdowns();
+        renderCableCatalogManagerLists();
+        persistCableConduitCatalogGlobal();
+        syncCatalogsToCloud();
+        showToast(`เพิ่มชนิดท่อ "${v}" เรียบร้อย`);
       });
 
       bindClick('btnExportCableCatalogCsv', () => {
@@ -2993,18 +3060,30 @@
         if (!file) return;
         const text = await file.text();
         const lines = text.split(/\r?\n/).filter(Boolean).slice(1);
+        let addedCount = 0;
+        let skippedCount = 0;
         for (const l of lines) {
           const [cat, rawVal] = l.split(',').map(c => c.replace(/^"|"$/g, '').trim());
           const val = toHalfWidthKatakana(rawVal || '');
           if (!val) continue;
-          if (cat === 'cableType' && !state.cableTypes.includes(val)) state.cableTypes.push(val);
-          if (cat === 'cableSize' && !state.cableSizes.includes(val)) state.cableSizes.push(val);
-          if (cat === 'conduitType' && !state.conduitTypes.includes(val)) state.conduitTypes.push(val);
+          if (cat === 'cableType') {
+            if (!hasFlatStringItem(state.cableTypes, val)) { state.cableTypes.push(val); addedCount++; }
+            else skippedCount++;
+          } else if (cat === 'cableSize') {
+            if (!hasFlatStringItem(state.cableSizes, val)) { state.cableSizes.push(val); addedCount++; }
+            else skippedCount++;
+          } else if (cat === 'conduitType') {
+            if (!hasFlatStringItem(state.conduitTypes, val)) { state.conduitTypes.push(val); addedCount++; }
+            else skippedCount++;
+          }
         }
         syncCableDropdowns();
         renderCableCatalogManagerLists();
+        persistCableConduitCatalogGlobal();
         syncCatalogsToCloud();
-        showToast('นำเข้าข้อมูลท่อ/สาย CSV สำเร็จ');
+        showToast(skippedCount > 0
+          ? `นำเข้าเพิ่ม ${addedCount} รายการ (ข้ามรายการซ้ำ ${skippedCount} รายการ)`
+          : `นำเข้าข้อมูลท่อ/สาย CSV สำเร็จ (${addedCount} รายการ)`);
         e.target.value = '';
       });
 
