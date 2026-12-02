@@ -486,9 +486,16 @@
           ⚙ ตั้งค่า Firebase สำหรับแชร์ข้ามเครื่องบน GitHub Pages (คลิกเพื่อเปิด/ซ่อน)
         </summary>
         <p class="text-[11px] text-amber-800 leading-relaxed">
-          บน GitHub Pages หากต้องการแชร์ห้องข้ามคนละเครื่อง/คนละเครือข่าย ให้วางค่า <b>Firebase Config</b> (JSON) ของโปรเจกต์ที่เปิดใช้ <b>Anonymous Auth</b> และ <b>Firestore</b> แล้วกดบันทึก (ระบบจะจำค่าไว้ในเบราว์เซอร์นี้)
+          บน GitHub Pages หากต้องการแชร์ห้องข้ามคนละเครื่อง/คนละเครือข่าย ให้วางค่า <b>Firebase Config</b> (JSON หรือโค้ด `{ apiKey: "..." }`) ของโปรเจกต์ที่เปิดใช้ <b>Anonymous Auth</b> และ <b>Firestore</b> แล้วกดบันทึก (ระบบจะจำค่าไว้ในเบราว์เซอร์นี้)
         </p>
-        <textarea id="inputFirebaseConfigJson" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}' class="w-full border border-amber-300 rounded-lg p-2 font-mono text-[11px] bg-white text-slate-800"></textarea>
+        <textarea id="inputFirebaseConfigJson" rows="6" placeholder='{
+  apiKey: "...",
+  authDomain: "...",
+  projectId: "...",
+  storageBucket: "...",
+  messagingSenderId: "...",
+  appId: "..."
+}' class="w-full border border-amber-300 rounded-lg p-2 font-mono text-[11px] bg-white text-slate-800"></textarea>
         <div class="flex items-center justify-end gap-2">
           <button id="btnClearFirebaseConfig" type="button" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">ล้างค่า</button>
           <button id="btnSaveFirebaseConfig" type="button" class="bg-amber-600 hover:bg-amber-500 text-white font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">บันทึกและเชื่อมต่อ Firebase</button>
@@ -557,6 +564,15 @@
     }
 
     const FIREBASE_CONFIG_STORAGE_KEY = 'hiroisho_firebase_config_v1';
+    const DEFAULT_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
+      authDomain: "hiroisho-collab.firebaseapp.com",
+      projectId: "hiroisho-collab",
+      storageBucket: "hiroisho-collab.firebasestorage.app",
+      messagingSenderId: "797549581309",
+      appId: "1:797549581309:web:d91807232df6aefe27bf94",
+      measurementId: "G-0EEV3K4D97"
+    };
 
     const FULL_TO_HALF_KANA = {
       'ガ':'ｶﾞ','ギ':'ｷﾞ','グ':'ｸﾞ','ゲ':'ｹﾞ','ゴ':'ｺﾞ',
@@ -706,12 +722,16 @@
       if (!rawText) return null;
       const trimmed = rawText.trim();
       if (!trimmed) return null;
-      // Allow pasting either pure JSON or `const firebaseConfig = { ... };`
       const objMatch = trimmed.match(/\{[\s\S]*\}/);
-      const jsonStr = objMatch
-        ? objMatch[0].replace(/,\s*([}\]])/g, '$1')
-        : trimmed;
-      const parsed = JSON.parse(jsonStr);
+      const rawObj = objMatch ? objMatch[0] : trimmed;
+      // Convert JS object literal keys (e.g. apiKey: "...") to valid JSON keys
+      const normalizedJson = rawObj
+        .replace(/\/\/[^\n]*/g, '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/([{,]\s*)([A-Za-z0-9_$-]+)\s*:/g, '$1"$2":')
+        .replace(/'([^'\\]*(?:\\.[^'\\]*)*)'/g, '"$1"')
+        .replace(/,\s*([}\]])/g, '$1');
+      const parsed = JSON.parse(normalizedJson);
       if (!parsed || typeof parsed !== 'object' || !parsed.projectId) {
         throw new Error('ไม่พบ projectId ใน Firebase Config');
       }
@@ -721,19 +741,22 @@
     function loadSavedFirebaseConfig() {
       if (typeof window !== 'undefined' && window.__FIREBASE_CONFIG__) {
         return typeof window.__FIREBASE_CONFIG__ === 'string'
-          ? JSON.parse(window.__FIREBASE_CONFIG__)
+          ? parseFirebaseConfigInput(window.__FIREBASE_CONFIG__)
           : window.__FIREBASE_CONFIG__;
       }
       if (typeof __firebase_config !== 'undefined' && __firebase_config) {
         return typeof __firebase_config === 'string'
-          ? JSON.parse(__firebase_config)
+          ? parseFirebaseConfigInput(__firebase_config)
           : __firebase_config;
       }
       try {
         const stored = localStorage.getItem(FIREBASE_CONFIG_STORAGE_KEY);
-        if (stored) return JSON.parse(stored);
+        if (stored) {
+          const parsedStored = parseFirebaseConfigInput(stored);
+          if (parsedStored) return parsedStored;
+        }
       } catch (_) {}
-      return null;
+      return DEFAULT_FIREBASE_CONFIG;
     }
 
     function updateShareTransportBadge() {
