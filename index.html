@@ -1,0 +1,2595 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>電気設備 PDF 拾い・集計システム</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', 'MS Gothic', sans-serif; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen w-screen overflow-hidden flex flex-col select-none">
+
+  <!-- Top Header Bar -->
+  <header class="bg-slate-900 text-white px-4 py-2 flex items-center justify-between gap-2 shadow-md z-20 shrink-0 overflow-x-auto">
+    <div class="flex items-center gap-2.5 shrink-0">
+      <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-amber-300 shadow">⚡</div>
+      <div>
+        <div class="font-bold text-sm tracking-wide">電気設備 PDF 拾い・集計システム</div>
+        <div id="fileInfoSubtitle" class="text-[11px] text-slate-400">本体 • 1F • 屋内 | ยังไม่ได้เปิดไฟล์ PDF</div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <!-- Open PDF -->
+      <label for="pdfFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap">
+        <span>📂 เปิดไฟล์ PDF</span>
+      </label>
+      <input id="pdfFileInput" type="file" accept="application/pdf" class="hidden" />
+
+      <!-- Save & Resume Project -->
+      <button id="btnSaveProject" type="button" class="bg-amber-600 hover:bg-amber-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap" title="บันทึกไฟล์งาน (.hiroisho.json) เพื่อกลับมาทำต่อภายหลัง (เฉพาะเจ้าของหลักเมื่อแชร์ห้อง)">
+        <span>💾 Save งาน</span>
+      </button>
+      <label for="loadProjectInput" class="cursor-pointer bg-amber-700 hover:bg-amber-600 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap" title="เปิดไฟล์งานที่ Save ไว้ (.hiroisho.json)">
+        <span>📂 เปิดงานที่ Save</span>
+      </label>
+      <input id="loadProjectInput" type="file" accept=".json,.hiroisho.json,application/json" class="hidden" />
+
+      <!-- Collaborative Share Room Button -->
+      <button id="btnOpenShareModal" type="button" class="bg-violet-600 hover:bg-violet-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap" title="แชร์ห้องทำงานร่วมกันแบบเรียลไทม์">
+        <span>👥 แชร์ / ร่วมทำ</span>
+        <span id="shareStatusBadge" class="hidden bg-violet-900 text-violet-100 px-1.5 py-0.5 rounded-full text-[10px] font-mono"></span>
+      </button>
+
+      <!-- Scale Calibration Badge -->
+      <button id="btnCalibrateScale" type="button" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 whitespace-nowrap" title="ตั้งค่ามาตราส่วนแบบแปลน">
+        <span>📏</span>
+        <span id="scaleDisplay">สเกล 1:100 (1px = 3.53cm)</span>
+      </button>
+
+      <!-- Schedule & Exports -->
+      <button id="btnOpenSchedule" type="button" class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap">
+        <span>📋 ตาราง 拾い書</span>
+      </button>
+      <button id="btnExportPdf" type="button" class="bg-rose-600 hover:bg-rose-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap">
+        <span>📕 Export PDF</span>
+      </button>
+      <button id="btnExportExcel" type="button" class="bg-sky-600 hover:bg-sky-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap">
+        <span>📊 Excel (.xlsx)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex overflow-hidden">
+
+    <!-- Left Sidebar -->
+    <aside class="w-80 bg-white border-r border-slate-200 flex flex-col overflow-y-auto shrink-0 p-3 space-y-3 text-xs">
+
+      <!-- Zone / Floor / Sub-division Selector -->
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-700">🏢 棟・階・区分け (อาคาร / ชั้น / พื้นที่)</span>
+          <button id="btnOpenZoneManager" type="button" class="text-indigo-600 hover:text-indigo-800 font-semibold text-[11px] whitespace-nowrap">⚙ จัดการ</button>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <div>
+            <label class="block text-[10px] text-slate-500 mb-0.5">棟 (อาคาร)</label>
+            <select id="selectZone" class="w-full border border-slate-300 rounded-lg px-1.5 py-1 bg-white text-slate-800 font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-500 mb-0.5">階 (ชั้น)</label>
+            <select id="selectFloor" class="w-full border border-slate-300 rounded-lg px-1.5 py-1 bg-white text-slate-800 font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-500 mb-0.5">区分け (พื้นที่)</label>
+            <select id="selectSubDiv" class="w-full border border-slate-300 rounded-lg px-1.5 py-1 bg-white text-slate-800 font-semibold"></select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tool Mode Buttons -->
+      <div class="space-y-1.5">
+        <div class="font-bold text-slate-700">🛠 เครื่องมือถอดแบบ (拾いツール)</div>
+        <div class="grid grid-cols-4 gap-1.5">
+          <button id="tool-select" data-mode="select" type="button" class="tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 font-semibold transition">
+            <span class="text-base">🖐</span>
+            <span class="text-[10px] mt-0.5 text-center leading-tight">เลือก/เลื่อน</span>
+          </button>
+          <button id="tool-count" data-mode="count" type="button" class="tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-indigo-600 bg-indigo-600 text-white font-semibold shadow-xs transition">
+            <span class="text-base">📍</span>
+            <span class="text-[10px] mt-0.5 text-center leading-tight">นับอุปกรณ์</span>
+          </button>
+          <button id="tool-horizontal" data-mode="horizontal" type="button" class="tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 font-semibold transition">
+            <span class="text-base">📏</span>
+            <span class="text-[10px] mt-0.5 text-center leading-tight">เดินสายแนวราบ</span>
+          </button>
+          <button id="tool-riser" data-mode="riser" type="button" class="tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 font-semibold transition">
+            <span class="text-base">↕️</span>
+            <span class="text-[10px] mt-0.5 text-center leading-tight">แนวดิ่ง</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Color Palette -->
+      <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
+        <span class="font-semibold text-slate-600 text-[11px]">สีเส้น/สัญลักษณ์:</span>
+        <div id="colorPalette" class="flex items-center gap-1.5"></div>
+      </div>
+
+      <!-- Panel: Equipment Count Catalog -->
+      <div id="panel-count" class="space-y-2 flex-1 flex flex-col min-h-0">
+        <div class="flex items-center justify-between gap-1">
+          <span class="font-bold text-slate-700">📦 รายการนับอุปกรณ์ (器具カウント)</span>
+          <button id="btnOpenAddEquip" type="button" class="text-indigo-600 hover:text-indigo-800 font-bold text-[11px] whitespace-nowrap">+ เพิ่มรายการใหม่</button>
+        </div>
+
+        <!-- Group Filter + CSV Export/Import -->
+        <div class="flex items-center gap-1">
+          <select id="selectEquipGroupFilter" class="flex-1 min-w-0 border border-slate-300 rounded-lg px-2 py-1 bg-white text-[11px] font-semibold text-slate-700"></select>
+          <button id="btnExportEquipCsv" type="button" class="bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold px-2 py-1 rounded-lg text-[10px] whitespace-nowrap shrink-0" title="ส่งออกรายการอุปกรณ์ CSV">📤 CSV</button>
+          <label for="importEquipCsvInput" class="cursor-pointer bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold px-2 py-1 rounded-lg text-[10px] whitespace-nowrap shrink-0" title="นำเข้ารายการอุปกรณ์ CSV">📥 CSV</label>
+          <input id="importEquipCsvInput" type="file" accept=".csv,text/csv" class="hidden" />
+        </div>
+
+        <div id="countCatalogList" class="space-y-1.5 overflow-y-auto max-h-56 pr-0.5"></div>
+      </div>
+
+      <!-- Panel: Cable & Conduit Settings -->
+      <div id="panel-cable" class="hidden space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+        <div class="font-bold text-slate-700">🔌 ตั้งค่าสายไฟและท่อร้อยสาย</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <div>
+            <label class="block text-[10px] text-slate-500">ชนิดสาย (電線種別)</label>
+            <select id="selectCableType" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold">
+              <option value="VVF">VVF</option>
+              <option value="VVR">VVR</option>
+              <option value="EM-EEF">EM-EEF</option>
+              <option value="IV">IV</option>
+              <option value="CV">CV</option>
+              <option value="CVT">CVT</option>
+              <option value="UTP-CAT6">UTP-CAT6</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-500">ขนาดสาย (サイズ)</label>
+            <select id="selectCableSize" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold">
+              <option value="1.6-2C">1.6-2C</option>
+              <option value="1.6-3C">1.6-3C</option>
+              <option value="2.0-2C" selected>2.0-2C</option>
+              <option value="2.0-3C">2.0-3C</option>
+              <option value="5.5sq">5.5sq</option>
+              <option value="8sq">8sq</option>
+              <option value="14sq">14sq</option>
+              <option value="22sq">22sq</option>
+              <option value="0.5-4P">0.5-4P</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5">
+          <div>
+            <label class="block text-[10px] text-slate-500">วิธีเดินสาย (配線方法)</label>
+            <select id="selectWiringMethod" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-500">จำนวนเส้นสาย (条数)</label>
+            <input id="inputCableCount" type="number" min="1" value="1" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5">
+          <div>
+            <label class="block text-[10px] text-slate-500">ชนิดท่อ (管種)</label>
+            <select id="selectConduitType" class="w-full border rounded-lg px-1.5 py-1 bg-white font-semibold">
+              <option value="PF16">PF16</option>
+              <option value="PF22">PF22</option>
+              <option value="PF28">PF28</option>
+              <option value="VE16">VE16</option>
+              <option value="VE22">VE22</option>
+              <option value="E19">E19</option>
+              <option value="E25">E25</option>
+              <option value="G22">G22</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-500">วิธีเดินท่อ (配管)</label>
+            <select id="selectConduitMethod" class="w-full border rounded-lg px-1.5 py-1 bg-white font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-500">จำนวนท่อ (本数)</label>
+            <input id="inputConduitCount" type="number" min="0" value="0" class="w-full border rounded-lg px-1.5 py-1 bg-white font-semibold" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5">
+          <div>
+            <label class="block text-[10px] text-slate-500">เผื่อสาย/余長 (m)</label>
+            <input id="inputAllowanceM" type="number" step="0.1" min="0" value="0" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold" />
+          </div>
+          <div id="riserDirGroup" class="hidden">
+            <label class="block text-[10px] text-slate-500">ทิศทางแนวดิ่ง</label>
+            <select id="selectRiserDir" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold">
+              <option value="↑">↑ 立上 (ขึ้น)</option>
+              <option value="↓">↓ 立下 (ลง)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Current Page Items List -->
+      <div class="border-t border-slate-200 pt-2 flex-1 flex flex-col min-h-[120px]">
+        <div class="flex items-center justify-between mb-1">
+          <span class="font-bold text-slate-700">📋 รายการในหน้านี้ (<span id="pageAnnCount">0</span>)</span>
+          <button id="btnClearPageAnns" type="button" class="text-rose-600 hover:text-rose-800 text-[10px] font-semibold">ลบทั้งหมดในหน้านี้</button>
+        </div>
+        <div id="recentActivityList" class="space-y-1 overflow-y-auto flex-1 pr-0.5"></div>
+      </div>
+    </aside>
+
+    <!-- Right Main Canvas Workspace -->
+    <main class="flex-1 flex flex-col bg-slate-200 overflow-hidden relative">
+
+      <!-- Canvas Top Sub-Toolbar -->
+      <div class="bg-white border-b border-slate-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs shrink-0 overflow-x-auto">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnPrevPage" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold whitespace-nowrap shrink-0">◀ ก่อนหน้า</button>
+          <span id="pageIndicator" class="font-bold text-slate-700 px-2 whitespace-nowrap shrink-0">หน้า 1 / 1</span>
+          <button id="btnNextPage" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold whitespace-nowrap shrink-0">ถัดไป ▶</button>
+        </div>
+
+        <!-- Layer Visibility Toggles -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnToggleCountVis" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold whitespace-nowrap shrink-0">👁 นับอุปกรณ์</button>
+          <button id="btnToggleHorizVis" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold whitespace-nowrap shrink-0">👁 แนวราบ</button>
+          <button id="btnToggleRiserVis" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold whitespace-nowrap shrink-0">👁 แนวดิ่ง</button>
+          <button id="btnToggleTagVis" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold whitespace-nowrap shrink-0">👁 ป้าย Tag</button>
+        </div>
+
+        <!-- Zoom & Undo -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 bg-slate-100 rounded-lg px-2 py-0.5 shrink-0" title="ปรับความคมชัดของไฟล์ PDF">
+            <span class="text-[10px] font-semibold text-slate-600 whitespace-nowrap">ความคมชัด:</span>
+            <select id="selectPdfQuality" class="bg-transparent font-bold text-slate-800 text-[11px] focus:outline-none cursor-pointer">
+              <option value="1" selected>1x (ต้นฉบับ)</option>
+              <option value="2">2x (คมชัด)</option>
+              <option value="3">3x (คมชัดสูง)</option>
+              <option value="4">4x (สูงสุด)</option>
+            </select>
+          </div>
+          <button id="btnZoomOut" type="button" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold shrink-0">−</button>
+          <span id="zoomLabel" class="font-mono font-bold w-12 text-center whitespace-nowrap shrink-0">100%</span>
+          <button id="btnZoomIn" type="button" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold shrink-0">＋</button>
+          <button id="btnFitPage" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold whitespace-nowrap shrink-0">พอดีจอ</button>
+          <button id="btnUndo" type="button" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold whitespace-nowrap shrink-0">↩ ย้อนกลับ</button>
+        </div>
+      </div>
+
+      <!-- Selected Annotation Action Bar -->
+      <div id="selectedAnnBar" class="hidden bg-sky-900 text-white px-4 py-1.5 flex items-center justify-between text-xs shrink-0">
+        <span id="selectedAnnLabel" class="font-semibold">เลือกอยู่: -</span>
+        <div class="flex items-center gap-2">
+          <button id="btnResetTagPos" type="button" class="bg-sky-700 hover:bg-sky-600 px-2.5 py-1 rounded-lg font-semibold">รีเซ็ตตำแหน่ง Tag</button>
+          <button id="btnDeleteSelected" type="button" class="bg-rose-600 hover:bg-rose-500 px-2.5 py-1 rounded-lg font-semibold">🗑 ลบรายการนี้ (Del)</button>
+        </div>
+      </div>
+
+      <!-- Viewport & Canvas -->
+      <div id="canvasViewport" class="flex-1 relative overflow-hidden cursor-crosshair">
+        <canvas id="takeoffCanvas" class="block w-full h-full"></canvas>
+
+        <!-- Empty State Overlay -->
+        <div id="emptyStateOverlay" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none p-6 text-center">
+          <div class="bg-white/95 border border-slate-200 rounded-2xl p-6 shadow-xl max-w-md space-y-2">
+            <div class="text-3xl">📐</div>
+            <div class="font-bold text-base text-slate-800">ยังไม่ได้เปิดไฟล์แบบแปลน PDF</div>
+            <p class="text-xs text-slate-500">กดปุ่ม <b>"📂 เปิดไฟล์ PDF"</b> ด้านบน หรือลากไฟล์ PDF มาวางในพื้นที่นี้เพื่อเริ่มนับอุปกรณ์และเดินสายไฟ</p>
+          </div>
+        </div>
+
+        <!-- Riser Height Input Popup -->
+        <div id="riserPopup" class="hidden absolute z-30 bg-white border-2 border-indigo-600 rounded-xl shadow-2xl p-3 w-52 text-xs space-y-2">
+          <div class="font-bold text-slate-800">↕️ ระบุระยะแนวดิ่ง (m)</div>
+          <input id="inputRiserHeight" type="number" step="0.1" min="0.1" value="3.0" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-sm text-indigo-700" />
+          <div class="flex justify-end gap-1.5">
+            <button id="btnCancelRiser" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">ยกเลิก</button>
+            <button id="btnConfirmRiser" type="button" class="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold">ตกลง (Enter)</button>
+          </div>
+        </div>
+
+        <!-- Bottom Tool Hint Overlay -->
+        <div id="toolHintOverlay" class="absolute bottom-3 left-1/2 -translate-x-1/2 bg-slate-900/85 text-white text-[11px] px-3.5 py-1.5 rounded-full shadow pointer-events-none whitespace-nowrap">
+          โหมดนับอุปกรณ์: คลิกบนแบบเพื่อวางจุดนับ
+        </div>
+
+        <!-- Toast Notification Box -->
+        <div id="toastBox" class="hidden absolute top-3 right-3 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg border border-slate-700"></div>
+
+        <!-- Duplicate Count Alert Modal -->
+        <div id="duplicateCountModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border-2 border-amber-500 space-y-4 text-center">
+            <div class="text-3xl">⚠️</div>
+            <div class="font-bold text-sm text-slate-800">คุณนับซ้ำ จำนวนได้ถูกนับไปแล้ว</div>
+            <div id="duplicateCountDetail" class="text-xs text-slate-500">จุดนี้มีการบันทึกจำนวนอุปกรณ์ไว้แล้วในหน้านี้</div>
+            <div class="flex justify-center pt-1">
+              <button id="btnCloseDuplicateCount" type="button" class="bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs px-5 py-2 rounded-xl shadow whitespace-nowrap">
+                ตกลง / ปิด (Enter)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal 1: Scale Calibration Modal -->
+  <div id="calibModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h3 class="font-bold text-base text-slate-800">📏 ตั้งค่ามาตราส่วนแบบแปลน (Scale)</h3>
+        <button id="btnCloseCalib" type="button" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      </div>
+      <div class="space-y-2">
+        <div class="font-semibold text-slate-700">วิธีที่ 1: ระบุมาตราส่วนมาตรฐาน (เช่น 1:100, 1:50)</div>
+        <div class="flex items-center gap-2">
+          <span class="font-bold">1 :</span>
+          <input id="inputScaleDenom" type="number" min="1" value="100" class="flex-1 border rounded-lg px-2.5 py-1.5 font-bold" />
+          <button id="btnApplyScaleDenom" type="button" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">ใช้มาตราส่วนนี้</button>
+        </div>
+      </div>
+      <div class="border-t pt-2 space-y-2">
+        <div class="font-semibold text-slate-700">วิธีที่ 2: วัดระยะอ้างอิง 2 จุดบนแบบแปลน</div>
+        <div id="calibPixelInfo" class="text-slate-500 bg-slate-50 p-2 rounded-lg border">ยังไม่ได้วัดระยะบนแบบ</div>
+        <button id="btnStartCalibDraw" type="button" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold py-2 rounded-lg">📍 เริ่มคลิกวัด 2 จุดบนแบบแปลน</button>
+        <div class="flex items-center gap-2">
+          <span>ระยะจริง (เมตร):</span>
+          <input id="inputCalibMeters" type="number" step="0.01" min="0.01" value="5.0" class="flex-1 border rounded-lg px-2.5 py-1.5 font-bold" />
+          <button id="btnApplyCalib" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">บันทึกสเกล</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Zone / Floor / Sub-division Manager -->
+  <div id="zoneManagerModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h3 class="font-bold text-base text-slate-800">🏢 จัดการ 棟 (อาคาร) / 階 (ชั้น) / 区分け (พื้นที่)</h3>
+        <button id="btnCloseZoneManager" type="button" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div class="border rounded-xl p-2.5 space-y-2">
+          <div class="font-bold text-slate-700">棟 (อาคาร)</div>
+          <div class="flex items-center gap-1">
+            <input id="inputNewZone" type="text" placeholder="เพิ่มอาคาร..." class="flex-1 min-w-0 border rounded-lg px-2 py-1" />
+            <button id="btnAddZone" type="button" class="bg-indigo-600 text-white font-bold px-2.5 py-1 rounded-lg shrink-0">+</button>
+          </div>
+          <div id="listZones" class="space-y-1 max-h-40 overflow-y-auto"></div>
+        </div>
+        <div class="border rounded-xl p-2.5 space-y-2">
+          <div class="font-bold text-slate-700">階 (ชั้น)</div>
+          <div class="flex items-center gap-1">
+            <input id="inputNewFloor" type="text" placeholder="เพิ่มชั้น..." class="flex-1 min-w-0 border rounded-lg px-2 py-1" />
+            <button id="btnAddFloor" type="button" class="bg-indigo-600 text-white font-bold px-2.5 py-1 rounded-lg shrink-0">+</button>
+          </div>
+          <div id="listFloors" class="space-y-1 max-h-40 overflow-y-auto"></div>
+        </div>
+        <div class="border rounded-xl p-2.5 space-y-2">
+          <div class="font-bold text-slate-700">区分け (พื้นที่)</div>
+          <div class="flex items-center gap-1">
+            <input id="inputNewSubDiv" type="text" placeholder="เพิ่มพื้นที่..." class="flex-1 min-w-0 border rounded-lg px-2 py-1" />
+            <button id="btnAddSubDiv" type="button" class="bg-indigo-600 text-white font-bold px-2.5 py-1 rounded-lg shrink-0">+</button>
+          </div>
+          <div id="listSubDivs" class="space-y-1 max-h-40 overflow-y-auto"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Add / Edit Custom Equipment Modal -->
+  <div id="addEquipModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h3 id="equipModalTitle" class="font-bold text-base text-slate-800">+ เพิ่มรายการอุปกรณ์นับ (器具追加)</h3>
+        <button id="btnCloseEquipModal" type="button" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      </div>
+      <div class="space-y-2.5">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-0.5">Group ของระบบ</label>
+            <input id="inputEquipGroup" list="equipGroupDatalist" type="text" placeholder="เช่น ｺﾝｾﾝﾄ, 照明" class="w-full border rounded-lg px-2.5 py-1.5" />
+            <datalist id="equipGroupDatalist"></datalist>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-0.5">รหัสย่อ (記号)</label>
+            <input id="inputEquipCode" type="text" placeholder="เช่น E26, L1, WP" class="w-full border rounded-lg px-2.5 py-1.5" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-0.5">ชื่ออุปกรณ์ (器具名称 - แปลงเป็น 半角ｶﾅ อัตโนมัติ)</label>
+          <input id="inputEquipName" type="text" placeholder="เช่น ﾀﾞｳﾝﾗｲﾄ LED 100φ" class="w-full border rounded-lg px-2.5 py-1.5" />
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-0.5">รายละเอียดสเปค1</label>
+            <input id="inputEquipSpec1" type="text" placeholder="สเปค 1..." class="w-full border rounded-lg px-2.5 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-0.5">รายละเอียดสเปค2</label>
+            <input id="inputEquipSpec2" type="text" placeholder="สเปค 2..." class="w-full border rounded-lg px-2.5 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-0.5">รายละเอียดสเปค3</label>
+            <input id="inputEquipSpec3" type="text" placeholder="สเปค 3..." class="w-full border rounded-lg px-2.5 py-1.5" />
+          </div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="btnSaveEquip" type="button" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-4 py-2 rounded-xl whitespace-nowrap shrink-0">บันทึกอุปกรณ์</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Hiroisho Takeoff Sheet Modal (拾い書) -->
+  <div id="scheduleModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-5xl w-full h-[85vh] p-5 shadow-2xl flex flex-col text-xs">
+      <div class="flex items-center justify-between border-b pb-2.5">
+        <div class="flex items-center gap-2">
+          <h3 class="font-bold text-base text-slate-800">📋 拾い書 (ใบถอดแบบรายรายการ)</h3>
+          <div class="flex items-center gap-1 ml-2">
+            <button type="button" data-tab="equip" class="sched-tab px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold">器具 拾い書</button>
+            <button type="button" data-tab="horizontal" class="sched-tab px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">水平配線・配管 拾い書</button>
+            <button type="button" data-tab="riser" class="sched-tab px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">立上・立下 拾い書</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnModalExportExcel" type="button" class="bg-sky-600 hover:bg-sky-500 text-white font-bold px-3 py-1.5 rounded-lg">📊 Export Excel</button>
+          <button id="btnCloseSchedule" type="button" class="text-slate-400 hover:text-slate-600 font-bold text-base px-1">✕</button>
+        </div>
+      </div>
+      <div id="scheduleTableContainer" class="flex-1 overflow-auto mt-3 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Modal 5: Real-Time Collaborative Share Modal -->
+  <div id="shareModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 text-xs">
+      <div class="flex items-center justify-between border-b pb-2.5">
+        <div>
+          <h3 class="font-bold text-base text-slate-800">👥 แชร์ไฟล์ทำงานร่วมกัน (共同拾い作業)</h3>
+          <p class="text-[11px] text-slate-500">ร่วมนับอุปกรณ์และเดินสายในไฟล์ PDF เดียวกันแบบเรียลไทม์ (สิทธิ์การ Save งานเป็นของเจ้าของหลักเท่านั้น)</p>
+        </div>
+        <button id="btnCloseShareModal" type="button" class="text-slate-400 hover:text-slate-600 font-bold text-base px-1">✕</button>
+      </div>
+
+      <!-- Current User Identity -->
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1">
+        <div class="text-[10px] font-bold text-slate-500">รหัสผู้ใช้งานของคุณ (User ID):</div>
+        <div id="shareMyUserId" class="font-mono text-[11px] text-slate-800 break-all bg-white px-2 py-1 rounded border border-slate-200">กำลังเชื่อมต่อ...</div>
+      </div>
+
+      <!-- Active Room Status Banner -->
+      <div id="shareActiveRoomBox" class="hidden bg-violet-50 border-2 border-violet-300 rounded-xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-violet-900 text-sm flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span>กำลังเชื่อมต่อห้องแชร์</span>
+          </span>
+          <span id="shareRoleBadge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-violet-700 text-white">👑 เจ้าของหลัก (Host)</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <div class="flex-1 bg-white border border-violet-200 rounded-lg px-3 py-1.5 font-mono font-bold text-sm text-violet-950 tracking-wider" id="shareActiveRoomCode">-</div>
+          <button id="btnCopyRoomCode" type="button" class="bg-violet-600 hover:bg-violet-500 text-white font-bold px-3 py-2 rounded-lg whitespace-nowrap shrink-0">📋 คัดลอกรหัสห้อง</button>
+        </div>
+
+        <div id="shareRoleRuleNotice" class="text-[11px] text-violet-800 bg-white/80 rounded-lg p-2 border border-violet-100">
+          👑 คุณคือ <b>เจ้าของหลัก</b> — คุณสามารถกด <b>💾 Save งาน</b> เพื่อบันทึกไฟล์ต้นฉบับได้แต่เพียงผู้เดียว
+        </div>
+
+        <div class="flex justify-end pt-1">
+          <button id="btnLeaveShareRoom" type="button" class="bg-rose-600 hover:bg-rose-500 text-white font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">ออกจากห้องแชร์</button>
+        </div>
+      </div>
+
+      <!-- Create or Join Room Controls -->
+      <div id="shareSetupBox" class="space-y-3">
+        <div class="border border-indigo-200 bg-indigo-50/60 rounded-xl p-3.5 space-y-2">
+          <div class="font-bold text-indigo-900 text-xs">1. สร้างห้องแชร์ใหม่ (คุณจะเป็น 👑 เจ้าของหลัก)</div>
+          <p class="text-[11px] text-indigo-800 leading-relaxed">
+            เปิดไฟล์ PDF แปลนงานให้เรียบร้อย แล้วกดสร้างห้องเพื่อส่งรหัสให้ทีมงานเข้ามาช่วยนับอุปกรณ์และเดินสาย (เฉพาะคุณเท่านั้นที่กด Save งานได้)
+          </p>
+          <button id="btnCreateShareRoom" type="button" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 rounded-xl shadow whitespace-nowrap">
+            👑 สร้างห้องแชร์จากไฟล์ PDF ปัจจุบัน
+          </button>
+        </div>
+
+        <div class="border border-emerald-200 bg-emerald-50/60 rounded-xl p-3.5 space-y-2">
+          <div class="font-bold text-emerald-900 text-xs">2. เข้าร่วมห้องแชร์ของเพื่อน (ในฐานะ 🤝 ผู้ร่วมงาน)</div>
+          <p class="text-[11px] text-emerald-800 leading-relaxed">
+            กรอกรหัสห้องที่ได้รับจากเจ้าของหลัก ระบบจะโหลดไฟล์ PDF และซิงค์รายการถอดแบบให้ช่วยกันทำทันที
+          </p>
+          <div class="flex items-center gap-2">
+            <input id="inputJoinRoomCode" type="text" placeholder="กรอกรหัสห้อง เช่น ROOM-XXXX" class="flex-1 min-w-0 border border-emerald-300 rounded-xl px-3 py-2 font-mono font-bold uppercase bg-white" />
+            <button id="btnJoinShareRoom" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl shadow whitespace-nowrap shrink-0">
+              🤝 เข้าร่วมห้อง
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const FULL_TO_HALF_KANA = {
+      'ガ':'ｶﾞ','ギ':'ｷﾞ','グ':'ｸﾞ','ゲ':'ｹﾞ','ゴ':'ｺﾞ',
+      'ザ':'ｻﾞ','ジ':'ｼﾞ','ズ':'ｽﾞ','ゼ':'ｾﾞ','ゾ':'ｿﾞ',
+      'ダ':'ﾀﾞ','ヂ':'ﾁﾞ','ヅ':'ﾂﾞ','デ':'ﾃﾞ','ド':'ﾄﾞ',
+      'バ':'ﾊﾞ','ビ':'ﾋﾞ','ブ':'ﾌﾞ','ベ':'ﾍﾞ','ボ':'ﾎﾞ',
+      'パ':'ﾊﾟ','ピ':'ﾋﾟ','プ':'ﾌﾟ','ペ':'ﾍﾟ','ポ':'ﾎﾟ',
+      'ヴ':'ｳﾞ','ヷ':'ﾜﾞ','ヺ':'ｦﾞ',
+      'ア':'ｱ','イ':'ｲ','ウ':'ｳ','エ':'ｴ','オ':'ｵ',
+      'カ':'ｶ','キ':'ｷ','ク':'ｸ','ケ':'ｹ','コ':'ｺ',
+      'サ':'ｻ','シ':'ｼ','ス':'ｽ','セ':'ｾ','ソ':'ｿ',
+      'タ':'ﾀ','チ':'ﾁ','ツ':'ﾂ','テ':'ﾃ','ト':'ﾄ',
+      'ナ':'ﾅ','ニ':'ﾆ','ヌ':'ﾇ','ネ':'ﾈ','ノ':'ﾉ',
+      'ハ':'ﾊ','ヒ':'ﾋ','フ':'ﾌ','ヘ':'ﾍ','ホ':'ﾎ',
+      'マ':'ﾏ','ミ':'ﾐ','ム':'ﾑ','メ':'ﾒ','モ':'ﾓ',
+      'ヤ':'ﾔ','ユ':'ﾕ','ヨ':'ﾖ',
+      'ラ':'ﾗ','リ':'ﾘ','ル':'ﾙ','レ':'ﾚ','ロ':'ﾛ',
+      'ワ':'ﾜ','ヲ':'ｦ','ン':'ﾝ',
+      'ァ':'ｧ','ィ':'ｨ','ゥ':'ｩ','ェ':'ｪ','ォ':'ｫ',
+      'ッ':'ｯ','ャ':'ｬ','ュ':'ｭ','ョ':'ｮ',
+      '。':'｡','、':'､','・':'･','ー':'ｰ','「':'｢','」':'｣'
+    };
+
+    function toHalfWidthKatakana(str) {
+      if (!str) return '';
+      return String(str).replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+        .replace(/　/g, ' ')
+        .split('').map(ch => FULL_TO_HALF_KANA[ch] || ch).join('');
+    }
+
+    const COLOR_PALETTE = [
+      '#dc2626', '#2563eb', '#16a34a', '#d97706',
+      '#7c3aed', '#db2777', '#0891b2', '#475569'
+    ];
+
+    const CABLE_METHODS = ['ｺ', 'ｶ', 'PF', 'ｻ', 'ﾗ', 'ﾄﾞ'];
+    const CONDUIT_METHODS = ['ｲ', 'ﾛ', 'ﾛﾄ', 'ﾄﾞ'];
+
+    const DEFAULT_CATALOG = [
+      { id: 'eq1', group: 'ｺﾝｾﾝﾄ', code: '2E', name: 'ｺﾝｾﾝﾄ', spec1: '2P15AEx2', spec2: '新金属P', spec3: '' },
+      { id: 'eq2', group: 'ｺﾝｾﾝﾄ', code: 'WP', name: '防雨ｺﾝｾﾝﾄ', spec1: '2P15AEx2', spec2: '露出', spec3: '' },
+      { id: 'eq3', group: '照明', code: 'L1', name: 'LEDﾍﾞｰｽﾗｲﾄ', spec1: '40W形x2', spec2: '埋込', spec3: '5000K' },
+      { id: 'eq4', group: '照明', code: 'DL', name: 'LEDﾀﾞｳﾝﾗｲﾄ', spec1: '100φ', spec2: '100形相当', spec3: '' },
+      { id: 'eq5', group: 'ｽｲｯﾁ', code: 'S', name: '片切ｽｲｯﾁ', spec1: '15A', spec2: 'ﾜｲﾄﾞﾊﾝﾄﾞﾙ', spec3: '' },
+      { id: 'eq6', group: '弱電', code: 'LAN', name: '情報ｺﾝｾﾝﾄ', spec1: 'CAT6', spec2: '1口', spec3: '' }
+    ];
+
+    const state = {
+      pdfDoc: null,
+      pdfArrayBuffer: null,
+      pdfFileName: '',
+      currentPage: 1,
+      totalPages: 1,
+      pageRendering: false,
+      pdfCanvas: document.createElement('canvas'),
+      pdfPageWidth: 0,
+      pdfPageHeight: 0,
+      pdfRenderScale: 1,
+      zoom: 1,
+      panX: 40,
+      panY: 40,
+      isPanning: false,
+      panStartX: 0,
+      panStartY: 0,
+      mode: 'count',
+      activeColor: COLOR_PALETTE[0],
+      zones: ['本体', '別館', '外構'],
+      floors: ['1F', '2F', '3F', 'RF', 'B1F'],
+      subDivs: ['屋内', '屋外', '共用部'],
+      activeZone: '本体',
+      activeFloor: '1F',
+      activeSubDiv: '屋内',
+      countCatalog: JSON.parse(JSON.stringify(DEFAULT_CATALOG)),
+      activeEquipGroup: 'ALL',
+      activeEquipId: 'eq1',
+      editingEquipId: null,
+      activeCableType: 'VVF',
+      activeCableSize: '2.0-2C',
+      activeWiringMethod: 'ｺ',
+      activeConduitType: 'PF16',
+      activeConduitMethod: 'ｲ',
+      activeRiserDir: '↑',
+      annotations: [],
+      currentPolyline: [],
+      mousePdfPos: null,
+      selectedAnnId: null,
+      draggingTagAnnId: null,
+      dragTagStartPdf: null,
+      dragTagOrigOffset: null,
+      pendingRiserPos: null,
+      pageScales: {},
+      calibMode: false,
+      calibPoints: [],
+      layerVisibility: { count: true, horizontal: true, riser: true, tags: true },
+      collab: {
+        ready: false,
+        userId: null,
+        roomId: null,
+        isHost: false,
+        hostId: null,
+        unsubRoom: null,
+        unsubAnns: null,
+        pdfLoadedForRoom: null
+      }
+    };
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    let fbApp = null;
+    let fbAuth = null;
+    let fbDb = null;
+
+    function openDuplicateCountModal(existingAnn) {
+      const modal = document.getElementById('duplicateCountModal');
+      if (!modal) return;
+      const detailEl = document.getElementById('duplicateCountDetail');
+      if (detailEl && existingAnn) {
+        detailEl.textContent = `จุดนี้มีการนับ "${existingAnn.code || ''} ${existingAnn.name || ''}" (หน้า ${existingAnn.page}) ไว้แล้ว`;
+      }
+      modal.classList.remove('hidden');
+      const btn = document.getElementById('btnCloseDuplicateCount');
+      if (btn) btn.focus();
+    }
+
+    function closeDuplicateCountModal() {
+      const modal = document.getElementById('duplicateCountModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function findDuplicateEquipmentCount(pdfPt, equipId, code) {
+      const { markerRadiusPx } = getCadScaleMetrics();
+      const dupRadius = Math.max(4, markerRadiusPx * 2.4);
+      const pageAnns = getCurrentPageAnnotations();
+      return pageAnns.find(a => {
+        if (a.type !== 'count') return false;
+        const dist = Math.hypot((a.x || 0) - pdfPt.x, (a.y || 0) - pdfPt.y);
+        if (dist > dupRadius) return false;
+        if (equipId && a.equipId === equipId) return true;
+        if (code && a.code === code) return true;
+        return true;
+      }) || null;
+    }
+
+    async function initCollabBackend() {
+      try {
+        if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
+        const firebaseConfig = JSON.parse(__firebase_config);
+        fbApp = initializeApp(firebaseConfig);
+        fbAuth = getAuth(fbApp);
+        fbDb = getFirestore(fbApp);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(fbAuth, __initial_auth_token);
+        } else {
+          await signInAnonymously(fbAuth);
+        }
+
+        state.collab.userId = fbAuth.currentUser?.uid || crypto.randomUUID();
+        state.collab.ready = true;
+        const uidEl = document.getElementById('shareMyUserId');
+        if (uidEl) uidEl.textContent = state.collab.userId;
+      } catch (err) {
+        console.error('Collab init failed:', err);
+        const uidEl = document.getElementById('shareMyUserId');
+        if (uidEl) uidEl.textContent = 'ไม่สามารถเชื่อมต่อระบบแชร์ได้';
+      }
+    }
+
+    function updateShareRoleUI() {
+      const saveBtn = document.getElementById('btnSaveProject');
+      const statusBadge = document.getElementById('shareStatusBadge');
+      const activeBox = document.getElementById('shareActiveRoomBox');
+      const setupBox = document.getElementById('shareSetupBox');
+      const roleBadge = document.getElementById('shareRoleBadge');
+      const roleNotice = document.getElementById('shareRoleRuleNotice');
+      const roomCodeEl = document.getElementById('shareActiveRoomCode');
+
+      if (!state.collab.roomId) {
+        statusBadge.classList.add('hidden');
+        activeBox.classList.add('hidden');
+        setupBox.classList.remove('hidden');
+        saveBtn.disabled = false;
+        saveBtn.className = 'bg-amber-600 hover:bg-amber-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap';
+        saveBtn.innerHTML = '<span>💾 Save งาน</span>';
+        saveBtn.title = 'บันทึกไฟล์งาน (.hiroisho.json) เพื่อกลับมาทำต่อภายหลัง';
+        return;
+      }
+
+      statusBadge.classList.remove('hidden');
+      statusBadge.textContent = `${state.collab.isHost ? '👑' : '🤝'} ${state.collab.roomId}`;
+      activeBox.classList.remove('hidden');
+      setupBox.classList.add('hidden');
+      roomCodeEl.textContent = state.collab.roomId;
+
+      if (state.collab.isHost) {
+        roleBadge.textContent = '👑 เจ้าของหลัก (Host)';
+        roleBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-700 text-white';
+        roleNotice.innerHTML = '👑 คุณคือ <b>เจ้าของหลัก</b> — คุณสามารถกด <b>💾 Save งาน</b> เพื่อบันทึกไฟล์ต้นฉบับได้แต่เพียงผู้เดียว';
+        saveBtn.disabled = false;
+        saveBtn.className = 'bg-amber-600 hover:bg-amber-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 shadow whitespace-nowrap';
+        saveBtn.innerHTML = '<span>💾 Save งาน (เจ้าของหลัก)</span>';
+        saveBtn.title = 'บันทึกไฟล์งาน (.hiroisho.json) ในฐานะเจ้าของหลัก';
+      } else {
+        roleBadge.textContent = '🤝 ผู้ร่วมงาน (Collaborator)';
+        roleBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-700 text-white';
+        roleNotice.innerHTML = '🤝 คุณคือ <b>ผู้ร่วมงาน</b> — งานที่คุณนับและเดินสายจะซิงค์ไปยังเจ้าของหลักทันที และ <b>เฉพาะเจ้าของหลักเท่านั้นที่สามารถกด Save งานได้</b>';
+        saveBtn.disabled = true;
+        saveBtn.className = 'bg-slate-600 opacity-60 cursor-not-allowed text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 whitespace-nowrap';
+        saveBtn.innerHTML = '<span>🔒 Save (เฉพาะเจ้าของหลัก)</span>';
+        saveBtn.title = 'เฉพาะเจ้าของหลักเท่านั้นที่เป็นคน Save ไฟล์งานได้';
+      }
+    }
+
+    function sanitizeForCloud(obj) {
+      return JSON.parse(JSON.stringify(obj));
+    }
+
+    async function syncAnnotationToCloud(ann) {
+      if (!state.collab.ready || !state.collab.userId || !state.collab.roomId || !fbDb) return;
+      try {
+        const ref = doc(fbDb, 'artifacts', appId, 'public', 'data', `hiroisho_room_${state.collab.roomId}_anns`, ann.id);
+        await setDoc(ref, sanitizeForCloud({
+          ...ann,
+          updatedBy: state.collab.userId,
+          updatedAt: Date.now()
+        }));
+      } catch (err) {
+        console.error('Sync annotation error:', err);
+      }
+    }
+
+    async function deleteAnnotationFromCloud(annId) {
+      if (!state.collab.ready || !state.collab.userId || !state.collab.roomId || !fbDb) return;
+      try {
+        const ref = doc(fbDb, 'artifacts', appId, 'public', 'data', `hiroisho_room_${state.collab.roomId}_anns`, annId);
+        await deleteDoc(ref);
+      } catch (err) {
+        console.error('Delete annotation error:', err);
+      }
+    }
+
+    async function syncRoomMetaToCloud() {
+      if (!state.collab.ready || !state.collab.userId || !state.collab.roomId || !state.collab.isHost || !fbDb) return;
+      try {
+        const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', state.collab.roomId);
+        await updateDoc(roomRef, sanitizeForCloud({
+          pageScales: state.pageScales,
+          countCatalog: state.countCatalog,
+          zones: state.zones,
+          floors: state.floors,
+          subDivs: state.subDivs,
+          updatedAt: Date.now()
+        }));
+      } catch (err) {
+        console.error('Sync room meta error:', err);
+      }
+    }
+
+    function detachRoomListeners() {
+      if (state.collab.unsubRoom) {
+        state.collab.unsubRoom();
+        state.collab.unsubRoom = null;
+      }
+      if (state.collab.unsubAnns) {
+        state.collab.unsubAnns();
+        state.collab.unsubAnns = null;
+      }
+      state.collab.roomId = null;
+      state.collab.isHost = false;
+      state.collab.hostId = null;
+      state.collab.pdfLoadedForRoom = null;
+      updateShareRoleUI();
+    }
+
+    function attachRoomListeners(roomId, isHost) {
+      detachRoomListeners();
+      state.collab.roomId = roomId;
+      state.collab.isHost = isHost;
+      updateShareRoleUI();
+
+      const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', roomId);
+      state.collab.unsubRoom = onSnapshot(roomRef, async (snap) => {
+        if (!snap.exists()) {
+          showToast('ห้องแชร์ถูกปิดหรือไม่มีอยู่แล้ว');
+          detachRoomListeners();
+          return;
+        }
+        const data = snap.data();
+        state.collab.hostId = data.hostId;
+        state.collab.isHost = (data.hostId === state.collab.userId);
+        updateShareRoleUI();
+
+        if (Array.isArray(data.zones)) state.zones = data.zones;
+        if (Array.isArray(data.floors)) state.floors = data.floors;
+        if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
+        if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
+        if (data.pageScales) {
+          state.pageScales = data.pageScales;
+          updateScaleIndicator();
+        }
+        syncZoneFloorDropdowns();
+        renderCountCatalog();
+
+        if (!state.collab.isHost && data.pdfBase64 && state.collab.pdfLoadedForRoom !== roomId) {
+          state.collab.pdfLoadedForRoom = roomId;
+          const buf = base64ToArrayBuffer(data.pdfBase64);
+          await loadPdfFromArrayBuffer(buf, data.pdfFileName || 'shared.pdf', true);
+        }
+      }, (err) => {
+        console.error('Room listener error:', err);
+      });
+
+      const annsCol = collection(fbDb, 'artifacts', appId, 'public', 'data', `hiroisho_room_${roomId}_anns`);
+      state.collab.unsubAnns = onSnapshot(annsCol, (snapshot) => {
+        const cloudAnns = [];
+        snapshot.forEach(docSnap => {
+          cloudAnns.push(docSnap.data());
+        });
+        cloudAnns.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        state.annotations = cloudAnns;
+        if (state.selectedAnnId && !state.annotations.some(a => a.id === state.selectedAnnId)) {
+          selectAnnotation(null);
+        }
+        renderRecentActivity();
+        renderCanvas();
+      }, (err) => {
+        console.error('Annotations listener error:', err);
+      });
+    }
+
+    async function createCollaborativeRoom() {
+      if (!state.collab.ready || !state.collab.userId || !fbDb) {
+        showToast('ระบบแชร์ยังไม่พร้อม กรุณารอสักครู่');
+        return;
+      }
+      if (!state.pdfArrayBuffer) {
+        showToast('กรุณาเปิดไฟล์ PDF แปลนงานก่อนสร้างห้องแชร์');
+        return;
+      }
+      try {
+        const pdfBase64 = arrayBufferToBase64(state.pdfArrayBuffer);
+        if (pdfBase64.length > 920000) {
+          showToast('ไฟล์ PDF มีขนาดใหญ่เกินขีดจำกัดการส่งแชร์ออนไลน์ (แนะนำไม่เกิน 650KB)');
+          return;
+        }
+        const roomId = 'ROOM-' + Math.random().toString(36).substring(2, 6).toUpperCase();
+        const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', roomId);
+
+        await setDoc(roomRef, sanitizeForCloud({
+          roomId,
+          hostId: state.collab.userId,
+          pdfFileName: state.pdfFileName || 'shared.pdf',
+          pdfBase64,
+          pageScales: state.pageScales,
+          countCatalog: state.countCatalog,
+          zones: state.zones,
+          floors: state.floors,
+          subDivs: state.subDivs,
+          createdAt: Date.now()
+        }));
+
+        for (const ann of state.annotations) {
+          if (!ann.createdAt) ann.createdAt = Date.now();
+          await syncAnnotationToCloud(ann);
+        }
+
+        attachRoomListeners(roomId, true);
+        showToast(`สร้างห้องแชร์ ${roomId} สำเร็จ! ส่งรหัสห้องให้เพื่อนเข้าร่วมได้ทันที`);
+      } catch (err) {
+        console.error('Create room error:', err);
+        showToast('ไม่สามารถสร้างห้องแชร์ได้: ' + (err.message || err));
+      }
+    }
+
+    async function joinCollaborativeRoom() {
+      if (!state.collab.ready || !state.collab.userId || !fbDb) {
+        showToast('ระบบแชร์ยังไม่พร้อม กรุณารอสักครู่');
+        return;
+      }
+      const rawCode = (document.getElementById('inputJoinRoomCode').value || '').trim().toUpperCase();
+      if (!rawCode) {
+        showToast('กรุณากรอกรหัสห้องแชร์');
+        return;
+      }
+      try {
+        const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', rawCode);
+        const snap = await getDoc(roomRef);
+        if (!snap.exists()) {
+          showToast(`ไม่พบรหัสห้อง "${rawCode}" กรุณาตรวจสอบอีกครั้ง`);
+          return;
+        }
+        const data = snap.data();
+        const isHost = data.hostId === state.collab.userId;
+        attachRoomListeners(rawCode, isHost);
+        document.getElementById('shareModal').classList.add('hidden');
+        showToast(isHost ? `กลับเข้าห้อง ${rawCode} ในฐานะเจ้าของหลัก` : `เข้าร่วมห้อง ${rawCode} ในฐานะผู้ร่วมงานสำเร็จ`);
+      } catch (err) {
+        console.error('Join room error:', err);
+        showToast('ไม่สามารถเข้าร่วมห้องได้: ' + (err.message || err));
+      }
+    }
+
+    let canvas = null;
+    let ctx = null;
+    let viewportEl = null;
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      if (!box) return;
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    function getCurrentScale() {
+      return state.pageScales[state.currentPage] || { denom: 100, metersPerPdfUnit: 0.0352778 };
+    }
+
+    function updateScaleIndicator() {
+      const sc = getCurrentScale();
+      const cmPerPx = (sc.metersPerPdfUnit * 100).toFixed(2);
+      const el = document.getElementById('scaleDisplay');
+      if (el) el.textContent = `สเกล 1:${sc.denom} (1px = ${cmPerPx}cm)`;
+    }
+
+    function getCadScaleMetrics() {
+      const sc = getCurrentScale();
+      const denom = Math.max(10, Number(sc.denom) || 100);
+      const scaleFactor = 100 / denom;
+      const penWidthPx = 0.8504;
+      const fontSizePx = Math.max(2.6, Math.min(4.2, 3.0 * Math.pow(scaleFactor, 0.25)));
+      const markerRadiusPx = Math.max(1.32, Math.min(2.86, 1.98 * Math.pow(scaleFactor, 0.25)));
+      return { penWidthPx, fontSizePx, markerRadiusPx };
+    }
+
+    function getCadDashPattern(ann, penWidth) {
+      const wMethod = (ann.wiringMethod || '').trim();
+      const cMethod = (ann.conduitMethod || '').trim();
+      if (wMethod === 'ﾄﾞ' || cMethod === 'ﾄﾞ') {
+        return [penWidth * 14, penWidth * 4, penWidth * 2.5, penWidth * 4, penWidth * 2.5, penWidth * 4];
+      }
+      if (wMethod === 'ｺ' || wMethod === 'ﾗ') {
+        return [penWidth * 10, penWidth * 4, penWidth * 2, penWidth * 4];
+      }
+      if (cMethod === 'ﾛ' || cMethod === 'ﾛﾄ') {
+        return [penWidth * 4.5, penWidth * 3.5];
+      }
+      return [];
+    }
+
+    function formatAnnotationTagText(ann) {
+      const baseLen = Number(ann.baseLengthM || 0).toFixed(2);
+      const wMethod = (ann.wiringMethod || '').trim();
+      const cMethod = (ann.conduitMethod || '').trim();
+      const cCnt = Math.max(1, parseInt(ann.cableCount, 10) || 1);
+      const pCnt = Math.max(0, parseInt(ann.conduitCount, 10) || 0);
+
+      if (ann.type === 'count') {
+        return ann.code || '';
+      }
+      let methodPart = '';
+      if (pCnt > 0 && cMethod) {
+        methodPart = wMethod ? `${wMethod},${cMethod}` : cMethod;
+      } else {
+        methodPart = wMethod;
+      }
+      const multPart = cCnt > 1 ? ` x${cCnt}` : '';
+      if (ann.type === 'horizontal') {
+        return `${baseLen} ${methodPart}${multPart}`.trim();
+      }
+      if (ann.type === 'riser') {
+        const dir = ann.riserDirection || '↑';
+        return `${dir}${baseLen} ${methodPart}${multPart}`.trim();
+      }
+      return '';
+    }
+
+    function getAnnotationTagPos(ann) {
+      const { fontSizePx, markerRadiusPx } = getCadScaleMetrics();
+      const lift = markerRadiusPx + fontSizePx * 0.45;
+      let baseX = 0;
+      let baseY = 0;
+      if (ann.type === 'count' || ann.type === 'riser') {
+        baseX = ann.x;
+        baseY = ann.y - lift;
+      } else if (ann.type === 'horizontal' && ann.points && ann.points.length >= 2) {
+        let totalLen = 0;
+        const segLens = [];
+        for (let i = 0; i < ann.points.length - 1; i++) {
+          const dx = ann.points[i + 1].x - ann.points[i].x;
+          const dy = ann.points[i + 1].y - ann.points[i].y;
+          const d = Math.hypot(dx, dy);
+          segLens.push(d);
+          totalLen += d;
+        }
+        let half = totalLen / 2;
+        let midPt = ann.points[0];
+        for (let i = 0; i < segLens.length; i++) {
+          if (half <= segLens[i] || i === segLens.length - 1) {
+            const t = segLens[i] > 0 ? half / segLens[i] : 0;
+            midPt = {
+              x: ann.points[i].x + (ann.points[i + 1].x - ann.points[i].x) * t,
+              y: ann.points[i].y + (ann.points[i + 1].y - ann.points[i].y) * t
+            };
+            break;
+          }
+          half -= segLens[i];
+        }
+        baseX = midPt.x;
+        baseY = midPt.y - fontSizePx * 0.55;
+      }
+      const offX = ann.tagOffset?.x || 0;
+      const offY = ann.tagOffset?.y || 0;
+      return { x: baseX + offX, y: baseY + offY };
+    }
+
+    function getCurrentPageAnnotations() {
+      return state.annotations.filter(a => Number(a.page) === Number(state.currentPage));
+    }
+
+    function screenToPdf(sx, sy) {
+      return {
+        x: (sx - state.panX) / state.zoom,
+        y: (sy - state.panY) / state.zoom
+      };
+    }
+
+    function resizeCanvas() {
+      if (!canvas || !ctx || !viewportEl) return;
+      const rect = viewportEl.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderCanvas();
+    }
+
+    function fitPageToViewport() {
+      const pageW = state.pdfPageWidth || state.pdfCanvas.width;
+      const pageH = state.pdfPageHeight || state.pdfCanvas.height;
+      if (!viewportEl || !pageW || !pageH) return;
+      const rect = viewportEl.getBoundingClientRect();
+      const pad = 28;
+      const zx = (rect.width - pad * 2) / pageW;
+      const zy = (rect.height - pad * 2) / pageH;
+      state.zoom = Math.max(0.15, Math.min(4, Math.min(zx, zy)));
+      state.panX = (rect.width - pageW * state.zoom) / 2;
+      state.panY = (rect.height - pageH * state.zoom) / 2;
+      document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+      renderCanvas();
+    }
+
+    function renderCanvas() {
+      if (!ctx || !viewportEl) return;
+      const rect = viewportEl.getBoundingClientRect();
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      if (!state.pdfDoc) return;
+
+      const pageW = state.pdfPageWidth || state.pdfCanvas.width;
+      const pageH = state.pdfPageHeight || state.pdfCanvas.height;
+
+      ctx.save();
+      ctx.translate(state.panX, state.panY);
+      ctx.scale(state.zoom, state.zoom);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, pageW, pageH);
+      ctx.drawImage(state.pdfCanvas, 0, 0, pageW, pageH);
+
+      const { penWidthPx, fontSizePx, markerRadiusPx } = getCadScaleMetrics();
+      const pageAnns = getCurrentPageAnnotations();
+      const translucentAlpha = 0.65;
+
+      for (const ann of pageAnns) {
+        if (ann.type === 'count' && !state.layerVisibility.count) continue;
+        if (ann.type === 'horizontal' && !state.layerVisibility.horizontal) continue;
+        if (ann.type === 'riser' && !state.layerVisibility.riser) continue;
+
+        const isSelected = ann.id === state.selectedAnnId;
+        ctx.save();
+        ctx.globalAlpha = translucentAlpha;
+        ctx.strokeStyle = ann.color || '#dc2626';
+        ctx.fillStyle = ann.color || '#dc2626';
+        ctx.lineWidth = penWidthPx;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (ann.type === 'count') {
+          ctx.beginPath();
+          ctx.arc(ann.x, ann.y, markerRadiusPx, 0, Math.PI * 2);
+          ctx.fill();
+          if (isSelected) {
+            ctx.save();
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = '#0ea5e9';
+            ctx.lineWidth = Math.max(penWidthPx * 1.6, 0.8);
+            ctx.beginPath();
+            ctx.arc(ann.x, ann.y, markerRadiusPx * 1.9, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else if (ann.type === 'horizontal' && ann.points && ann.points.length >= 2) {
+          const lineColor = (ann.color || '#dc2626').toLowerCase();
+          const isRedLine = lineColor === '#dc2626' || lineColor === '#ef4444' || lineColor === 'red';
+          const endpointContrastColor = isRedLine ? '#0ea5e9' : '#ef4444';
+
+          ctx.setLineDash(getCadDashPattern(ann, penWidthPx));
+          ctx.beginPath();
+          ctx.moveTo(ann.points[0].x, ann.points[0].y);
+          for (let i = 1; i < ann.points.length; i++) {
+            ctx.lineTo(ann.points[i].x, ann.points[i].y);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          for (let i = 0; i < ann.points.length; i++) {
+            const pt = ann.points[i];
+            const isEndpoint = i === 0 || i === ann.points.length - 1;
+            ctx.save();
+            ctx.fillStyle = isEndpoint ? endpointContrastColor : (ann.color || '#dc2626');
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, penWidthPx * (isEndpoint ? 1.55 : 1.15), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          if (isSelected) {
+            ctx.save();
+            ctx.globalAlpha = 0.45;
+            ctx.strokeStyle = '#0ea5e9';
+            ctx.lineWidth = penWidthPx * 4;
+            ctx.beginPath();
+            ctx.moveTo(ann.points[0].x, ann.points[0].y);
+            for (let i = 1; i < ann.points.length; i++) {
+              ctx.lineTo(ann.points[i].x, ann.points[i].y);
+            }
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else if (ann.type === 'riser') {
+          ctx.beginPath();
+          ctx.arc(ann.x, ann.y, markerRadiusPx, 0, Math.PI * 2);
+          ctx.stroke();
+          if (isSelected) {
+            ctx.save();
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = '#0ea5e9';
+            ctx.lineWidth = Math.max(penWidthPx * 1.6, 0.8);
+            ctx.beginPath();
+            ctx.arc(ann.x, ann.y, markerRadiusPx * 1.9, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        if (state.layerVisibility.tags) {
+          const tagText = formatAnnotationTagText(ann);
+          if (tagText) {
+            const tagPos = getAnnotationTagPos(ann);
+            ctx.font = `normal ${fontSizePx}px "MS Gothic", "ＭＳ ゴシック", monospace`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillStyle = ann.color || '#dc2626';
+            ctx.fillText(tagText, tagPos.x, tagPos.y);
+
+            if (isSelected) {
+              ctx.save();
+              ctx.globalAlpha = 1;
+              const tw = ctx.measureText(tagText).width;
+              ctx.strokeStyle = '#0284c7';
+              ctx.lineWidth = 0.5;
+              ctx.strokeRect(tagPos.x - tw / 2 - 1, tagPos.y - fontSizePx - 1, tw + 2, fontSizePx + 2);
+              ctx.restore();
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      if (state.mode === 'horizontal' && state.currentPolyline.length > 0) {
+        const activeIsRed = (state.activeColor || '#dc2626').toLowerCase() === '#dc2626' || (state.activeColor || '').toLowerCase() === '#ef4444';
+        const activeEndpointContrast = activeIsRed ? '#0ea5e9' : '#ef4444';
+
+        ctx.save();
+        ctx.globalAlpha = translucentAlpha;
+        ctx.strokeStyle = state.activeColor;
+        ctx.fillStyle = state.activeColor;
+        ctx.lineWidth = penWidthPx;
+        ctx.beginPath();
+        ctx.moveTo(state.currentPolyline[0].x, state.currentPolyline[0].y);
+        for (let i = 1; i < state.currentPolyline.length; i++) {
+          ctx.lineTo(state.currentPolyline[i].x, state.currentPolyline[i].y);
+        }
+        if (state.mousePdfPos) {
+          ctx.lineTo(state.mousePdfPos.x, state.mousePdfPos.y);
+        }
+        ctx.stroke();
+        for (let i = 0; i < state.currentPolyline.length; i++) {
+          const pt = state.currentPolyline[i];
+          const isStartOrLast = i === 0 || i === state.currentPolyline.length - 1;
+          ctx.save();
+          ctx.fillStyle = isStartOrLast ? activeEndpointContrast : state.activeColor;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, penWidthPx * (isStartOrLast ? 1.55 : 1.3), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      if (state.calibMode && state.calibPoints.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.fillStyle = '#f59e0b';
+        ctx.lineWidth = Math.max(1.2, penWidthPx * 1.5);
+        ctx.beginPath();
+        ctx.moveTo(state.calibPoints[0].x, state.calibPoints[0].y);
+        if (state.calibPoints[1]) {
+          ctx.lineTo(state.calibPoints[1].x, state.calibPoints[1].y);
+        } else if (state.mousePdfPos) {
+          ctx.lineTo(state.mousePdfPos.x, state.mousePdfPos.y);
+        }
+        ctx.stroke();
+        for (const pt of state.calibPoints) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function syncZoneFloorDropdowns() {
+      const zSel = document.getElementById('selectZone');
+      const fSel = document.getElementById('selectFloor');
+      const sSel = document.getElementById('selectSubDiv');
+
+      zSel.innerHTML = state.zones.map(z => `<option value="${z}" ${z === state.activeZone ? 'selected' : ''}>${z}</option>`).join('');
+      fSel.innerHTML = state.floors.map(f => `<option value="${f}" ${f === state.activeFloor ? 'selected' : ''}>${f}</option>`).join('');
+      sSel.innerHTML = state.subDivs.map(s => `<option value="${s}" ${s === state.activeSubDiv ? 'selected' : ''}>${s}</option>`).join('');
+    }
+
+    function syncCableDropdowns() {
+      const wSel = document.getElementById('selectWiringMethod');
+      const cSel = document.getElementById('selectConduitMethod');
+      wSel.innerHTML = CABLE_METHODS.map(m => `<option value="${m}" ${m === state.activeWiringMethod ? 'selected' : ''}>${m}</option>`).join('');
+      cSel.innerHTML = CONDUIT_METHODS.map(m => `<option value="${m}" ${m === state.activeConduitMethod ? 'selected' : ''}>${m}</option>`).join('');
+    }
+
+    function renderColorPalette() {
+      const wrap = document.getElementById('colorPalette');
+      wrap.innerHTML = COLOR_PALETTE.map(c => {
+        const active = c === state.activeColor;
+        return `<button type="button" data-color="${c}" class="w-5 h-5 rounded-full transition transform ${active ? 'ring-2 ring-offset-1 ring-slate-800 scale-110' : 'opacity-80 hover:opacity-100'}" style="background:${c}"></button>`;
+      }).join('');
+      wrap.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeColor = btn.dataset.color;
+          renderColorPalette();
+        });
+      });
+    }
+
+    function renderCountCatalog() {
+      const groupFilter = document.getElementById('selectEquipGroupFilter');
+      const groups = Array.from(new Set(state.countCatalog.map(item => item.group || '一般')));
+      groupFilter.innerHTML = `<option value="ALL">ทั้งหมด (${state.countCatalog.length})</option>` +
+        groups.map(g => `<option value="${g}" ${g === state.activeEquipGroup ? 'selected' : ''}>${g}</option>`).join('');
+
+      const datalist = document.getElementById('equipGroupDatalist');
+      if (datalist) {
+        datalist.innerHTML = groups.map(g => `<option value="${g}">`).join('');
+      }
+
+      const filtered = state.activeEquipGroup === 'ALL'
+        ? state.countCatalog
+        : state.countCatalog.filter(item => (item.group || '一般') === state.activeEquipGroup);
+
+      if (!filtered.some(item => item.id === state.activeEquipId) && filtered.length > 0) {
+        state.activeEquipId = filtered[0].id;
+      }
+
+      const list = document.getElementById('countCatalogList');
+      list.innerHTML = filtered.map(item => {
+        const active = item.id === state.activeEquipId;
+        const specs = [item.spec1, item.spec2, item.spec3].filter(Boolean).join(' / ');
+        return `
+          <div data-id="${item.id}" class="equip-card cursor-pointer rounded-xl border p-2 transition flex items-center justify-between gap-2 ${active ? 'bg-indigo-50 border-indigo-500 ring-1 ring-indigo-400' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono text-[10px] font-bold shrink-0">${item.code}</span>
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 truncate">${item.name}</div>
+                <div class="text-[10px] text-slate-500 truncate">${specs || '-'}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" data-edit="${item.id}" class="edit-eq-btn text-slate-400 hover:text-indigo-600 px-1 py-0.5 rounded" title="แก้ไข">✎</button>
+              <button type="button" data-del="${item.id}" class="del-eq-btn text-slate-400 hover:text-rose-600 px-1 py-0.5 rounded" title="ลบ">🗑</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      list.querySelectorAll('.equip-card').forEach(card => {
+        card.addEventListener('click', (e) => {
+          const editBtn = e.target.closest('.edit-eq-btn');
+          const delBtn = e.target.closest('.del-eq-btn');
+          if (editBtn) {
+            const eq = state.countCatalog.find(x => x.id === editBtn.dataset.edit);
+            if (!eq) return;
+            state.editingEquipId = eq.id;
+            document.getElementById('equipModalTitle').textContent = '✎ แก้ไขรายการอุปกรณ์นับ';
+            document.getElementById('inputEquipGroup').value = eq.group || '';
+            document.getElementById('inputEquipCode').value = eq.code || '';
+            document.getElementById('inputEquipName').value = eq.name || '';
+            document.getElementById('inputEquipSpec1').value = eq.spec1 || '';
+            document.getElementById('inputEquipSpec2').value = eq.spec2 || '';
+            document.getElementById('inputEquipSpec3').value = eq.spec3 || '';
+            document.getElementById('addEquipModal').classList.remove('hidden');
+            return;
+          }
+          if (delBtn) {
+            state.countCatalog = state.countCatalog.filter(x => x.id !== delBtn.dataset.del);
+            renderCountCatalog();
+            syncRoomMetaToCloud();
+            return;
+          }
+          state.activeEquipId = card.dataset.id;
+          setMode('count');
+          renderCountCatalog();
+        });
+      });
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      state.currentPolyline = [];
+      ['select', 'count', 'horizontal', 'riser'].forEach(m => {
+        const btn = document.getElementById('tool-' + m);
+        if (!btn) return;
+        if (m === mode) {
+          btn.className = 'tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-indigo-600 bg-indigo-600 text-white font-semibold shadow-xs transition';
+        } else {
+          btn.className = 'tool-btn flex flex-col items-center justify-center p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 font-semibold transition';
+        }
+      });
+
+      document.getElementById('panel-count').classList.toggle('hidden', mode !== 'count');
+      document.getElementById('panel-cable').classList.toggle('hidden', mode !== 'horizontal' && mode !== 'riser');
+      document.getElementById('riserDirGroup').classList.toggle('hidden', mode !== 'riser');
+
+      const hints = {
+        select: 'โหมดเลือก/เลื่อน: คลิกเลือกอุปกรณ์/เส้น/ป้าย Tag เพื่อลากย้ายตำแหน่ง หรือคลิกว่างเพื่อเลื่อนหน้ากระดาษ',
+        count: 'โหมดนับอุปกรณ์: คลิกบนแบบเพื่อวางจุดนับ (สลับไป "เลือก/เลื่อน" เพื่อย้าย Tag หรือแก้ไข)',
+        horizontal: 'โหมดเดินสายแนวราบ: คลิกจุดเริ่มต้น → คลิกจุดหักมุม → ดับเบิลคลิกที่จุดปลายเพื่อจบเส้น (และเปลี่ยนเป็นแนวดิ่งอัตโนมัติ)',
+        riser: 'โหมดแนวดิ่ง: คลิกจุดบนแบบเพื่อระบุความสูง 立上/立下'
+      };
+      document.getElementById('toolHintOverlay').textContent = hints[mode] || '';
+      renderCanvas();
+    }
+
+    function selectAnnotation(annId) {
+      state.selectedAnnId = annId;
+      const bar = document.getElementById('selectedAnnBar');
+      const label = document.getElementById('selectedAnnLabel');
+      if (!annId) {
+        bar.classList.add('hidden');
+        renderRecentActivity();
+        return;
+      }
+      const ann = state.annotations.find(a => a.id === annId);
+      if (!ann) {
+        state.selectedAnnId = null;
+        bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+      const tag = formatAnnotationTagText(ann);
+      label.textContent = `เลือกอยู่: [${ann.type === 'count' ? 'อุปกรณ์' : ann.type === 'horizontal' ? 'แนวราบ' : 'แนวดิ่ง'}] ${tag}`;
+      renderRecentActivity();
+    }
+
+    function renderRecentActivity() {
+      const pageAnns = getCurrentPageAnnotations();
+      document.getElementById('pageAnnCount').textContent = pageAnns.length;
+      const list = document.getElementById('recentActivityList');
+      list.innerHTML = pageAnns.slice().reverse().map(ann => {
+        const selected = ann.id === state.selectedAnnId;
+        const label = ann.type === 'count'
+          ? `${ann.code} ${ann.name}`
+          : formatAnnotationTagText(ann);
+        return `
+          <div class="flex items-center justify-between gap-1 px-2 py-1 rounded-lg border text-[11px] cursor-pointer ${selected ? 'bg-sky-50 border-sky-400 font-bold' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background:${ann.color}"></span>
+              <span class="truncate text-slate-700">${label}</span>
+            </div>
+            <button type="button" class="del-item-btn text-slate-400 hover:text-rose-600 px-1 shrink-0">✕</button>
+          </div>
+        `;
+      }).join('');
+
+      list.querySelectorAll(':scope > div').forEach((div, idx) => {
+        const ann = pageAnns.slice().reverse()[idx];
+        div.addEventListener('click', (e) => {
+          if (e.target.closest('.del-item-btn')) {
+            state.annotations = state.annotations.filter(a => a.id !== ann.id);
+            deleteAnnotationFromCloud(ann.id);
+            if (state.selectedAnnId === ann.id) selectAnnotation(null);
+            renderRecentActivity();
+            renderCanvas();
+            return;
+          }
+          selectAnnotation(ann.id);
+          renderCanvas();
+        });
+      });
+    }
+
+    function hitTestTag(pdfPt) {
+      if (!state.layerVisibility.tags) return null;
+      const { fontSizePx } = getCadScaleMetrics();
+      const pageAnns = getCurrentPageAnnotations();
+      for (let i = pageAnns.length - 1; i >= 0; i--) {
+        const ann = pageAnns[i];
+        const tagText = formatAnnotationTagText(ann);
+        if (!tagText) continue;
+        const pos = getAnnotationTagPos(ann);
+        const halfW = Math.max(8, tagText.length * fontSizePx * 0.35);
+        if (Math.abs(pdfPt.x - pos.x) <= halfW && pdfPt.y >= pos.y - fontSizePx - 3 && pdfPt.y <= pos.y + 3) {
+          return ann;
+        }
+      }
+      return null;
+    }
+
+    function distToSegment(p, v, w) {
+      const l2 = (v.x - w.x) ** 2 + (v.y - w.y) ** 2;
+      if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
+      let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
+    }
+
+    function hitTestAnnotation(pdfPt) {
+      const { markerRadiusPx } = getCadScaleMetrics();
+      const tol = Math.max(4, markerRadiusPx * 2.5);
+      const pageAnns = getCurrentPageAnnotations();
+      for (let i = pageAnns.length - 1; i >= 0; i--) {
+        const ann = pageAnns[i];
+        if ((ann.type === 'count' || ann.type === 'riser') && Math.hypot(pdfPt.x - ann.x, pdfPt.y - ann.y) <= tol) {
+          return ann;
+        }
+        if (ann.type === 'horizontal' && ann.points && ann.points.length >= 2) {
+          for (let j = 0; j < ann.points.length - 1; j++) {
+            if (distToSegment(pdfPt, ann.points[j], ann.points[j + 1]) <= tol) {
+              return ann;
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    function finalizeHorizontalPolyline(autoSwitchToRiser = false) {
+      if (state.currentPolyline.length < 2) {
+        state.currentPolyline = [];
+        renderCanvas();
+        return;
+      }
+      let pxLen = 0;
+      for (let i = 0; i < state.currentPolyline.length - 1; i++) {
+        pxLen += Math.hypot(
+          state.currentPolyline[i + 1].x - state.currentPolyline[i].x,
+          state.currentPolyline[i + 1].y - state.currentPolyline[i].y
+        );
+      }
+      const sc = getCurrentScale();
+      const baseLengthM = Number((pxLen * sc.metersPerPdfUnit).toFixed(2));
+      const allowanceM = Number(document.getElementById('inputAllowanceM').value) || 0;
+      const cCnt = Math.max(1, parseInt(document.getElementById('inputCableCount').value, 10) || 1);
+      const pCnt = Math.max(0, parseInt(document.getElementById('inputConduitCount').value, 10) || 0);
+      const runLengthM = baseLengthM + allowanceM;
+
+      const lastPt = { ...state.currentPolyline[state.currentPolyline.length - 1] };
+
+      const newAnn = {
+        id: 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        type: 'horizontal',
+        page: state.currentPage,
+        zone: state.activeZone,
+        floor: state.activeFloor,
+        subDiv: state.activeSubDiv,
+        color: state.activeColor,
+        points: [...state.currentPolyline],
+        cableType: state.activeCableType,
+        cableSize: state.activeCableSize,
+        wiringMethod: state.activeWiringMethod,
+        conduitType: state.activeConduitType,
+        conduitMethod: state.activeConduitMethod,
+        baseLengthM,
+        allowanceM,
+        cableCount: cCnt,
+        conduitCount: pCnt,
+        totalCableLengthM: runLengthM * cCnt,
+        totalConduitLengthM: pCnt > 0 ? runLengthM * pCnt : 0,
+        createdAt: Date.now()
+      };
+
+      state.annotations.push(newAnn);
+      syncAnnotationToCloud(newAnn);
+
+      state.currentPolyline = [];
+      renderRecentActivity();
+      renderCanvas();
+
+      if (autoSwitchToRiser) {
+        setMode('riser');
+        openRiserPopup(lastPt);
+      }
+    }
+
+    function openRiserPopup(pdfPt) {
+      if (!viewportEl) return;
+      state.pendingRiserPos = pdfPt;
+      const popup = document.getElementById('riserPopup');
+      const sx = pdfPt.x * state.zoom + state.panX;
+      const sy = pdfPt.y * state.zoom + state.panY;
+      popup.style.left = Math.max(12, Math.min(viewportEl.clientWidth - 230, sx + 10)) + 'px';
+      popup.style.top = Math.max(12, Math.min(viewportEl.clientHeight - 150, sy - 20)) + 'px';
+      popup.classList.remove('hidden');
+      const inp = document.getElementById('inputRiserHeight');
+      inp.focus();
+      inp.select();
+    }
+
+    function confirmRiserPlacement() {
+      if (!state.pendingRiserPos) return;
+      const riserPt = { ...state.pendingRiserPos };
+      const baseLengthM = Math.max(0.01, parseFloat(document.getElementById('inputRiserHeight').value) || 3.0);
+      const allowanceM = Number(document.getElementById('inputAllowanceM').value) || 0;
+      const cCnt = Math.max(1, parseInt(document.getElementById('inputCableCount').value, 10) || 1);
+      const pCnt = Math.max(0, parseInt(document.getElementById('inputConduitCount').value, 10) || 0);
+      const dir = document.getElementById('selectRiserDir').value || state.activeRiserDir || '↑';
+      const runLengthM = baseLengthM + allowanceM;
+
+      const newAnn = {
+        id: 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        type: 'riser',
+        page: state.currentPage,
+        zone: state.activeZone,
+        floor: state.activeFloor,
+        subDiv: state.activeSubDiv,
+        color: state.activeColor,
+        x: riserPt.x,
+        y: riserPt.y,
+        riserDirection: dir,
+        cableType: state.activeCableType,
+        cableSize: state.activeCableSize,
+        wiringMethod: state.activeWiringMethod,
+        conduitType: state.activeConduitType,
+        conduitMethod: state.activeConduitMethod,
+        baseLengthM,
+        allowanceM,
+        cableCount: cCnt,
+        conduitCount: pCnt,
+        totalCableLengthM: runLengthM * cCnt,
+        totalConduitLengthM: pCnt > 0 ? runLengthM * pCnt : 0,
+        createdAt: Date.now()
+      };
+
+      state.annotations.push(newAnn);
+      syncAnnotationToCloud(newAnn);
+
+      state.pendingRiserPos = null;
+      document.getElementById('riserPopup').classList.add('hidden');
+      renderRecentActivity();
+      renderCanvas();
+      setMode('horizontal');
+    }
+
+    async function goToPage(pageNum) {
+      if (!state.pdfDoc || state.pageRendering) return;
+      const target = Math.max(1, Math.min(state.totalPages, pageNum));
+      state.pageRendering = true;
+      try {
+        const page = await state.pdfDoc.getPage(target);
+        const baseViewport = page.getViewport({ scale: 1.0 });
+        state.pdfPageWidth = baseViewport.width;
+        state.pdfPageHeight = baseViewport.height;
+
+        const qualityScale = Math.max(1, Number(state.pdfRenderScale) || 1);
+        const renderViewport = page.getViewport({ scale: qualityScale });
+        state.pdfCanvas.width = Math.floor(renderViewport.width);
+        state.pdfCanvas.height = Math.floor(renderViewport.height);
+        const pCtx = state.pdfCanvas.getContext('2d');
+        await page.render({ canvasContext: pCtx, viewport: renderViewport }).promise;
+        state.currentPage = target;
+        document.getElementById('pageIndicator').textContent = `หน้า ${state.currentPage} / ${state.totalPages}`;
+        updateScaleIndicator();
+        selectAnnotation(null);
+        renderRecentActivity();
+        renderCanvas();
+      } finally {
+        state.pageRendering = false;
+      }
+    }
+
+    async function loadPdfFromArrayBuffer(buf, fileName, keepAnns = false) {
+      if (!window.pdfjsLib) {
+        showToast('ไม่พบไลบรารี PDF.js');
+        return;
+      }
+      state.pdfArrayBuffer = buf.slice(0);
+      state.pdfFileName = fileName;
+      const loadingTask = pdfjsLib.getDocument({ data: buf.slice(0) });
+      state.pdfDoc = await loadingTask.promise;
+      state.totalPages = state.pdfDoc.numPages;
+      if (!keepAnns) {
+        state.annotations = [];
+        state.pageScales = {};
+      }
+      document.getElementById('fileInfoSubtitle').textContent = `${state.activeZone} • ${state.activeFloor} • ${state.activeSubDiv} | ${fileName}`;
+      document.getElementById('emptyStateOverlay').classList.add('hidden');
+      await goToPage(1);
+      fitPageToViewport();
+    }
+
+    function arrayBufferToBase64(buffer) {
+      let binary = '';
+      const bytes = new Uint8Array(buffer);
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+
+    function base64ToArrayBuffer(base64) {
+      const binary = atob(base64);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes.buffer;
+    }
+
+    function saveProjectFile() {
+      if (state.collab.roomId && !state.collab.isHost) {
+        showToast('🔒 เฉพาะเจ้าของหลักเท่านั้นที่เป็นผู้ Save ไฟล์งานได้');
+        return;
+      }
+      const payload = {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        pdfFileName: state.pdfFileName,
+        pdfBase64: state.pdfArrayBuffer ? arrayBufferToBase64(state.pdfArrayBuffer) : null,
+        pageScales: state.pageScales,
+        zones: state.zones,
+        floors: state.floors,
+        subDivs: state.subDivs,
+        countCatalog: state.countCatalog,
+        annotations: state.annotations
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(state.pdfFileName || 'hiroisho_project').replace(/\.pdf$/i, '')}.hiroisho.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('บันทึกไฟล์งาน (.hiroisho.json) เรียบร้อย');
+    }
+
+    async function loadProjectFromJsonFile(file) {
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (Array.isArray(data.zones)) state.zones = data.zones;
+        if (Array.isArray(data.floors)) state.floors = data.floors;
+        if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
+        if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
+        if (data.pageScales) state.pageScales = data.pageScales;
+        if (Array.isArray(data.annotations)) state.annotations = data.annotations;
+        syncZoneFloorDropdowns();
+        renderCountCatalog();
+        if (data.pdfBase64) {
+          const buf = base64ToArrayBuffer(data.pdfBase64);
+          await loadPdfFromArrayBuffer(buf, data.pdfFileName || 'restored.pdf', true);
+        } else {
+          renderRecentActivity();
+          renderCanvas();
+        }
+        showToast('เปิดไฟล์งานที่บันทึกไว้เรียบร้อย');
+      } catch (err) {
+        console.error(err);
+        showToast('ไฟล์งานไม่ถูกต้อง');
+      }
+    }
+
+    function renderScheduleModal(tab = 'equip') {
+      const container = document.getElementById('scheduleTableContainer');
+      document.querySelectorAll('.sched-tab').forEach(btn => {
+        if (btn.dataset.tab === tab) {
+          btn.className = 'sched-tab px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold';
+        } else {
+          btn.className = 'sched-tab px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold';
+        }
+      });
+
+      if (tab === 'equip') {
+        const rows = state.annotations.filter(a => a.type === 'count');
+        container.innerHTML = `
+          <table class="w-full border-collapse text-left">
+            <thead class="bg-slate-100 text-slate-700 sticky top-0">
+              <tr>
+                <th class="border p-2">No.</th>
+                <th class="border p-2">หน้า</th>
+                <th class="border p-2">棟</th>
+                <th class="border p-2">階</th>
+                <th class="border p-2">区分け</th>
+                <th class="border p-2">記号</th>
+                <th class="border p-2">器具名称</th>
+                <th class="border p-2">仕様1</th>
+                <th class="border p-2">仕様2</th>
+                <th class="border p-2">仕様3</th>
+                <th class="border p-2 text-right">数量</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map((r, i) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="border p-1.5">${i + 1}</td>
+                  <td class="border p-1.5">${r.page}</td>
+                  <td class="border p-1.5">${r.zone || ''}</td>
+                  <td class="border p-1.5">${r.floor || ''}</td>
+                  <td class="border p-1.5">${r.subDiv || ''}</td>
+                  <td class="border p-1.5 font-mono font-bold">${r.code || ''}</td>
+                  <td class="border p-1.5">${r.name || ''}</td>
+                  <td class="border p-1.5">${r.spec1 || ''}</td>
+                  <td class="border p-1.5">${r.spec2 || ''}</td>
+                  <td class="border p-1.5">${r.spec3 || ''}</td>
+                  <td class="border p-1.5 text-right font-bold">1</td>
+                </tr>
+              `).join('') || '<tr><td colspan="11" class="border p-4 text-center text-slate-400">ยังไม่มีรายการนับอุปกรณ์</td></tr>'}
+            </tbody>
+          </table>`;
+      } else {
+        const typeKey = tab === 'horizontal' ? 'horizontal' : 'riser';
+        const rows = state.annotations.filter(a => a.type === typeKey);
+        container.innerHTML = `
+          <table class="w-full border-collapse text-left">
+            <thead class="bg-slate-100 text-slate-700 sticky top-0">
+              <tr>
+                <th class="border p-2">No.</th>
+                <th class="border p-2">หน้า</th>
+                <th class="border p-2">棟</th>
+                <th class="border p-2">階</th>
+                <th class="border p-2">区分け</th>
+                <th class="border p-2">種別</th>
+                <th class="border p-2">サイズ</th>
+                <th class="border p-2">配線方法</th>
+                <th class="border p-2">管種</th>
+                <th class="border p-2">配管方法</th>
+                <th class="border p-2 text-right">実長(m)</th>
+                <th class="border p-2 text-right">余長(m)</th>
+                <th class="border p-2 text-right">条数</th>
+                <th class="border p-2 text-right">電線計(m)</th>
+                <th class="border p-2 text-right">管本数</th>
+                <th class="border p-2 text-right">配管計(m)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map((r, i) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="border p-1.5">${i + 1}</td>
+                  <td class="border p-1.5">${r.page}</td>
+                  <td class="border p-1.5">${r.zone || ''}</td>
+                  <td class="border p-1.5">${r.floor || ''}</td>
+                  <td class="border p-1.5">${r.subDiv || ''}</td>
+                  <td class="border p-1.5 font-mono">${r.cableType || ''}</td>
+                  <td class="border p-1.5 font-mono">${r.cableSize || ''}</td>
+                  <td class="border p-1.5">${r.wiringMethod || ''}</td>
+                  <td class="border p-1.5 font-mono">${r.conduitCount > 0 ? (r.conduitType || '') : '-'}</td>
+                  <td class="border p-1.5">${r.conduitCount > 0 ? (r.conduitMethod || '') : '-'}</td>
+                  <td class="border p-1.5 text-right">${Number(r.baseLengthM || 0).toFixed(2)}</td>
+                  <td class="border p-1.5 text-right">${Number(r.allowanceM || 0).toFixed(2)}</td>
+                  <td class="border p-1.5 text-right">${r.cableCount || 1}</td>
+                  <td class="border p-1.5 text-right font-bold">${Number(r.totalCableLengthM || 0).toFixed(2)}</td>
+                  <td class="border p-1.5 text-right">${r.conduitCount || 0}</td>
+                  <td class="border p-1.5 text-right font-bold">${Number(r.totalConduitLengthM || 0).toFixed(2)}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="16" class="border p-4 text-center text-slate-400">ยังไม่มีรายการเดินสาย/ท่อ</td></tr>'}
+            </tbody>
+          </table>`;
+      }
+    }
+
+    function exportExcelFile() {
+      if (!window.XLSX) {
+        showToast('ไม่พบไลบรารี XLSX');
+        return;
+      }
+      const wb = XLSX.utils.book_new();
+
+      const eqRows = state.annotations.filter(a => a.type === 'count').map((r, i) => ({
+        'No.': i + 1,
+        '頁': r.page,
+        '棟': r.zone || '',
+        '階': r.floor || '',
+        '区分け': r.subDiv || '',
+        '記号': r.code || '',
+        '器具名称': r.name || '',
+        '仕様1': r.spec1 || '',
+        '仕様2': r.spec2 || '',
+        '仕様3': r.spec3 || '',
+        '数量': 1
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(eqRows.length ? eqRows : [{ '備考': 'データなし' }]), '器具 拾い書');
+
+      const mapCableRow = (r, i) => ({
+        'No.': i + 1,
+        '頁': r.page,
+        '棟': r.zone || '',
+        '階': r.floor || '',
+        '区分け': r.subDiv || '',
+        '方向': r.type === 'riser' ? (r.riserDirection || '↑') : '水平',
+        '電線種別': r.cableType || '',
+        'サイズ': r.cableSize || '',
+        '配線方法': r.wiringMethod || '',
+        '管種': r.conduitCount > 0 ? (r.conduitType || '') : '',
+        '配管方法': r.conduitCount > 0 ? (r.conduitMethod || '') : '',
+        '実長(m)': Number(r.baseLengthM || 0),
+        '余長(m)': Number(r.allowanceM || 0),
+        '条数': Number(r.cableCount || 1),
+        '電線延長計(m)': Number(r.totalCableLengthM || 0),
+        '管本数': Number(r.conduitCount || 0),
+        '配管延長計(m)': Number(r.totalConduitLengthM || 0)
+      });
+
+      const hRows = state.annotations.filter(a => a.type === 'horizontal').map(mapCableRow);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hRows.length ? hRows : [{ '備考': 'データなし' }]), '水平配線・配管 拾い書');
+
+      const rRows = state.annotations.filter(a => a.type === 'riser').map(mapCableRow);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rRows.length ? rRows : [{ '備考': 'データなし' }]), '立上・立下 拾い書');
+
+      XLSX.writeFile(wb, `${(state.pdfFileName || 'hiroisho').replace(/\.pdf$/i, '')}_拾い書.xlsx`);
+      showToast('ส่งออกไฟล์ Excel (拾い書) เรียบร้อย');
+    }
+
+    async function exportNonFlattenedPdf() {
+      if (!state.pdfArrayBuffer || !window.PDFLib) {
+        showToast('กรุณาเปิดไฟล์ PDF ก่อน Export');
+        return;
+      }
+      try {
+        const pdfDoc = await PDFLib.PDFDocument.load(state.pdfArrayBuffer.slice(0));
+        const pages = pdfDoc.getPages();
+        const { penWidthPx, fontSizePx } = getCadScaleMetrics();
+        const helvFont = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+
+        for (const ann of state.annotations) {
+          const pIdx = (Number(ann.page) || 1) - 1;
+          if (pIdx < 0 || pIdx >= pages.length) continue;
+          const page = pages[pIdx];
+          const { height } = page.getSize();
+          const hex = (ann.color || '#dc2626').replace('#', '');
+          const r = parseInt(hex.substring(0, 2), 16) / 255;
+          const g = parseInt(hex.substring(2, 4), 16) / 255;
+          const b = parseInt(hex.substring(4, 6), 16) / 255;
+          const col = PDFLib.rgb(r, g, b);
+          const pdfOpacity = 0.65;
+
+          if (ann.type === 'count') {
+            page.drawCircle({
+              x: ann.x,
+              y: height - ann.y,
+              size: 1.98,
+              color: col,
+              opacity: pdfOpacity
+            });
+          } else if (ann.type === 'riser') {
+            page.drawCircle({
+              x: ann.x,
+              y: height - ann.y,
+              size: 1.8,
+              borderColor: col,
+              borderWidth: penWidthPx,
+              borderOpacity: pdfOpacity
+            });
+          } else if (ann.type === 'horizontal' && ann.points && ann.points.length >= 2) {
+            const dashArr = getCadDashPattern(ann, penWidthPx);
+            for (let i = 0; i < ann.points.length - 1; i++) {
+              page.drawLine({
+                start: { x: ann.points[i].x, y: height - ann.points[i].y },
+                end: { x: ann.points[i + 1].x, y: height - ann.points[i + 1].y },
+                thickness: penWidthPx,
+                color: col,
+                opacity: pdfOpacity,
+                ...(dashArr.length > 0 ? { dashArray: dashArr } : {})
+              });
+            }
+          }
+
+          if (state.layerVisibility.tags) {
+            const tagText = formatAnnotationTagText(ann);
+            if (tagText) {
+              const tagPos = getAnnotationTagPos(ann);
+              // Standard PDF fonts (Helvetica) support ASCII/Latin reliably; fallback safely for non-ASCII
+              const asciiSafe = tagText.replace(/[^\x20-\x7E]/g, '?');
+              if (asciiSafe.trim()) {
+                const pdfFontSize = Math.max(2.4, fontSizePx * 0.9);
+                const textW = helvFont.widthOfTextAtSize(asciiSafe, pdfFontSize);
+                page.drawText(asciiSafe, {
+                  x: tagPos.x - textW / 2,
+                  y: height - tagPos.y,
+                  size: pdfFontSize,
+                  font: helvFont,
+                  color: col,
+                  opacity: pdfOpacity
+                });
+              }
+            }
+          }
+        }
+
+        const outBytes = await pdfDoc.save();
+        const blob = new Blob([outBytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(state.pdfFileName || 'annotated').replace(/\.pdf$/i, '')}_hiroisho.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('ส่งออกไฟล์ PDF เรียบร้อย');
+      } catch (err) {
+        console.error(err);
+        showToast('เกิดข้อผิดพลาดในการส่งออก PDF');
+      }
+    }
+
+    function renderZoneManagerLists() {
+      const renderList = (elId, arr, type) => {
+        const el = document.getElementById(elId);
+        el.innerHTML = arr.map((val, idx) => `
+          <div class="flex items-center justify-between bg-slate-50 border rounded px-2 py-1">
+            <span>${val}</span>
+            <button type="button" data-idx="${idx}" class="text-rose-500 hover:text-rose-700 font-bold">✕</button>
+          </div>
+        `).join('');
+        el.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (arr.length <= 1) return;
+            arr.splice(Number(btn.dataset.idx), 1);
+            if (type === 'zone') state.activeZone = arr[0];
+            if (type === 'floor') state.activeFloor = arr[0];
+            if (type === 'subDiv') state.activeSubDiv = arr[0];
+            renderZoneManagerLists();
+            syncZoneFloorDropdowns();
+            syncRoomMetaToCloud();
+          });
+        });
+      };
+      renderList('listZones', state.zones, 'zone');
+      renderList('listFloors', state.floors, 'floor');
+      renderList('listSubDivs', state.subDivs, 'subDiv');
+    }
+
+    function bindEvents() {
+      const pdfInput = document.getElementById('pdfFileInput');
+      pdfInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const buf = await file.arrayBuffer();
+        await loadPdfFromArrayBuffer(buf, file.name, false);
+        pdfInput.value = '';
+      });
+
+      document.getElementById('btnSaveProject').addEventListener('click', saveProjectFile);
+      const projInput = document.getElementById('loadProjectInput');
+      projInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        await loadProjectFromJsonFile(file);
+        projInput.value = '';
+      });
+
+      document.getElementById('btnOpenShareModal').addEventListener('click', () => {
+        updateShareRoleUI();
+        document.getElementById('shareModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseShareModal').addEventListener('click', () => {
+        document.getElementById('shareModal').classList.add('hidden');
+      });
+      document.getElementById('btnCreateShareRoom').addEventListener('click', createCollaborativeRoom);
+      document.getElementById('btnJoinShareRoom').addEventListener('click', joinCollaborativeRoom);
+      document.getElementById('btnLeaveShareRoom').addEventListener('click', () => {
+        detachRoomListeners();
+        showToast('ออกจากห้องแชร์เรียบร้อย');
+      });
+      document.getElementById('btnCopyRoomCode').addEventListener('click', () => {
+        if (!state.collab.roomId) return;
+        const tmp = document.createElement('textarea');
+        tmp.value = state.collab.roomId;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        document.body.removeChild(tmp);
+        showToast(`คัดลอกรหัสห้อง ${state.collab.roomId} เรียบร้อย`);
+      });
+
+      viewportEl.addEventListener('dragover', (e) => e.preventDefault());
+      viewportEl.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        const file = e.dataTransfer.files[0];
+        if (file && file.type === 'application/pdf') {
+          const buf = await file.arrayBuffer();
+          await loadPdfFromArrayBuffer(buf, file.name, false);
+        }
+      });
+
+      document.getElementById('selectZone').addEventListener('change', (e) => { state.activeZone = e.target.value; });
+      document.getElementById('selectFloor').addEventListener('change', (e) => { state.activeFloor = e.target.value; });
+      document.getElementById('selectSubDiv').addEventListener('change', (e) => { state.activeSubDiv = e.target.value; });
+
+      document.getElementById('btnOpenZoneManager').addEventListener('click', () => {
+        renderZoneManagerLists();
+        document.getElementById('zoneManagerModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseZoneManager').addEventListener('click', () => {
+        document.getElementById('zoneManagerModal').classList.add('hidden');
+      });
+
+      document.getElementById('btnAddZone').addEventListener('click', () => {
+        const v = toHalfWidthKatakana(document.getElementById('inputNewZone').value.trim());
+        if (v && !state.zones.includes(v)) {
+          state.zones.push(v);
+          state.activeZone = v;
+          document.getElementById('inputNewZone').value = '';
+          renderZoneManagerLists();
+          syncZoneFloorDropdowns();
+          syncRoomMetaToCloud();
+        }
+      });
+      document.getElementById('btnAddFloor').addEventListener('click', () => {
+        const v = toHalfWidthKatakana(document.getElementById('inputNewFloor').value.trim());
+        if (v && !state.floors.includes(v)) {
+          state.floors.push(v);
+          state.activeFloor = v;
+          document.getElementById('inputNewFloor').value = '';
+          renderZoneManagerLists();
+          syncZoneFloorDropdowns();
+          syncRoomMetaToCloud();
+        }
+      });
+      document.getElementById('btnAddSubDiv').addEventListener('click', () => {
+        const v = toHalfWidthKatakana(document.getElementById('inputNewSubDiv').value.trim());
+        if (v && !state.subDivs.includes(v)) {
+          state.subDivs.push(v);
+          state.activeSubDiv = v;
+          document.getElementById('inputNewSubDiv').value = '';
+          renderZoneManagerLists();
+          syncZoneFloorDropdowns();
+          syncRoomMetaToCloud();
+        }
+      });
+
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        btn.addEventListener('click', () => setMode(btn.dataset.mode));
+      });
+
+      document.getElementById('selectEquipGroupFilter').addEventListener('change', (e) => {
+        state.activeEquipGroup = e.target.value;
+        renderCountCatalog();
+      });
+
+      document.getElementById('btnExportEquipCsv').addEventListener('click', () => {
+        const header = ['Group', 'Code', 'Name', 'Spec1', 'Spec2', 'Spec3'];
+        const lines = [header.join(',')].concat(
+          state.countCatalog.map(item =>
+            [item.group || '', item.code || '', item.name || '', item.spec1 || '', item.spec2 || '', item.spec3 || '']
+              .map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')
+          )
+        );
+        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'equipment_catalog.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('ส่งออกรายการอุปกรณ์ CSV เรียบร้อย');
+      });
+
+      const csvInput = document.getElementById('importEquipCsvInput');
+      csvInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const text = await file.text();
+        const rows = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(r => r.trim());
+        if (rows.length > 1) {
+          const parsed = [];
+          for (let i = 1; i < rows.length; i++) {
+            const cols = rows[i].split(',').map(c => c.replace(/^"|"$/g, '').replace(/""/g, '"').trim());
+            if (cols[1] || cols[2]) {
+              parsed.push({
+                id: 'eq_' + Date.now() + '_' + i,
+                group: toHalfWidthKatakana(cols[0] || '一般'),
+                code: toHalfWidthKatakana(cols[1] || 'EQ'),
+                name: toHalfWidthKatakana(cols[2] || '器具'),
+                spec1: toHalfWidthKatakana(cols[3] || ''),
+                spec2: toHalfWidthKatakana(cols[4] || ''),
+                spec3: toHalfWidthKatakana(cols[5] || '')
+              });
+            }
+          }
+          if (parsed.length > 0) {
+            state.countCatalog = parsed;
+            state.activeEquipGroup = 'ALL';
+            renderCountCatalog();
+            syncRoomMetaToCloud();
+            showToast(`นำเข้ารายการอุปกรณ์ ${parsed.length} รายการเรียบร้อย`);
+          }
+        }
+        csvInput.value = '';
+      });
+
+      document.getElementById('btnOpenAddEquip').addEventListener('click', () => {
+        state.editingEquipId = null;
+        document.getElementById('equipModalTitle').textContent = '+ เพิ่มรายการอุปกรณ์นับ (器具追加)';
+        document.getElementById('inputEquipGroup').value = state.activeEquipGroup !== 'ALL' ? state.activeEquipGroup : '';
+        document.getElementById('inputEquipCode').value = '';
+        document.getElementById('inputEquipName').value = '';
+        document.getElementById('inputEquipSpec1').value = '';
+        document.getElementById('inputEquipSpec2').value = '';
+        document.getElementById('inputEquipSpec3').value = '';
+        document.getElementById('addEquipModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseEquipModal').addEventListener('click', () => {
+        document.getElementById('addEquipModal').classList.add('hidden');
+      });
+      document.getElementById('btnSaveEquip').addEventListener('click', () => {
+        const group = toHalfWidthKatakana(document.getElementById('inputEquipGroup').value.trim()) || '一般';
+        const code = toHalfWidthKatakana(document.getElementById('inputEquipCode').value.trim());
+        const name = toHalfWidthKatakana(document.getElementById('inputEquipName').value.trim());
+        const spec1 = toHalfWidthKatakana(document.getElementById('inputEquipSpec1').value.trim());
+        const spec2 = toHalfWidthKatakana(document.getElementById('inputEquipSpec2').value.trim());
+        const spec3 = toHalfWidthKatakana(document.getElementById('inputEquipSpec3').value.trim());
+        if (!code || !name) {
+          showToast('กรุณากรอกรหัสย่อและชื่ออุปกรณ์');
+          return;
+        }
+        if (state.editingEquipId) {
+          const idx = state.countCatalog.findIndex(x => x.id === state.editingEquipId);
+          if (idx !== -1) {
+            state.countCatalog[idx] = { ...state.countCatalog[idx], group, code, name, spec1, spec2, spec3 };
+          }
+        } else {
+          const newId = 'eq_' + Date.now();
+          state.countCatalog.push({ id: newId, group, code, name, spec1, spec2, spec3 });
+          state.activeEquipId = newId;
+        }
+        document.getElementById('addEquipModal').classList.add('hidden');
+        renderCountCatalog();
+        renderRecentActivity();
+        renderCanvas();
+        syncRoomMetaToCloud();
+      });
+
+      document.getElementById('btnCalibrateScale').addEventListener('click', () => {
+        state.calibPoints = [];
+        document.getElementById('calibPixelInfo').textContent = 'ยังไม่ได้วัดระยะบนแบบ (คลิกปุ่มเริ่มวัดบนแบบ หรือกรอกมาตราส่วนด้านล่าง)';
+        document.getElementById('calibModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseCalib').addEventListener('click', () => {
+        state.calibMode = false;
+        document.getElementById('calibModal').classList.add('hidden');
+      });
+      document.getElementById('btnStartCalibDraw').addEventListener('click', () => {
+        state.calibMode = true;
+        state.calibPoints = [];
+        document.getElementById('calibModal').classList.add('hidden');
+        showToast('คลิกจุดที่ 1 และจุดที่ 2 บนแบบแปลนเพื่อวัดระยะอ้างอิง');
+      });
+      document.getElementById('btnApplyScaleDenom').addEventListener('click', () => {
+        const denom = Math.max(1, parseFloat(document.getElementById('inputScaleDenom').value) || 100);
+        const metersPerPdfUnit = (0.0254 / 72) * denom;
+        state.pageScales[state.currentPage] = { denom, metersPerPdfUnit };
+        updateScaleIndicator();
+        syncRoomMetaToCloud();
+        document.getElementById('calibModal').classList.add('hidden');
+        showToast(`ตั้งค่าสเกล 1:${denom} สำหรับหน้า ${state.currentPage} เรียบร้อย`);
+      });
+      document.getElementById('btnApplyCalib').addEventListener('click', () => {
+        if (state.calibPoints.length < 2) {
+          showToast('กรุณาวัดระยะ 2 จุดบนแบบก่อน');
+          return;
+        }
+        const pxDist = Math.hypot(state.calibPoints[1].x - state.calibPoints[0].x, state.calibPoints[1].y - state.calibPoints[0].y);
+        const realM = parseFloat(document.getElementById('inputCalibMeters').value) || 1;
+        const metersPerPdfUnit = realM / pxDist;
+        const denom = Math.round(metersPerPdfUnit / (0.0254 / 72));
+        state.pageScales[state.currentPage] = { denom, metersPerPdfUnit };
+        updateScaleIndicator();
+        syncRoomMetaToCloud();
+        document.getElementById('calibModal').classList.add('hidden');
+        showToast(`บันทึกสเกลอ้างอิงเรียบร้อย (1:${denom})`);
+      });
+
+      document.getElementById('selectCableType').addEventListener('change', (e) => { state.activeCableType = e.target.value; });
+      document.getElementById('selectCableSize').addEventListener('change', (e) => { state.activeCableSize = e.target.value; });
+      document.getElementById('selectWiringMethod').addEventListener('change', (e) => { state.activeWiringMethod = e.target.value; });
+      document.getElementById('selectConduitType').addEventListener('change', (e) => { state.activeConduitType = e.target.value; });
+      document.getElementById('selectConduitMethod').addEventListener('change', (e) => { state.activeConduitMethod = e.target.value; });
+      document.getElementById('selectRiserDir').addEventListener('change', (e) => { state.activeRiserDir = e.target.value; });
+
+      document.getElementById('btnConfirmRiser').addEventListener('click', confirmRiserPlacement);
+      document.getElementById('btnCancelRiser').addEventListener('click', () => {
+        state.pendingRiserPos = null;
+        document.getElementById('riserPopup').classList.add('hidden');
+      });
+      document.getElementById('btnCloseDuplicateCount').addEventListener('click', closeDuplicateCountModal);
+
+      document.getElementById('btnPrevPage').addEventListener('click', () => goToPage(state.currentPage - 1));
+      document.getElementById('btnNextPage').addEventListener('click', () => goToPage(state.currentPage + 1));
+      document.getElementById('selectPdfQuality').addEventListener('change', async (e) => {
+        state.pdfRenderScale = Math.max(1, parseFloat(e.target.value) || 1);
+        if (state.pdfDoc) {
+          const prevSelected = state.selectedAnnId;
+          await goToPage(state.currentPage);
+          if (prevSelected) {
+            selectAnnotation(prevSelected);
+            renderCanvas();
+          }
+          showToast(`ปรับความคมชัด PDF เป็น ${state.pdfRenderScale}x เรียบร้อย`);
+        }
+      });
+      document.getElementById('btnZoomIn').addEventListener('click', () => {
+        state.zoom = Math.min(8, state.zoom * 1.25);
+        document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+        renderCanvas();
+      });
+      document.getElementById('btnZoomOut').addEventListener('click', () => {
+        state.zoom = Math.max(0.15, state.zoom / 1.25);
+        document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+        renderCanvas();
+      });
+      document.getElementById('btnFitPage').addEventListener('click', fitPageToViewport);
+
+      const toggleLayer = (btnId, key) => {
+        document.getElementById(btnId).addEventListener('click', (e) => {
+          state.layerVisibility[key] = !state.layerVisibility[key];
+          e.currentTarget.classList.toggle('opacity-40', !state.layerVisibility[key]);
+          renderCanvas();
+        });
+      };
+      toggleLayer('btnToggleCountVis', 'count');
+      toggleLayer('btnToggleHorizVis', 'horizontal');
+      toggleLayer('btnToggleRiserVis', 'riser');
+      toggleLayer('btnToggleTagVis', 'tags');
+
+      document.getElementById('btnUndo').addEventListener('click', () => {
+        const pageAnns = getCurrentPageAnnotations();
+        if (pageAnns.length > 0) {
+          const last = pageAnns[pageAnns.length - 1];
+          state.annotations = state.annotations.filter(a => a.id !== last.id);
+          deleteAnnotationFromCloud(last.id);
+          if (state.selectedAnnId === last.id) selectAnnotation(null);
+          renderRecentActivity();
+          renderCanvas();
+        }
+      });
+      document.getElementById('btnClearPageAnns').addEventListener('click', () => {
+        const toDelete = getCurrentPageAnnotations();
+        state.annotations = state.annotations.filter(a => Number(a.page) !== Number(state.currentPage));
+        toDelete.forEach(a => deleteAnnotationFromCloud(a.id));
+        selectAnnotation(null);
+        renderRecentActivity();
+        renderCanvas();
+      });
+
+      document.getElementById('btnDeleteSelected').addEventListener('click', () => {
+        if (!state.selectedAnnId) return;
+        const delId = state.selectedAnnId;
+        state.annotations = state.annotations.filter(a => a.id !== delId);
+        deleteAnnotationFromCloud(delId);
+        selectAnnotation(null);
+        renderRecentActivity();
+        renderCanvas();
+      });
+      document.getElementById('btnResetTagPos').addEventListener('click', () => {
+        const ann = state.annotations.find(a => a.id === state.selectedAnnId);
+        if (ann) {
+          delete ann.tagOffset;
+          syncAnnotationToCloud(ann);
+          renderCanvas();
+        }
+      });
+
+      document.getElementById('btnOpenSchedule').addEventListener('click', () => {
+        renderScheduleModal('equip');
+        document.getElementById('scheduleModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseSchedule').addEventListener('click', () => {
+        document.getElementById('scheduleModal').classList.add('hidden');
+      });
+      document.querySelectorAll('.sched-tab').forEach(btn => {
+        btn.addEventListener('click', () => renderScheduleModal(btn.dataset.tab));
+      });
+      document.getElementById('btnExportExcel').addEventListener('click', exportExcelFile);
+      document.getElementById('btnModalExportExcel').addEventListener('click', exportExcelFile);
+      document.getElementById('btnExportPdf').addEventListener('click', exportNonFlattenedPdf);
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (!state.pdfDoc) return;
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const pdfPt = screenToPdf(sx, sy);
+
+        if (e.button === 1 || e.button === 2) {
+          state.isPanning = true;
+          state.panStartX = e.clientX - state.panX;
+          state.panStartY = e.clientY - state.panY;
+          return;
+        }
+
+        if (state.calibMode) {
+          state.calibPoints.push(pdfPt);
+          if (state.calibPoints.length === 2) {
+            state.calibMode = false;
+            const pxDist = Math.hypot(state.calibPoints[1].x - state.calibPoints[0].x, state.calibPoints[1].y - state.calibPoints[0].y);
+            document.getElementById('calibPixelInfo').textContent = `ระยะที่วัดได้: ${pxDist.toFixed(1)} px`;
+            document.getElementById('calibModal').classList.remove('hidden');
+          }
+          renderCanvas();
+          return;
+        }
+
+        if (state.mode === 'select') {
+          const hitTag = hitTestTag(pdfPt);
+          if (hitTag) {
+            selectAnnotation(hitTag.id);
+            state.draggingTagAnnId = hitTag.id;
+            state.dragTagStartPdf = pdfPt;
+            state.dragTagOrigOffset = { ...(hitTag.tagOffset || { x: 0, y: 0 }) };
+            renderCanvas();
+            return;
+          }
+          const hitAnn = hitTestAnnotation(pdfPt);
+          if (hitAnn) {
+            selectAnnotation(hitAnn.id);
+            state.draggingTagAnnId = hitAnn.id;
+            state.dragTagStartPdf = pdfPt;
+            state.dragTagOrigOffset = { ...(hitAnn.tagOffset || { x: 0, y: 0 }) };
+            renderCanvas();
+            return;
+          }
+          selectAnnotation(null);
+          state.isPanning = true;
+          state.panStartX = e.clientX - state.panX;
+          state.panStartY = e.clientY - state.panY;
+          renderCanvas();
+          return;
+        }
+
+        if (state.mode === 'count') {
+          const eq = state.countCatalog.find(item => item.id === state.activeEquipId) || state.countCatalog[0];
+          if (!eq) return;
+
+          // Prevent duplicate equipment count at the same spot in shared rooms (or same spot count)
+          const existingDup = findDuplicateEquipmentCount(pdfPt, eq.id, eq.code);
+          if (existingDup) {
+            openDuplicateCountModal(existingDup);
+            return;
+          }
+
+          const newAnn = {
+            id: 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            type: 'count',
+            page: state.currentPage,
+            zone: state.activeZone,
+            floor: state.activeFloor,
+            subDiv: state.activeSubDiv,
+            color: state.activeColor,
+            x: pdfPt.x,
+            y: pdfPt.y,
+            equipId: eq.id,
+            code: eq.code,
+            name: eq.name,
+            spec1: eq.spec1 || '',
+            spec2: eq.spec2 || '',
+            spec3: eq.spec3 || '',
+            createdAt: Date.now()
+          };
+          state.annotations.push(newAnn);
+          syncAnnotationToCloud(newAnn);
+          renderRecentActivity();
+          renderCanvas();
+          return;
+        }
+
+        if (state.mode === 'horizontal') {
+          state.currentPolyline.push(pdfPt);
+          renderCanvas();
+          return;
+        }
+
+        if (state.mode === 'riser') {
+          openRiserPopup(pdfPt);
+          return;
+        }
+      });
+
+      canvas.addEventListener('dblclick', (e) => {
+        if (state.mode === 'horizontal' && state.currentPolyline.length >= 2) {
+          e.preventDefault();
+          finalizeHorizontalPolyline(true);
+        }
+      });
+
+      canvas.addEventListener('mousemove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        state.mousePdfPos = screenToPdf(sx, sy);
+
+        if (state.isPanning) {
+          state.panX = e.clientX - state.panStartX;
+          state.panY = e.clientY - state.panStartY;
+          renderCanvas();
+          return;
+        }
+
+        if (state.draggingTagAnnId && state.dragTagStartPdf) {
+          const ann = state.annotations.find(a => a.id === state.draggingTagAnnId);
+          if (ann) {
+            ann.tagOffset = {
+              x: state.dragTagOrigOffset.x + (state.mousePdfPos.x - state.dragTagStartPdf.x),
+              y: state.dragTagOrigOffset.y + (state.mousePdfPos.y - state.dragTagStartPdf.y)
+            };
+            renderCanvas();
+          }
+          return;
+        }
+
+        if ((state.mode === 'horizontal' && state.currentPolyline.length > 0) || state.calibMode) {
+          renderCanvas();
+        }
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (state.draggingTagAnnId) {
+          const movedAnn = state.annotations.find(a => a.id === state.draggingTagAnnId);
+          if (movedAnn) syncAnnotationToCloud(movedAnn);
+        }
+        state.isPanning = false;
+        state.draggingTagAnnId = null;
+      });
+
+      canvas.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (state.mode === 'horizontal' && state.currentPolyline.length >= 2) {
+          finalizeHorizontalPolyline(false);
+        }
+      });
+
+      canvas.addEventListener('wheel', (e) => {
+        if (!state.pdfDoc) return;
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const prevZoom = state.zoom;
+        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        state.zoom = Math.max(0.15, Math.min(8, state.zoom * factor));
+        state.panX = sx - (sx - state.panX) * (state.zoom / prevZoom);
+        state.panY = sy - (sy - state.panY) * (state.zoom / prevZoom);
+        document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+        renderCanvas();
+      }, { passive: false });
+
+      window.addEventListener('keydown', (e) => {
+        const dupModal = document.getElementById('duplicateCountModal');
+        if (dupModal && !dupModal.classList.contains('hidden')) {
+          if (e.key === 'Enter' || e.key === 'Escape') {
+            e.preventDefault();
+            closeDuplicateCountModal();
+          }
+          return;
+        }
+
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') {
+          if (e.key === 'Enter' && e.target.id === 'inputRiserHeight') {
+            e.preventDefault();
+            confirmRiserPlacement();
+          }
+          return;
+        }
+        if (e.key === 'Enter') {
+          if (!document.getElementById('riserPopup').classList.contains('hidden')) {
+            e.preventDefault();
+            confirmRiserPlacement();
+          } else if (state.mode === 'horizontal' && state.currentPolyline.length >= 2) {
+            e.preventDefault();
+            finalizeHorizontalPolyline(false);
+          }
+        } else if (e.key === 'Escape') {
+          state.currentPolyline = [];
+          state.pendingRiserPos = null;
+          state.calibMode = false;
+          document.getElementById('riserPopup').classList.add('hidden');
+          selectAnnotation(null);
+          renderCanvas();
+        } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedAnnId) {
+          e.preventDefault();
+          const delId = state.selectedAnnId;
+          state.annotations = state.annotations.filter(a => a.id !== delId);
+          deleteAnnotationFromCloud(delId);
+          selectAnnotation(null);
+          renderRecentActivity();
+          renderCanvas();
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+    }
+
+    async function initApp() {
+      canvas = document.getElementById('takeoffCanvas');
+      viewportEl = document.getElementById('canvasViewport');
+      if (!canvas || !viewportEl) return;
+      ctx = canvas.getContext('2d');
+
+      syncZoneFloorDropdowns();
+      syncCableDropdowns();
+      renderColorPalette();
+      renderCountCatalog();
+      updateScaleIndicator();
+      bindEvents();
+      setMode('count');
+      resizeCanvas();
+      fitPageToViewport();
+      await initCollabBackend();
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>
