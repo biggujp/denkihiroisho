@@ -147,6 +147,16 @@
           <button id="btnClearEquipSearch" type="button" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold px-1" title="ล้างคำค้นหา">✕</button>
         </div>
 
+        <!-- Quantity per Click Control -->
+        <div class="flex items-center justify-between bg-indigo-50/70 border border-indigo-200 rounded-lg px-2.5 py-1.5">
+          <span class="font-semibold text-indigo-900 text-[11px]">จำนวนต่อ 1 คลิก (個/点):</span>
+          <div class="flex items-center gap-1">
+            <button id="btnDecClickQty" type="button" class="w-6 h-6 rounded bg-white border border-indigo-300 hover:bg-indigo-100 font-bold text-indigo-800">−</button>
+            <input id="inputCountClickQty" type="number" min="1" value="1" class="w-12 border border-indigo-300 rounded px-1.5 py-0.5 text-center font-bold text-indigo-900 bg-white" />
+            <button id="btnIncClickQty" type="button" class="w-6 h-6 rounded bg-white border border-indigo-300 hover:bg-indigo-100 font-bold text-indigo-800">+</button>
+          </div>
+        </div>
+
         <div id="countCatalogList" class="space-y-1.5 overflow-y-auto max-h-56 pr-0.5"></div>
       </div>
 
@@ -323,22 +333,33 @@
 
         <!-- Toast Notification Box -->
         <div id="toastBox" class="hidden absolute top-3 right-3 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg border border-slate-700"></div>
-
-        <!-- Duplicate Count Alert Modal -->
-        <div id="duplicateCountModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border-2 border-amber-500 space-y-4 text-center">
-            <div class="text-3xl">⚠️</div>
-            <div class="font-bold text-sm text-slate-800">คุณนับซ้ำ จำนวนได้ถูกนับไปแล้ว</div>
-            <div id="duplicateCountDetail" class="text-xs text-slate-500">จุดนี้มีการบันทึกจำนวนอุปกรณ์ไว้แล้วในหน้านี้</div>
-            <div class="flex justify-center pt-1">
-              <button id="btnCloseDuplicateCount" type="button" class="bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs px-5 py-2 rounded-xl shadow whitespace-nowrap">
-                ตกลง / ปิด (Enter)
-              </button>
-            </div>
-          </div>
-        </div>
       </div>
     </main>
+  </div>
+
+  <!-- Duplicate Count Alert Modal -->
+  <div id="duplicateCountModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border-2 border-amber-500 space-y-3 text-center">
+      <div class="text-3xl">📍</div>
+      <div class="font-bold text-sm text-slate-800">จุดนี้มีการนับอุปกรณ์ไว้แล้ว</div>
+      <div id="duplicateCountDetail" class="text-xs text-slate-600">จุดนี้มีการบันทึกจำนวนอุปกรณ์ไว้แล้วในหน้านี้</div>
+      <div class="flex items-center justify-center gap-2 pt-1">
+        <label for="inputDupAddQty" class="text-xs font-semibold text-slate-700">เพิ่มจำนวนอีก:</label>
+        <input id="inputDupAddQty" type="number" min="1" value="1" class="w-16 border border-slate-300 rounded-lg px-2 py-1 text-center font-bold text-indigo-700" />
+        <span class="text-xs text-slate-600">ตัว</span>
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+        <button id="btnAddMoreAtDup" type="button" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs px-4 py-2 rounded-xl shadow whitespace-nowrap">
+          ➕ นับเพิ่มที่จุดนี้
+        </button>
+        <button id="btnPlaceSeparateAtDup" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-3 py-2 rounded-xl shadow whitespace-nowrap">
+          📍 วางจุดใหม่แยก
+        </button>
+        <button id="btnCloseDuplicateCount" type="button" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs px-3 py-2 rounded-xl whitespace-nowrap">
+          ยกเลิก (Esc)
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- Modal 1: Scale Calibration Modal -->
@@ -362,8 +383,8 @@
         <button id="btnStartCalibDraw" type="button" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold py-2 rounded-lg">📍 เริ่มคลิกวัด 2 จุดบนแบบแปลน</button>
         <div class="flex items-center gap-2">
           <span>ระยะจริง (เมตร):</span>
-          <input id="inputCalibMeters" type="number" step="0.01" min="0.01" value="5.0" class="flex-1 border rounded-lg px-2.5 py-1.5 font-bold" />
-          <button id="btnApplyCalib" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">บันทึกสเกล</button>
+          <input id="inputCalibMeters" type="number" step="0.01" min="0.01" placeholder="เช่น 5.00" class="flex-1 border rounded-lg px-2.5 py-1.5 font-bold" />
+          <button id="btnApplyCalib" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">คำนวณสเกล</button>
         </div>
       </div>
     </div>
@@ -373,7 +394,7 @@
   <div id="zoneManagerModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-3 text-xs">
       <div class="flex items-center justify-between border-b pb-2">
-        <h3 class="font-bold text-base text-slate-800">🏢 จัดการ 棟 (อาคาร) / 階 (ชั้น) / 区分け (พื้นที่)</h3>
+        <h3 class="font-bold text-base text-slate-800">🏢 จัดการรายการ 棟 (อาคาร) / 階 (ชั้น) / 区分け (พื้นที่)</h3>
         <button id="btnCloseZoneManager" type="button" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -492,14 +513,13 @@
 
   <!-- Modal 4: Hiroisho Takeoff Sheet Modal (拾い書) -->
   <div id="scheduleModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-5xl w-full h-[85vh] p-5 shadow-2xl flex flex-col text-xs">
+    <div class="bg-white rounded-2xl max-w-6xl w-full h-[85vh] p-5 shadow-2xl flex flex-col text-xs">
       <div class="flex items-center justify-between border-b pb-2.5">
         <div class="flex items-center gap-2">
           <h3 class="font-bold text-base text-slate-800">📋 拾い書 (ใบถอดแบบรายรายการ)</h3>
           <div class="flex items-center gap-1 ml-2">
-            <button type="button" data-tab="equip" class="sched-tab px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold">器具 拾い書</button>
-            <button type="button" data-tab="horizontal" class="sched-tab px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">水平配線・配管 拾い書</button>
-            <button type="button" data-tab="riser" class="sched-tab px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">立上・立下 拾い書</button>
+            <button type="button" data-tab="equip" class="sched-tab px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold">個数もの(集計)</button>
+            <button type="button" data-tab="cable" class="sched-tab px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">ｹｰﾌﾞﾙ(拾い)</button>
           </div>
         </div>
         <div class="flex items-center gap-2">
@@ -767,6 +787,7 @@
       currentPolyline: [],
       mousePdfPos: null,
       pendingRiserPos: null,
+      pendingDupContext: null,
       pageScales: {},
       calibMode: false,
       calibPoints: [],
@@ -1268,7 +1289,9 @@
 
     function formatAnnotationTagText(ann) {
       if (ann.type === 'count') {
-        return ann.code || ann.name || '';
+        const base = ann.code || ann.name || '';
+        const qty = Math.max(1, Number(ann.qty || 1));
+        return qty > 1 ? `${base}×${qty}` : base;
       }
       const lenStr = Number(ann.totalLengthM || 0).toFixed(2) + 'm';
       const prefix = ann.type === 'riser' ? (ann.riserDir || '↑') : '';
@@ -1467,12 +1490,6 @@
           const r = m.markerRadiusPx * 1.15;
           ctx.beginPath();
           ctx.arc(ann.x, ann.y, r, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(ann.x - r * 0.75, ann.y - r * 0.75);
-          ctx.lineTo(ann.x + r * 0.75, ann.y + r * 0.75);
-          ctx.moveTo(ann.x + r * 0.75, ann.y - r * 0.75);
-          ctx.lineTo(ann.x - r * 0.75, ann.y + r * 0.75);
           ctx.stroke();
         }
 
@@ -1673,7 +1690,9 @@
 
       listEl.innerHTML = filtered.map(eq => {
         const active = eq.id === state.activeEquipId;
-        const pageCnt = state.annotations.filter(a => a.page === state.currentPage && a.type === 'count' && a.equipId === eq.id).length;
+        const pageCnt = state.annotations
+          .filter(a => a.page === state.currentPage && a.type === 'count' && a.equipId === eq.id)
+          .reduce((sum, a) => sum + Math.max(1, Number(a.qty || 1)), 0);
         return `
           <div data-id="${eq.id}" class="equip-card cursor-pointer rounded-xl border p-2 transition flex items-center justify-between gap-2 ${active ? 'border-indigo-600 bg-indigo-50/90 shadow-xs' : 'border-slate-200 bg-white hover:bg-slate-50'}">
             <div class="min-w-0 flex-1">
@@ -1908,8 +1927,9 @@
 
       listEl.innerHTML = pageAnns.slice().reverse().map(ann => {
         const icon = ann.type === 'count' ? '📍' : (ann.type === 'horizontal' ? '📏' : '↕️');
+        const countQty = Math.max(1, Number(ann.qty || 1));
         const desc = ann.type === 'count'
-          ? `${ann.code} ${ann.name}`
+          ? `${ann.code} ${ann.name}${countQty > 1 ? ` (×${countQty})` : ''}`
           : `${formatAnnotationTagText(ann)} (${ann.cableType} ${ann.cableSize}×${ann.cableCount})`;
         return `
           <div data-id="${ann.id}" class="act-row cursor-pointer flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border ${state.selectedAnnId === ann.id ? 'border-sky-500 bg-sky-50' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'}">
@@ -2112,6 +2132,7 @@
       if (state.mode === 'count') {
         const eq = state.countCatalog.find(e => e.id === state.activeEquipId) || state.countCatalog[0];
         if (!eq) return;
+        const clickQty = Math.max(1, Number(document.getElementById('inputCountClickQty')?.value || 1));
         const m = getCadScaleMetrics();
         const dupThreshold = Math.max(4, m.markerRadiusPx * 1.9);
         const dup = state.annotations.find(a =>
@@ -2120,15 +2141,22 @@
           Math.hypot(a.x - pdfPt.x, a.y - pdfPt.y) <= dupThreshold
         );
         if (dup) {
+          const curQty = Math.max(1, Number(dup.qty || 1));
+          state.pendingDupContext = { dupAnnId: dup.id, pdfPt: { ...pdfPt }, eq };
+          document.getElementById('inputDupAddQty').value = String(clickQty);
           document.getElementById('duplicateCountDetail').textContent =
-            `จุดนี้มีการบันทึก "${dup.code} ${dup.name}" ไว้แล้วในหน้านี้`;
-          document.getElementById('duplicateCountModal').classList.remove('hidden');
+            `จุดนี้มี "${dup.code} ${dup.name}" จำนวน ${curQty} ตัวแล้ว — ต้องการนับเพิ่มที่จุดนี้หรือวางจุดใหม่?`;
+          const dupModal = document.getElementById('duplicateCountModal');
+          dupModal.classList.remove('hidden');
+          const addBtn = document.getElementById('btnAddMoreAtDup');
+          if (addBtn) setTimeout(() => addBtn.focus(), 10);
           return;
         }
         addAnnotation({
           type: 'count',
           x: pdfPt.x,
           y: pdfPt.y,
+          qty: clickQty,
           equipId: eq.id,
           group: eq.group,
           code: eq.code,
@@ -2183,44 +2211,41 @@
       }, { passive: false });
 
       viewportEl.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('#riserPopup') || e.target.closest('#polylineTouchBar')) return;
+        if (e.target.closest('#riserPopup') || e.target.closest('#polylineTouchBar') || e.target.closest('#duplicateCountModal')) return;
         viewportEl.setPointerCapture(e.pointerId);
         state.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
-
-        // Two-finger pinch/pan gesture on touch screens
-        if (state.activePointers.size === 2) {
-          const pts = Array.from(state.activePointers.values());
-          state.pinchLastDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-          state.pinchLastCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-          state.isPanning = false;
-          state.draggingTagAnnId = null;
-          return;
-        }
 
         const rect = viewportEl.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
-        const pdfPt = screenToPdf(sx, sy);
 
-        // Middle mouse button or right button -> pan
-        if (e.button === 1 || e.button === 2) {
+        if (state.activePointers.size === 2) {
+          const pts = Array.from(state.activePointers.values());
+          state.pinchLastDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          state.pinchLastCenter = { x: (pts[0].x + pts[1].x) / 2 - rect.left, y: (pts[0].y + pts[1].y) / 2 - rect.top };
+          state.isPanning = false;
+          return;
+        }
+
+        if (e.button === 1 || e.button === 2 || (state.stylusPalmReject && e.pointerType === 'touch')) {
           state.isPanning = true;
           state.panStartX = e.clientX - state.panX;
           state.panStartY = e.clientY - state.panY;
           return;
         }
 
-        // Stylus Palm Rejection mode: finger touch pans instead of drawing
-        if (state.stylusPalmReject && e.pointerType === 'touch') {
+        const pdfPt = screenToPdf(sx, sy);
+        if (state.mode === 'select' && !hitTestTag(pdfPt) && !hitTestAnnotation(pdfPt)) {
           state.isPanning = true;
           state.panStartX = e.clientX - state.panX;
           state.panStartY = e.clientY - state.panY;
+          selectAnnotation(null);
           return;
         }
 
         const now = Date.now();
         const isDoubleTap = state.lastTapScreenPos &&
-          (now - state.lastTapTime < 350) &&
+          (now - state.lastTapTime) < 350 &&
           Math.hypot(sx - state.lastTapScreenPos.x, sy - state.lastTapScreenPos.y) < 18;
         state.lastTapTime = now;
         state.lastTapScreenPos = { x: sx, y: sy };
@@ -2232,38 +2257,25 @@
         if (state.activePointers.has(e.pointerId)) {
           state.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
         }
-
-        // Pinch-to-zoom & 2-finger pan
-        if (state.activePointers.size === 2) {
-          const pts = Array.from(state.activePointers.values());
-          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-          const center = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-          if (state.pinchLastDist && state.pinchLastCenter) {
-            const rect = viewportEl.getBoundingClientRect();
-            const cx = center.x - rect.left;
-            const cy = center.y - rect.top;
-            const scaleFactor = dist / state.pinchLastDist;
-            const newZoom = Math.max(0.15, Math.min(8, state.zoom * scaleFactor));
-            state.panX = cx - ((cx - state.panX) / state.zoom) * newZoom + (center.x - state.pinchLastCenter.x);
-            state.panY = cy - ((cy - state.panY) / state.zoom) * newZoom + (center.y - state.pinchLastCenter.y);
-            state.zoom = newZoom;
-            document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
-            renderCanvas();
-          }
-          state.pinchLastDist = dist;
-          state.pinchLastCenter = center;
-          return;
-        }
-
         const rect = viewportEl.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
-        const pdfPt = screenToPdf(sx, sy);
-        state.mousePdfPos = pdfPt;
+        state.mousePdfPos = screenToPdf(sx, sy);
 
-        if (state.isPanning) {
-          state.panX = e.clientX - state.panStartX;
-          state.panY = e.clientY - state.panStartY;
+        if (state.activePointers.size === 2) {
+          const pts = Array.from(state.activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const center = { x: (pts[0].x + pts[1].x) / 2 - rect.left, y: (pts[0].y + pts[1].y) / 2 - rect.top };
+          if (state.pinchLastDist && state.pinchLastCenter) {
+            const factor = dist / state.pinchLastDist;
+            const newZoom = Math.max(0.15, Math.min(8, state.zoom * factor));
+            state.panX = center.x - ((state.pinchLastCenter.x - state.panX) / state.zoom) * newZoom;
+            state.panY = center.y - ((state.pinchLastCenter.y - state.panY) / state.zoom) * newZoom;
+            state.zoom = newZoom;
+            document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+          }
+          state.pinchLastDist = dist;
+          state.pinchLastCenter = center;
           renderCanvas();
           return;
         }
@@ -2272,11 +2284,18 @@
           const ann = state.annotations.find(a => a.id === state.draggingTagAnnId);
           if (ann) {
             ann.tagOffset = {
-              x: state.dragTagOrigOffset.x + (pdfPt.x - state.dragTagStartPdf.x),
-              y: state.dragTagOrigOffset.y + (pdfPt.y - state.dragTagStartPdf.y)
+              x: state.dragTagOrigOffset.x + (state.mousePdfPos.x - state.dragTagStartPdf.x),
+              y: state.dragTagOrigOffset.y + (state.mousePdfPos.y - state.dragTagStartPdf.y)
             };
             renderCanvas();
           }
+          return;
+        }
+
+        if (state.isPanning) {
+          state.panX = e.clientX - state.panStartX;
+          state.panY = e.clientY - state.panStartY;
+          renderCanvas();
           return;
         }
 
@@ -2291,12 +2310,14 @@
           state.pinchLastDist = null;
           state.pinchLastCenter = null;
         }
-        state.isPanning = false;
         if (state.draggingTagAnnId) {
-          const ann = state.annotations.find(a => a.id === state.draggingTagAnnId);
+          const movedAnn = state.annotations.find(a => a.id === state.draggingTagAnnId);
           state.draggingTagAnnId = null;
           state.dragTagStartPdf = null;
-          if (ann) syncAnnotationToCloud(ann);
+          if (movedAnn) syncAnnotationToCloud(movedAnn);
+        }
+        if (state.activePointers.size === 0) {
+          state.isPanning = false;
         }
       };
 
@@ -2316,177 +2337,176 @@
     }
 
     function buildHiroishoData() {
-      const equipMap = new Map();
-      const horizMap = new Map();
-      const riserMap = new Map();
-
+      const areaKeys = [];
+      const areaSet = new Set();
       for (const ann of state.annotations) {
-        if (ann.type === 'count') {
-          const key = `${ann.zone}|${ann.floor}|${ann.subDiv}|${ann.group}|${ann.code}|${ann.name}|${ann.spec1}|${ann.spec2}|${ann.spec3}`;
-          if (!equipMap.has(key)) {
-            equipMap.set(key, {
-              zone: ann.zone, floor: ann.floor, subDiv: ann.subDiv,
-              group: ann.group || '', code: ann.code || '', name: ann.name || '',
-              spec1: ann.spec1 || '', spec2: ann.spec2 || '', spec3: ann.spec3 || '',
-              qty: 0
-            });
-          }
-          equipMap.get(key).qty += 1;
-        } else if (ann.type === 'horizontal') {
-          const key = `${ann.zone}|${ann.floor}|${ann.subDiv}|${ann.cableType}|${ann.cableSize}|${ann.wiringMethod}|${ann.cableCount}|${ann.conduitType}|${ann.conduitMethod}|${ann.conduitCount}`;
-          if (!horizMap.has(key)) {
-            horizMap.set(key, {
-              zone: ann.zone, floor: ann.floor, subDiv: ann.subDiv,
-              cableType: ann.cableType, cableSize: ann.cableSize, wiringMethod: ann.wiringMethod,
-              cableCount: ann.cableCount,
-              conduitType: ann.conduitCount > 0 ? ann.conduitType : '-',
-              conduitMethod: ann.conduitCount > 0 ? ann.conduitMethod : '-',
-              conduitCount: ann.conduitCount,
-              routeCount: 0,
-              routeLengthM: 0,
-              totalCableM: 0,
-              totalConduitM: 0
-            });
-          }
-          const rec = horizMap.get(key);
-          rec.routeCount += 1;
-          rec.routeLengthM = Number((rec.routeLengthM + ann.totalLengthM).toFixed(2));
-          rec.totalCableM = Number((rec.totalCableM + ann.totalLengthM * ann.cableCount).toFixed(2));
-          rec.totalConduitM = Number((rec.totalConduitM + ann.totalLengthM * ann.conduitCount).toFixed(2));
-        } else if (ann.type === 'riser') {
-          const key = `${ann.zone}|${ann.floor}|${ann.subDiv}|${ann.riserDir}|${ann.cableType}|${ann.cableSize}|${ann.wiringMethod}|${ann.cableCount}|${ann.conduitType}|${ann.conduitMethod}|${ann.conduitCount}`;
-          if (!riserMap.has(key)) {
-            riserMap.set(key, {
-              zone: ann.zone, floor: ann.floor, subDiv: ann.subDiv,
-              riserDir: ann.riserDir,
-              cableType: ann.cableType, cableSize: ann.cableSize, wiringMethod: ann.wiringMethod,
-              cableCount: ann.cableCount,
-              conduitType: ann.conduitCount > 0 ? ann.conduitType : '-',
-              conduitMethod: ann.conduitCount > 0 ? ann.conduitMethod : '-',
-              conduitCount: ann.conduitCount,
-              riserQty: 0,
-              routeLengthM: 0,
-              totalCableM: 0,
-              totalConduitM: 0
-            });
-          }
-          const rec = riserMap.get(key);
-          rec.riserQty += 1;
-          rec.routeLengthM = Number((rec.routeLengthM + ann.totalLengthM).toFixed(2));
-          rec.totalCableM = Number((rec.totalCableM + ann.totalLengthM * ann.cableCount).toFixed(2));
-          rec.totalConduitM = Number((rec.totalConduitM + ann.totalLengthM * ann.conduitCount).toFixed(2));
+        const key = `${ann.zone || '本体'} / ${ann.floor || '1F'} / ${ann.subDiv || '屋内'}`;
+        if (!areaSet.has(key)) {
+          areaSet.add(key);
+          areaKeys.push(key);
         }
+      }
+      if (areaKeys.length === 0) {
+        areaKeys.push(`${state.activeZone} / ${state.activeFloor} / ${state.activeSubDiv}`);
+      }
+
+      const equipMap = new Map();
+      for (const ann of state.annotations) {
+        if (ann.type !== 'count') continue;
+        const k = `${ann.group || ''}||${ann.code || ''}||${ann.name || ''}||${ann.spec1 || ''}||${ann.spec2 || ''}||${ann.spec3 || ''}`;
+        if (!equipMap.has(k)) {
+          equipMap.set(k, {
+            group: ann.group || '',
+            code: ann.code || '',
+            name: ann.name || '',
+            spec1: ann.spec1 || '',
+            spec2: ann.spec2 || '',
+            spec3: ann.spec3 || '',
+            totalQty: 0,
+            byArea: {}
+          });
+        }
+        const row = equipMap.get(k);
+        const q = Math.max(1, Number(ann.qty || 1));
+        const area = `${ann.zone || '本体'} / ${ann.floor || '1F'} / ${ann.subDiv || '屋内'}`;
+        row.totalQty += q;
+        row.byArea[area] = (row.byArea[area] || 0) + q;
+      }
+
+      const cableMap = new Map();
+      for (const ann of state.annotations) {
+        if (ann.type !== 'horizontal' && ann.type !== 'riser') continue;
+        const k = `${ann.zone}||${ann.floor}||${ann.subDiv}||${ann.cableType}||${ann.cableSize}||${ann.cableCount}||${ann.wiringMethod}||${ann.conduitType}||${ann.conduitMethod}||${ann.conduitCount}`;
+        if (!cableMap.has(k)) {
+          cableMap.set(k, {
+            zone: ann.zone || '本体',
+            floor: ann.floor || '1F',
+            subDiv: ann.subDiv || '屋内',
+            cableType: ann.cableType || '',
+            cableSize: ann.cableSize || '',
+            cableCount: Number(ann.cableCount || 1),
+            wiringMethod: ann.wiringMethod || '',
+            conduitType: ann.conduitType || '',
+            conduitMethod: ann.conduitMethod || '',
+            conduitCount: Number(ann.conduitCount || 0),
+            horizM: 0,
+            riserM: 0,
+            riserCount: 0,
+            allowanceM: 0
+          });
+        }
+        const row = cableMap.get(k);
+        const allow = Number(ann.allowanceM || 0);
+        const baseLen = Math.max(0, Number(ann.totalLengthM || 0) - allow);
+        if (ann.type === 'horizontal') {
+          row.horizM += baseLen;
+        } else {
+          row.riserM += baseLen;
+          row.riserCount += 1;
+        }
+        row.allowanceM += allow;
       }
 
       return {
+        areaKeys,
         equipRows: Array.from(equipMap.values()),
-        horizRows: Array.from(horizMap.values()),
-        riserRows: Array.from(riserMap.values())
+        cableRows: Array.from(cableMap.values())
       };
     }
 
-    function renderScheduleTab(tabName) {
+    function renderScheduleTab(tab) {
       const container = document.getElementById('scheduleTableContainer');
       if (!container) return;
-      const { equipRows, horizRows, riserRows } = buildHiroishoData();
+      const { areaKeys, equipRows, cableRows } = buildHiroishoData();
 
-      if (tabName === 'equip') {
-        const totalEquipQty = equipRows.reduce((s, r) => s + r.qty, 0);
+      if (tab === 'equip') {
+        const areaHeaders = areaKeys.map(a => `<th class="border px-2 py-1.5 bg-slate-100 whitespace-nowrap">${a}</th>`).join('');
+        const bodyHtml = equipRows.length === 0
+          ? `<tr><td colspan="${8 + areaKeys.length}" class="border p-4 text-center text-slate-400">ยังไม่มีรายการนับอุปกรณ์</td></tr>`
+          : equipRows.map(r => `
+            <tr class="hover:bg-slate-50">
+              <td class="border px-2 py-1">${r.group}</td>
+              <td class="border px-2 py-1 font-mono font-bold">${r.code}</td>
+              <td class="border px-2 py-1 font-semibold">${r.name}</td>
+              <td class="border px-2 py-1">${r.spec1}</td>
+              <td class="border px-2 py-1">${r.spec2}</td>
+              <td class="border px-2 py-1">${r.spec3}</td>
+              <td class="border px-2 py-1 text-center">個</td>
+              <td class="border px-2 py-1 text-right font-bold text-indigo-700">${r.totalQty}</td>
+              ${areaKeys.map(a => `<td class="border px-2 py-1 text-right">${r.byArea[a] || 0}</td>`).join('')}
+            </tr>
+          `).join('');
+
         container.innerHTML = `
-          <div class="mb-2 flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-            <span class="font-bold text-slate-700">📍 สรุปรายการนับอุปกรณ์ (器具拾い)</span>
-            <span class="font-bold text-indigo-700">รวมทั้งหมด: ${totalEquipQty} 個</span>
-          </div>
-          <table class="w-full border-collapse border border-slate-300 text-left">
-            <thead class="bg-slate-800 text-white">
+          <table class="w-full border-collapse text-xs">
+            <thead>
               <tr>
-                <th class="border border-slate-600 p-2">棟</th>
-                <th class="border border-slate-600 p-2">階</th>
-                <th class="border border-slate-600 p-2">区分け</th>
-                <th class="border border-slate-600 p-2">Group</th>
-                <th class="border border-slate-600 p-2">記号</th>
-                <th class="border border-slate-600 p-2">器具名称</th>
-                <th class="border border-slate-600 p-2">仕様1</th>
-                <th class="border border-slate-600 p-2">仕様2</th>
-                <th class="border border-slate-600 p-2">仕様3</th>
-                <th class="border border-slate-600 p-2 text-right">数量</th>
+                <th class="border px-2 py-1.5 bg-slate-100">工種</th>
+                <th class="border px-2 py-1.5 bg-slate-100">記号</th>
+                <th class="border px-2 py-1.5 bg-slate-100">名称</th>
+                <th class="border px-2 py-1.5 bg-slate-100">型番・仕様1</th>
+                <th class="border px-2 py-1.5 bg-slate-100">仕様2</th>
+                <th class="border px-2 py-1.5 bg-slate-100">仕様3</th>
+                <th class="border px-2 py-1.5 bg-slate-100">単位</th>
+                <th class="border px-2 py-1.5 bg-indigo-50 text-indigo-900">数量</th>
+                ${areaHeaders}
               </tr>
             </thead>
-            <tbody>
-              ${equipRows.length ? equipRows.map(r => `
-                <tr class="hover:bg-slate-50">
-                  <td class="border border-slate-300 p-1.5">${r.zone}</td>
-                  <td class="border border-slate-300 p-1.5">${r.floor}</td>
-                  <td class="border border-slate-300 p-1.5">${r.subDiv}</td>
-                  <td class="border border-slate-300 p-1.5">${r.group}</td>
-                  <td class="border border-slate-300 p-1.5 font-mono font-bold">${r.code}</td>
-                  <td class="border border-slate-300 p-1.5 font-semibold">${r.name}</td>
-                  <td class="border border-slate-300 p-1.5">${r.spec1}</td>
-                  <td class="border border-slate-300 p-1.5">${r.spec2}</td>
-                  <td class="border border-slate-300 p-1.5">${r.spec3}</td>
-                  <td class="border border-slate-300 p-1.5 text-right font-bold text-indigo-700">${r.qty}</td>
-                </tr>
-              `).join('') : `<tr><td colspan="10" class="p-4 text-center text-slate-400">ยังไม่มีข้อมูลการนับอุปกรณ์</td></tr>`}
-            </tbody>
+            <tbody>${bodyHtml}</tbody>
           </table>
         `;
       } else {
-        const isRiser = tabName === 'riser';
-        const rows = isRiser ? riserRows : horizRows;
-        const totalCount = rows.reduce((s, r) => s + (isRiser ? r.riserQty : r.routeCount), 0);
-        const totalCableSum = rows.reduce((s, r) => s + r.totalCableM, 0);
-        const totalConduitSum = rows.reduce((s, r) => s + r.totalConduitM, 0);
+        const bodyHtml = cableRows.length === 0
+          ? `<tr><td colspan="16" class="border p-4 text-center text-slate-400">ยังไม่มีรายการเดินสายแนวราบหรือแนวดิ่ง</td></tr>`
+          : cableRows.map(r => {
+            const totalSingleM = r.horizM + r.riserM + r.allowanceM;
+            const totalCableM = Number((totalSingleM * r.cableCount).toFixed(2));
+            const totalConduitM = Number((totalSingleM * r.conduitCount).toFixed(2));
+            return `
+              <tr class="hover:bg-slate-50">
+                <td class="border px-2 py-1">${r.zone}</td>
+                <td class="border px-2 py-1">${r.floor}</td>
+                <td class="border px-2 py-1">${r.subDiv}</td>
+                <td class="border px-2 py-1 font-semibold">${r.cableType}</td>
+                <td class="border px-2 py-1">${r.cableSize}</td>
+                <td class="border px-2 py-1 text-right">${r.cableCount}</td>
+                <td class="border px-2 py-1 text-center">${r.wiringMethod}</td>
+                <td class="border px-2 py-1">${r.conduitCount > 0 ? r.conduitType : '-'}</td>
+                <td class="border px-2 py-1 text-center">${r.conduitCount > 0 ? r.conduitMethod : '-'}</td>
+                <td class="border px-2 py-1 text-right">${r.conduitCount}</td>
+                <td class="border px-2 py-1 text-right">${r.horizM.toFixed(2)}</td>
+                <td class="border px-2 py-1 text-right text-emerald-700 font-semibold">${r.riserM.toFixed(2)}</td>
+                <td class="border px-2 py-1 text-right text-emerald-700 font-bold">${r.riserCount}</td>
+                <td class="border px-2 py-1 text-right">${r.allowanceM.toFixed(2)}</td>
+                <td class="border px-2 py-1 text-right font-bold text-indigo-700">${totalCableM.toFixed(2)}</td>
+                <td class="border px-2 py-1 text-right font-bold text-amber-700">${totalConduitM.toFixed(2)}</td>
+              </tr>
+            `;
+          }).join('');
 
         container.innerHTML = `
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-            <span class="font-bold text-slate-700">${isRiser ? '↕️ รายการแนวดิ่ง (立上・立下 แยกจากแนวราบ)' : '📏 รายการเดินสายแนวราบ (水平配線・配管 แยกจากแนวดิ่ง)'}</span>
-            <div class="flex items-center gap-3 font-bold">
-              <span class="text-amber-700">${isRiser ? 'จำนวนจุดแนวดิ่ง' : 'จำนวนเส้นแนวราบ'}: ${totalCount} ${isRiser ? '箇所' : '系統'}</span>
-              <span class="text-indigo-700">สายรวม: ${totalCableSum.toFixed(2)} m</span>
-              <span class="text-emerald-700">ท่อรวม: ${totalConduitSum.toFixed(2)} m</span>
-            </div>
-          </div>
-          <table class="w-full border-collapse border border-slate-300 text-left">
-            <thead class="bg-slate-800 text-white">
+          <table class="w-full border-collapse text-xs">
+            <thead>
               <tr>
-                <th class="border border-slate-600 p-2">棟</th>
-                <th class="border border-slate-600 p-2">階</th>
-                <th class="border border-slate-600 p-2">区分け</th>
-                ${isRiser ? '<th class="border border-slate-600 p-2">方向</th>' : ''}
-                <th class="border border-slate-600 p-2">電線種別</th>
-                <th class="border border-slate-600 p-2">サイズ</th>
-                <th class="border border-slate-600 p-2">配線方法</th>
-                <th class="border border-slate-600 p-2 text-right">条数</th>
-                <th class="border border-slate-600 p-2">管種</th>
-                <th class="border border-slate-600 p-2">配管</th>
-                <th class="border border-slate-600 p-2 text-right">本数</th>
-                <th class="border border-slate-600 p-2 text-right">${isRiser ? '箇所数 (จำนวนจุด)' : '系統数 (จำนวนเส้น)'}</th>
-                <th class="border border-slate-600 p-2 text-right">延長(m)</th>
-                <th class="border border-slate-600 p-2 text-right">電線合計(m)</th>
-                <th class="border border-slate-600 p-2 text-right">配管合計(m)</th>
+                <th class="border px-2 py-1.5 bg-slate-100">棟</th>
+                <th class="border px-2 py-1.5 bg-slate-100">階</th>
+                <th class="border px-2 py-1.5 bg-slate-100">区分け</th>
+                <th class="border px-2 py-1.5 bg-slate-100">電線種別</th>
+                <th class="border px-2 py-1.5 bg-slate-100">ｻｲｽﾞ</th>
+                <th class="border px-2 py-1.5 bg-slate-100">条数</th>
+                <th class="border px-2 py-1.5 bg-slate-100">配線方法</th>
+                <th class="border px-2 py-1.5 bg-slate-100">管種</th>
+                <th class="border px-2 py-1.5 bg-slate-100">配管方法</th>
+                <th class="border px-2 py-1.5 bg-slate-100">本数</th>
+                <th class="border px-2 py-1.5 bg-slate-100">実測長(m)</th>
+                <th class="border px-2 py-1.5 bg-emerald-50 text-emerald-900">立上り(m)</th>
+                <th class="border px-2 py-1.5 bg-emerald-50 text-emerald-900">立上り箇所(箇所)</th>
+                <th class="border px-2 py-1.5 bg-slate-100">余長(m)</th>
+                <th class="border px-2 py-1.5 bg-indigo-50 text-indigo-900">配線延長(m)</th>
+                <th class="border px-2 py-1.5 bg-amber-50 text-amber-900">配管延長(m)</th>
               </tr>
             </thead>
-            <tbody>
-              ${rows.length ? rows.map(r => `
-                <tr class="hover:bg-slate-50">
-                  <td class="border border-slate-300 p-1.5">${r.zone}</td>
-                  <td class="border border-slate-300 p-1.5">${r.floor}</td>
-                  <td class="border border-slate-300 p-1.5">${r.subDiv}</td>
-                  ${isRiser ? `<td class="border border-slate-300 p-1.5 font-bold">${r.riserDir}</td>` : ''}
-                  <td class="border border-slate-300 p-1.5 font-semibold">${r.cableType}</td>
-                  <td class="border border-slate-300 p-1.5">${r.cableSize}</td>
-                  <td class="border border-slate-300 p-1.5">${r.wiringMethod}</td>
-                  <td class="border border-slate-300 p-1.5 text-right">${r.cableCount}</td>
-                  <td class="border border-slate-300 p-1.5">${r.conduitType}</td>
-                  <td class="border border-slate-300 p-1.5">${r.conduitMethod}</td>
-                  <td class="border border-slate-300 p-1.5 text-right">${r.conduitCount}</td>
-                  <td class="border border-slate-300 p-1.5 text-right font-bold text-amber-700">${isRiser ? r.riserQty : r.routeCount}</td>
-                  <td class="border border-slate-300 p-1.5 text-right font-semibold">${r.routeLengthM.toFixed(2)}</td>
-                  <td class="border border-slate-300 p-1.5 text-right font-bold text-indigo-700">${r.totalCableM.toFixed(2)}</td>
-                  <td class="border border-slate-300 p-1.5 text-right font-bold text-emerald-700">${r.totalConduitM.toFixed(2)}</td>
-                </tr>
-              `).join('') : `<tr><td colspan="15" class="p-4 text-center text-slate-400">ยังไม่มีข้อมูลรายการเดินสาย</td></tr>`}
-            </tbody>
+            <tbody>${bodyHtml}</tbody>
           </table>
         `;
       }
@@ -2494,246 +2514,125 @@
 
     function exportExcelHiroisho() {
       if (!window.XLSX) return showToast('ไม่พบไลบรารี XLSX');
-      const { equipRows, horizRows, riserRows } = buildHiroishoData();
+      const { areaKeys, equipRows, cableRows } = buildHiroishoData();
       const wb = XLSX.utils.book_new();
 
-      const wsEquip = XLSX.utils.json_to_sheet(equipRows.map(r => ({
-        '棟': r.zone, '階': r.floor, '区分け': r.subDiv,
-        'Group': r.group, '記号': r.code, '器具名称': r.name,
-        '仕様1': r.spec1, '仕様2': r.spec2, '仕様3': r.spec3,
-        '数量': r.qty
-      })));
-      XLSX.utils.book_append_sheet(wb, wsEquip, '器具 拾い書');
-
-      const wsHoriz = XLSX.utils.json_to_sheet(horizRows.map(r => ({
-        '区分': '水平 (แนวราบ)',
-        '棟': r.zone, '階': r.floor, '区分け': r.subDiv,
-        '電線種別': r.cableType, 'サイズ': r.cableSize, '配線方法': r.wiringMethod, '条数': r.cableCount,
-        '管種': r.conduitType, '配管': r.conduitMethod, '本数': r.conduitCount,
-        '系統数(จำนวนเส้นแนวราบ)': r.routeCount,
-        '水平延長(m)': r.routeLengthM,
-        '水平電線合計(m)': r.totalCableM,
-        '水平配管合計(m)': r.totalConduitM
-      })));
-      XLSX.utils.book_append_sheet(wb, wsHoriz, '水平配線・配管 拾い書');
-
-      const wsRiser = XLSX.utils.json_to_sheet(riserRows.map(r => ({
-        '区分': '立上・立下 (แนวดิ่ง)',
-        '棟': r.zone, '階': r.floor, '区分け': r.subDiv, '方向': r.riserDir,
-        '電線種別': r.cableType, 'サイズ': r.cableSize, '配線方法': r.wiringMethod, '条数': r.cableCount,
-        '管種': r.conduitType, '配管': r.conduitMethod, '本数': r.conduitCount,
-        '箇所数(จำนวนจุดแนวดิ่ง)': r.riserQty,
-        '立上・立下延長(m)': r.routeLengthM,
-        '立上・立下電線合計(m)': r.totalCableM,
-        '立上・立下配管合計(m)': r.totalConduitM
-      })));
-      XLSX.utils.book_append_sheet(wb, wsRiser, '立上・立下 拾い書');
-
-      // Summary comparison sheet separating Horizontal vs Riser counts & lengths
-      const summaryRows = [
-        {
-          'ประเภท (区分)': 'เดินสายแนวราบ (水平)',
-          'จำนวนจุด / จำนวนเส้น': horizRows.reduce((s, r) => s + r.routeCount, 0),
-          'ความยาวรวมตามแนวเส้น (m)': Number(horizRows.reduce((s, r) => s + r.routeLengthM, 0).toFixed(2)),
-          'ความยาวสายไฟรวม (m)': Number(horizRows.reduce((s, r) => s + r.totalCableM, 0).toFixed(2)),
-          'ความยาวท่อร้อยสายรวม (m)': Number(horizRows.reduce((s, r) => s + r.totalConduitM, 0).toFixed(2))
-        },
-        {
-          'ประเภท (区分)': 'แนวดิ่งขึ้น ↑ (立上)',
-          'จำนวนจุด / จำนวนเส้น': riserRows.filter(r => r.riserDir === '↑').reduce((s, r) => s + r.riserQty, 0),
-          'ความยาวรวมตามแนวเส้น (m)': Number(riserRows.filter(r => r.riserDir === '↑').reduce((s, r) => s + r.routeLengthM, 0).toFixed(2)),
-          'ความยาวสายไฟรวม (m)': Number(riserRows.filter(r => r.riserDir === '↑').reduce((s, r) => s + r.totalCableM, 0).toFixed(2)),
-          'ความยาวท่อร้อยสายรวม (m)': Number(riserRows.filter(r => r.riserDir === '↑').reduce((s, r) => s + r.totalConduitM, 0).toFixed(2))
-        },
-        {
-          'ประเภท (区分)': 'แนวดิ่งลง ↓ (立下)',
-          'จำนวนจุด / จำนวนเส้น': riserRows.filter(r => r.riserDir === '↓').reduce((s, r) => s + r.riserQty, 0),
-          'ความยาวรวมตามแนวเส้น (m)': Number(riserRows.filter(r => r.riserDir === '↓').reduce((s, r) => s + r.routeLengthM, 0).toFixed(2)),
-          'ความยาวสายไฟรวม (m)': Number(riserRows.filter(r => r.riserDir === '↓').reduce((s, r) => s + r.totalCableM, 0).toFixed(2)),
-          'ความยาวท่อร้อยสายรวม (m)': Number(riserRows.filter(r => r.riserDir === '↓').reduce((s, r) => s + r.totalConduitM, 0).toFixed(2))
-        }
+      const equipHeader = ['工種', '記号', '名称', '型番・仕様1', '仕様2', '仕様3', '単位', '数量', ...areaKeys];
+      const equipSheetData = [
+        equipHeader,
+        ...equipRows.map(r => [
+          r.group, r.code, r.name, r.spec1, r.spec2, r.spec3, '個', r.totalQty,
+          ...areaKeys.map(a => r.byArea[a] || 0)
+        ])
       ];
-      const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
-      XLSX.utils.book_append_sheet(wb, wsSummary, '集計表(水平・立上別)');
+      const wsEquip = XLSX.utils.aoa_to_sheet(equipSheetData);
+      XLSX.utils.book_append_sheet(wb, wsEquip, '個数もの(集計)');
+
+      const cableHeader = [
+        '棟', '階', '区分け', '電線種別', 'ｻｲｽﾞ', '条数', '配線方法',
+        '管種', '配管方法', '本数', '実測長(m)', '立上り(m)', '立上り箇所(箇所)',
+        '余長(m)', '配線延長(m)', '配管延長(m)'
+      ];
+      const cableSheetData = [
+        cableHeader,
+        ...cableRows.map(r => {
+          const totalSingleM = r.horizM + r.riserM + r.allowanceM;
+          return [
+            r.zone, r.floor, r.subDiv, r.cableType, r.cableSize, r.cableCount, r.wiringMethod,
+            r.conduitCount > 0 ? r.conduitType : '', r.conduitCount > 0 ? r.conduitMethod : '', r.conduitCount,
+            Number(r.horizM.toFixed(2)), Number(r.riserM.toFixed(2)), r.riserCount,
+            Number(r.allowanceM.toFixed(2)),
+            Number((totalSingleM * r.cableCount).toFixed(2)),
+            Number((totalSingleM * r.conduitCount).toFixed(2))
+          ];
+        })
+      ];
+      const wsCable = XLSX.utils.aoa_to_sheet(cableSheetData);
+      XLSX.utils.book_append_sheet(wb, wsCable, 'ｹｰﾌﾞﾙ(拾い)');
 
       const baseName = (state.pdfFileName || 'hiroisho').replace(/\.pdf$/i, '');
       XLSX.writeFile(wb, `${baseName}_拾い書.xlsx`);
-      showToast('Export ไฟล์ Excel (拾い書) สำเร็จ!');
-    }
-
-    function hexToRgbNorm(hex) {
-      const clean = (hex || '#dc2626').replace('#', '');
-      const num = parseInt(clean, 16) || 0xdc2626;
-      return {
-        r: ((num >> 16) & 255) / 255,
-        g: ((num >> 8) & 255) / 255,
-        b: (num & 255) / 255
-      };
+      showToast('ส่งออกไฟล์ Excel 拾い書 เรียบร้อยแล้ว');
     }
 
     async function exportAnnotatedPdf() {
-      if (!state.pdfArrayBuffer || !window.PDFLib) {
-        return showToast('กรุณาเปิดไฟล์ PDF ก่อน Export ครับ');
-      }
-      showToast('กำลังสร้างไฟล์ PDF...');
-      try {
-        const pdfDoc = await PDFLib.PDFDocument.load(state.pdfArrayBuffer.slice(0));
-        const pages = pdfDoc.getPages();
-        const font = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+      if (!state.pdfArrayBuffer || !window.PDFLib) return showToast('กรุณาเปิดไฟล์ PDF ก่อนครับ');
+      const { PDFDocument, rgb, StandardFonts } = PDFLib;
+      const pdfDoc = await PDFDocument.load(state.pdfArrayBuffer.slice(0));
+      const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const pages = pdfDoc.getPages();
 
-        for (let pIdx = 0; pIdx < pages.length; pIdx++) {
-          const page = pages[pIdx];
-          const { height } = page.getSize();
-          const pageNum = pIdx + 1;
-          const pageAnns = state.annotations.filter(a => a.page === pageNum);
+      const hexToRgb = (hex) => {
+        const clean = (hex || '#dc2626').replace('#', '');
+        const r = parseInt(clean.substring(0, 2), 16) / 255;
+        const g = parseInt(clean.substring(2, 4), 16) / 255;
+        const b = parseInt(clean.substring(4, 6), 16) / 255;
+        return rgb(isNaN(r) ? 0.86 : r, isNaN(g) ? 0.15 : g, isNaN(b) ? 0.15 : b);
+      };
 
-          const savedCurPage = state.currentPage;
-          state.currentPage = pageNum;
-          const m = getCadScaleMetrics();
+      for (const ann of state.annotations) {
+        const page = pages[(ann.page || 1) - 1];
+        if (!page) continue;
+        const { height } = page.getSize();
+        const col = hexToRgb(ann.color);
+        const m = getCadScaleMetrics();
 
-          for (const ann of pageAnns) {
-            if (ann.type === 'count' && !state.layerVisibility.count) continue;
-            if (ann.type === 'horizontal' && !state.layerVisibility.horizontal) continue;
-            if (ann.type === 'riser' && !state.layerVisibility.riser) continue;
-
-            const c = hexToRgbNorm(ann.color);
-            const col = PDFLib.rgb(c.r, c.g, c.b);
-
-            if (ann.type === 'count') {
-              page.drawCircle({
-                x: ann.x,
-                y: height - ann.y,
-                size: m.markerRadiusPx,
-                color: col,
-                opacity: 0.85
-              });
-            } else if (ann.type === 'horizontal' && Array.isArray(ann.points) && ann.points.length >= 2) {
-              const dash = getCadDashPattern(ann, m.baseLineWidth);
-              for (let i = 1; i < ann.points.length; i++) {
-                page.drawLine({
-                  start: { x: ann.points[i - 1].x, y: height - ann.points[i - 1].y },
-                  end: { x: ann.points[i].x, y: height - ann.points[i].y },
-                  thickness: m.baseLineWidth,
-                  color: col,
-                  opacity: 0.85,
-                  dashArray: dash.length ? dash : undefined
-                });
-              }
-              for (const pt of ann.points) {
-                page.drawCircle({
-                  x: pt.x,
-                  y: height - pt.y,
-                  size: m.endpointRadiusPx,
-                  color: col,
-                  opacity: 0.85
-                });
-              }
-            } else if (ann.type === 'riser') {
-              const r = m.markerRadiusPx * 1.15;
-              page.drawCircle({
-                x: ann.x,
-                y: height - ann.y,
-                size: r,
-                borderColor: col,
-                borderWidth: m.baseLineWidth,
-                opacity: 0.85
-              });
-            }
-
-            if (state.layerVisibility.tags) {
-              const box = getTagBoxPdf(ann);
-              const safeText = box.text.replace(/[^\x20-\x7E]/g, '?');
-              const textSize = m.fontSizePx * 0.85;
-              const textW = font.widthOfTextAtSize(safeText, textSize);
-              page.drawText(safeText, {
-                x: box.x + (box.w - textW) / 2,
-                y: height - (box.y + box.h * 0.78),
-                size: textSize,
-                font,
-                color: col
-              });
-            }
+        if (ann.type === 'count') {
+          page.drawCircle({
+            x: ann.x,
+            y: height - ann.y,
+            size: m.markerRadiusPx,
+            color: col,
+            opacity: 0.85
+          });
+        } else if (ann.type === 'riser') {
+          page.drawCircle({
+            x: ann.x,
+            y: height - ann.y,
+            size: m.markerRadiusPx * 1.15,
+            borderColor: col,
+            borderWidth: m.baseLineWidth,
+            opacity: 0.85
+          });
+        } else if (ann.type === 'horizontal' && Array.isArray(ann.points) && ann.points.length >= 2) {
+          for (let i = 1; i < ann.points.length; i++) {
+            page.drawLine({
+              start: { x: ann.points[i - 1].x, y: height - ann.points[i - 1].y },
+              end: { x: ann.points[i].x, y: height - ann.points[i].y },
+              thickness: m.baseLineWidth,
+              color: col,
+              opacity: 0.85
+            });
           }
-          state.currentPage = savedCurPage;
         }
 
-        const outBytes = await pdfDoc.save();
-        const blob = new Blob([outBytes], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = (state.pdfFileName || 'takeoff').replace(/\.pdf$/i, '') + '_takeoff.pdf';
-        a.click();
-        URL.revokeObjectURL(url);
-        showToast('Export ไฟล์ PDF สำเร็จ!');
-      } catch (err) {
-        showToast('Export PDF ไม่สำเร็จ: ' + (err.message || err));
+        if (state.layerVisibility.tags) {
+          const box = getTagBoxPdf(ann);
+          const asciiTag = box.text.replace(/[^\x20-\x7E]/g, '?');
+          page.drawText(asciiTag, {
+            x: box.x,
+            y: height - (box.y + box.h * 0.8),
+            size: m.fontSizePx,
+            font,
+            color: col,
+            opacity: 0.92
+          });
+        }
       }
-    }
 
-    function saveProjectJson() {
-      if (state.collab.role === 'collaborator') {
-        return showToast('สิทธิ์การ Save งานสงวนไว้สำหรับเจ้าของหลัก (Host) เท่านั้น');
-      }
-      const payload = {
-        version: 1,
-        savedAt: new Date().toISOString(),
-        pdfFileName: state.pdfFileName,
-        pdfBase64: state.pdfArrayBuffer ? arrayBufferToBase64(state.pdfArrayBuffer) : null,
-        zones: state.zones,
-        floors: state.floors,
-        subDivs: state.subDivs,
-        countCatalog: state.countCatalog,
-        cableTypes: state.cableTypes,
-        cableSizes: state.cableSizes,
-        conduitTypes: state.conduitTypes,
-        pageScales: state.pageScales,
-        annotations: state.annotations
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const outBytes = await pdfDoc.save();
+      const blob = new Blob([outBytes], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = (state.pdfFileName || 'project').replace(/\.pdf$/i, '') + '.hiroisho.json';
+      a.download = (state.pdfFileName || 'drawing').replace(/\.pdf$/i, '') + '_annotated.pdf';
       a.click();
       URL.revokeObjectURL(url);
-      showToast('บันทึกไฟล์งาน (.hiroisho.json) เรียบร้อย!');
+      showToast('Export PDF เรียบร้อยแล้ว');
     }
 
-    async function loadProjectJsonFile(file) {
-      try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        if (data.pdfBase64) {
-          const buf = base64ToArrayBuffer(data.pdfBase64);
-          await loadPdfFromArrayBuffer(buf, data.pdfFileName || 'restored.pdf');
-        }
-        if (Array.isArray(data.zones)) state.zones = data.zones;
-        if (Array.isArray(data.floors)) state.floors = data.floors;
-        if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
-        if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
-        if (Array.isArray(data.cableTypes)) state.cableTypes = normalizeFlatStringList(data.cableTypes);
-        if (Array.isArray(data.cableSizes)) state.cableSizes = normalizeFlatStringList(data.cableSizes);
-        if (Array.isArray(data.conduitTypes)) state.conduitTypes = normalizeFlatStringList(data.conduitTypes);
-        if (data.pageScales) state.pageScales = data.pageScales;
-        if (Array.isArray(data.annotations)) state.annotations = data.annotations;
-
-        savePersistedCatalogs();
-        syncZoneFloorDropdowns();
-        renderCountCatalog();
-        syncCableDropdowns();
-        updateScaleIndicator();
-        renderRecentActivity();
-        renderCanvas();
-        showToast('เปิดไฟล์งานที่บันทึกไว้สำเร็จ!');
-      } catch (err) {
-        showToast('ไฟล์งานไม่ถูกต้อง: ' + (err.message || err));
-      }
-    }
-
-    function downloadCsvText(filename, csvContent) {
-      const bom = '\uFEFF';
-      const blob = new Blob([bom + csvContent], { type: 'text/csv;charset=utf-8;' });
+    function downloadTextFile(filename, content, mime = 'text/plain;charset=utf-8') {
+      const blob = new Blob([content], { type: mime });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -2747,20 +2646,24 @@
       ctx = canvas.getContext('2d');
       viewportEl = document.getElementById('canvasViewport');
 
+      const bindClick = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', fn);
+      };
+
       syncZoneFloorDropdowns();
       renderColorPalette();
       renderCountCatalog();
       syncCableDropdowns();
       applyAutoConduitDefaultByWiringMethod();
       updateScaleIndicator();
-      setMode('count');
       resizeCanvas();
       setupPointerAndCanvasEvents();
       initCollabBackend();
 
       window.addEventListener('resize', resizeCanvas);
 
-      // File inputs
+      // PDF Open
       document.getElementById('pdfFileInput').addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -2769,65 +2672,114 @@
         e.target.value = '';
       });
 
-      document.getElementById('btnSaveProject').addEventListener('click', saveProjectJson);
+      // Save & Load Project (.hiroisho.json)
+      bindClick('btnSaveProject', () => {
+        if (state.collab.role === 'collaborator') {
+          showToast('สิทธิ์การ Save งานสงวนไว้สำหรับเจ้าของหลัก (Host) เท่านั้น');
+          return;
+        }
+        const payload = {
+          version: 1,
+          pdfFileName: state.pdfFileName,
+          pdfBase64: state.pdfArrayBuffer ? arrayBufferToBase64(state.pdfArrayBuffer) : null,
+          zones: state.zones,
+          floors: state.floors,
+          subDivs: state.subDivs,
+          countCatalog: state.countCatalog,
+          cableTypes: state.cableTypes,
+          cableSizes: state.cableSizes,
+          conduitTypes: state.conduitTypes,
+          pageScales: state.pageScales,
+          annotations: state.annotations
+        };
+        const baseName = (state.pdfFileName || 'project').replace(/\.pdf$/i, '');
+        downloadTextFile(`${baseName}.hiroisho.json`, JSON.stringify(payload, null, 2), 'application/json');
+        showToast('บันทึกไฟล์งาน (.hiroisho.json) เรียบร้อยแล้ว');
+      });
+
       document.getElementById('loadProjectInput').addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
-        if (file) await loadProjectJsonFile(file);
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          if (data.pdfBase64) {
+            await loadPdfFromArrayBuffer(base64ToArrayBuffer(data.pdfBase64), data.pdfFileName || 'project.pdf');
+          }
+          if (Array.isArray(data.zones)) state.zones = data.zones;
+          if (Array.isArray(data.floors)) state.floors = data.floors;
+          if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
+          if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
+          if (Array.isArray(data.cableTypes)) state.cableTypes = normalizeFlatStringList(data.cableTypes);
+          if (Array.isArray(data.cableSizes)) state.cableSizes = normalizeFlatStringList(data.cableSizes);
+          if (Array.isArray(data.conduitTypes)) state.conduitTypes = normalizeFlatStringList(data.conduitTypes);
+          if (data.pageScales) state.pageScales = data.pageScales;
+          if (Array.isArray(data.annotations)) state.annotations = data.annotations;
+
+          syncZoneFloorDropdowns();
+          renderCountCatalog();
+          syncCableDropdowns();
+          updateScaleIndicator();
+          renderRecentActivity();
+          renderCanvas();
+          syncCatalogsToCloud();
+          showToast('เปิดไฟล์งานที่ Save ไว้สำเร็จ');
+        } catch (err) {
+          showToast('ไม่สามารถเปิดไฟล์งานได้: ' + err.message);
+        }
         e.target.value = '';
       });
 
-      // Zone / Floor / SubDiv
+      // Zone / Floor / SubDiv selectors & manager
       document.getElementById('selectZone').addEventListener('change', (e) => { state.activeZone = e.target.value; updateSubtitle(); });
       document.getElementById('selectFloor').addEventListener('change', (e) => { state.activeFloor = e.target.value; updateSubtitle(); });
       document.getElementById('selectSubDiv').addEventListener('change', (e) => { state.activeSubDiv = e.target.value; updateSubtitle(); });
-
-      document.getElementById('btnOpenZoneManager').addEventListener('click', () => {
+      bindClick('btnOpenZoneManager', () => {
         renderZoneManagerLists();
         document.getElementById('zoneManagerModal').classList.remove('hidden');
       });
-      document.getElementById('btnCloseZoneManager').addEventListener('click', () => {
-        document.getElementById('zoneManagerModal').classList.add('hidden');
-      });
-
-      document.getElementById('btnAddZone').addEventListener('click', () => {
+      bindClick('btnCloseZoneManager', () => document.getElementById('zoneManagerModal').classList.add('hidden'));
+      bindClick('btnAddZone', () => {
         const v = document.getElementById('inputNewZone').value.trim();
         if (v && !state.zones.includes(v)) {
           state.zones.push(v);
+          state.activeZone = v;
           document.getElementById('inputNewZone').value = '';
           syncZoneFloorDropdowns();
           renderZoneManagerLists();
         }
       });
-      document.getElementById('btnAddFloor').addEventListener('click', () => {
+      bindClick('btnAddFloor', () => {
         const v = document.getElementById('inputNewFloor').value.trim();
         if (v && !state.floors.includes(v)) {
           state.floors.push(v);
+          state.activeFloor = v;
           document.getElementById('inputNewFloor').value = '';
           syncZoneFloorDropdowns();
           renderZoneManagerLists();
         }
       });
-      document.getElementById('btnAddSubDiv').addEventListener('click', () => {
+      bindClick('btnAddSubDiv', () => {
         const v = document.getElementById('inputNewSubDiv').value.trim();
         if (v && !state.subDivs.includes(v)) {
           state.subDivs.push(v);
+          state.activeSubDiv = v;
           document.getElementById('inputNewSubDiv').value = '';
           syncZoneFloorDropdowns();
           renderZoneManagerLists();
         }
       });
 
-      // Tool buttons
+      // Tool mode buttons
       document.querySelectorAll('.tool-btn').forEach(btn => {
         btn.addEventListener('click', () => setMode(btn.dataset.mode));
       });
 
-      // Equipment search, group filter, add/edit, CSV
+      // Equipment group filter, search & add/edit modal
       document.getElementById('selectEquipGroupFilter').addEventListener('change', (e) => {
         state.activeEquipGroup = e.target.value;
         renderCountCatalog();
       });
-
       const searchInp = document.getElementById('inputEquipSearch');
       const clearSearchBtn = document.getElementById('btnClearEquipSearch');
       searchInp.addEventListener('input', () => {
@@ -2835,39 +2787,37 @@
         clearSearchBtn.classList.toggle('hidden', !searchInp.value);
         renderCountCatalog();
       });
-      clearSearchBtn.addEventListener('click', () => {
+      bindClick('btnClearEquipSearch', () => {
         searchInp.value = '';
         state.equipSearchQuery = '';
         clearSearchBtn.classList.add('hidden');
         renderCountCatalog();
       });
 
-      document.getElementById('btnOpenAddEquip').addEventListener('click', () => {
+      bindClick('btnOpenAddEquip', () => {
         state.editingEquipId = null;
         document.getElementById('equipModalTitle').textContent = '+ เพิ่มรายการอุปกรณ์นับ (器具追加)';
-        ['inputEquipGroup', 'inputEquipCode', 'inputEquipName', 'inputEquipSpec1', 'inputEquipSpec2', 'inputEquipSpec3'].forEach(id => {
-          document.getElementById(id).value = '';
-        });
+        document.getElementById('inputEquipGroup').value = state.activeEquipGroup !== 'ALL' ? state.activeEquipGroup : '';
+        document.getElementById('inputEquipCode').value = '';
+        document.getElementById('inputEquipName').value = '';
+        document.getElementById('inputEquipSpec1').value = '';
+        document.getElementById('inputEquipSpec2').value = '';
+        document.getElementById('inputEquipSpec3').value = '';
         document.getElementById('addEquipModal').classList.remove('hidden');
       });
-      document.getElementById('btnCloseEquipModal').addEventListener('click', () => {
-        document.getElementById('addEquipModal').classList.add('hidden');
-      });
-
-      document.getElementById('btnSaveEquip').addEventListener('click', () => {
+      bindClick('btnCloseEquipModal', () => document.getElementById('addEquipModal').classList.add('hidden'));
+      bindClick('btnSaveEquip', () => {
         const group = toHalfWidthKatakana(document.getElementById('inputEquipGroup').value.trim()) || '一般';
         const code = toHalfWidthKatakana(document.getElementById('inputEquipCode').value.trim());
         const name = toHalfWidthKatakana(document.getElementById('inputEquipName').value.trim());
         const spec1 = toHalfWidthKatakana(document.getElementById('inputEquipSpec1').value.trim());
         const spec2 = toHalfWidthKatakana(document.getElementById('inputEquipSpec2').value.trim());
         const spec3 = toHalfWidthKatakana(document.getElementById('inputEquipSpec3').value.trim());
-        if (!code || !name) return showToast('กรุณากรอกรหัสย่อ (記号) และชื่ออุปกรณ์');
+        if (!code && !name) return showToast('กรุณากรอกรหัสย่อหรือชื่ออุปกรณ์');
 
         if (state.editingEquipId) {
-          const idx = state.countCatalog.findIndex(e => e.id === state.editingEquipId);
-          if (idx >= 0) {
-            state.countCatalog[idx] = { ...state.countCatalog[idx], group, code, name, spec1, spec2, spec3 };
-          }
+          const target = state.countCatalog.find(x => x.id === state.editingEquipId);
+          if (target) Object.assign(target, { group, code, name, spec1, spec2, spec3 });
         } else {
           const newId = 'eq_' + Date.now();
           state.countCatalog.push({ id: newId, group, code, name, spec1, spec2, spec3 });
@@ -2876,93 +2826,81 @@
         document.getElementById('addEquipModal').classList.add('hidden');
         renderCountCatalog();
         syncCatalogsToCloud();
-        showToast('บันทึกรายการอุปกรณ์เรียบร้อย');
       });
 
-      document.getElementById('btnExportEquipCsv').addEventListener('click', () => {
-        const lines = ['Group,Code,Name,Spec1,Spec2,Spec3'];
-        for (const eq of state.countCatalog) {
-          lines.push([eq.group, eq.code, eq.name, eq.spec1, eq.spec2, eq.spec3].map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(','));
-        }
-        downloadCsvText('equipment_catalog.csv', lines.join('\n'));
+      // Equipment CSV Export / Import
+      bindClick('btnExportEquipCsv', () => {
+        const lines = ['group,code,name,spec1,spec2,spec3', ...state.countCatalog.map(e =>
+          [e.group, e.code, e.name, e.spec1, e.spec2, e.spec3].map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(',')
+        )];
+        downloadTextFile('equipment_catalog.csv', '\uFEFF' + lines.join('\n'), 'text/csv;charset=utf-8');
       });
-
       document.getElementById('importEquipCsvInput').addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
         const text = await file.text();
-        const rows = text.split(/\r?\n/).filter(Boolean);
-        let imported = 0;
-        for (let i = 1; i < rows.length; i++) {
-          const cols = rows[i].split(',').map(c => c.replace(/^"|"$/g, '').replace(/""/g, '"').trim());
-          if (cols[1] && cols[2]) {
+        const rows = text.split(/\r?\n/).filter(Boolean).slice(1);
+        for (const r of rows) {
+          const cols = r.split(',').map(c => c.replace(/^"|"$/g, '').trim());
+          if (cols[1] || cols[2]) {
             state.countCatalog.push({
-              id: 'eq_' + Date.now() + '_' + i,
+              id: 'eq_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
               group: toHalfWidthKatakana(cols[0] || '一般'),
-              code: toHalfWidthKatakana(cols[1]),
-              name: toHalfWidthKatakana(cols[2]),
+              code: toHalfWidthKatakana(cols[1] || ''),
+              name: toHalfWidthKatakana(cols[2] || ''),
               spec1: toHalfWidthKatakana(cols[3] || ''),
               spec2: toHalfWidthKatakana(cols[4] || ''),
               spec3: toHalfWidthKatakana(cols[5] || '')
             });
-            imported++;
           }
         }
         renderCountCatalog();
         syncCatalogsToCloud();
-        showToast(`นำเข้าอุปกรณ์ ${imported} รายการสำเร็จ`);
+        showToast('นำเข้ารายการอุปกรณ์ CSV เรียบร้อย');
         e.target.value = '';
       });
 
-      // Cable & Conduit settings
+      // Cable & Conduit settings & catalog manager
       document.getElementById('selectCableType').addEventListener('change', (e) => { state.activeCableType = e.target.value; });
       document.getElementById('selectCableSize').addEventListener('change', (e) => { state.activeCableSize = e.target.value; });
       document.getElementById('selectWiringMethod').addEventListener('change', (e) => {
         state.activeWiringMethod = e.target.value;
         applyAutoConduitDefaultByWiringMethod();
-        renderCanvas();
       });
       document.getElementById('selectConduitType').addEventListener('change', (e) => { state.activeConduitType = e.target.value; });
-      document.getElementById('selectConduitMethod').addEventListener('change', (e) => {
-        state.activeConduitMethod = e.target.value;
-        renderCanvas();
-      });
+      document.getElementById('selectConduitMethod').addEventListener('change', (e) => { state.activeConduitMethod = e.target.value; });
       document.getElementById('selectRiserDir').addEventListener('change', (e) => { state.activeRiserDir = e.target.value; });
 
-      // Quick + / - on Cable/Conduit dropdowns & Modal manager
-      const openCableCatalogModal = () => {
+      const openCableCatalog = () => {
         renderCableCatalogManagerLists();
         document.getElementById('cableCatalogModal').classList.remove('hidden');
       };
-      document.getElementById('btnOpenCableCatalogModal').addEventListener('click', openCableCatalogModal);
-      document.getElementById('btnQuickAddCableType').addEventListener('click', openCableCatalogModal);
-      document.getElementById('btnQuickAddCableSize').addEventListener('click', openCableCatalogModal);
-      document.getElementById('btnQuickAddConduitType').addEventListener('click', openCableCatalogModal);
+      bindClick('btnOpenCableCatalogModal', openCableCatalog);
+      bindClick('btnQuickAddCableType', openCableCatalog);
+      bindClick('btnQuickAddCableSize', openCableCatalog);
+      bindClick('btnQuickAddConduitType', openCableCatalog);
+      bindClick('btnCloseCableCatalogModal', () => document.getElementById('cableCatalogModal').classList.add('hidden'));
 
-      document.getElementById('btnQuickDelCableType').addEventListener('click', () => {
-        if (state.cableTypes.length <= 1) return showToast('ต้องมีชนิดสายอย่างน้อย 1 รายการ');
-        state.cableTypes = state.cableTypes.filter(v => v !== state.activeCableType);
+      bindClick('btnQuickDelCableType', () => {
+        if (state.cableTypes.length <= 1) return showToast('ต้องมีอย่างน้อย 1 รายการ');
+        state.cableTypes = state.cableTypes.filter(x => x !== state.activeCableType);
         syncCableDropdowns();
         syncCatalogsToCloud();
       });
-      document.getElementById('btnQuickDelCableSize').addEventListener('click', () => {
-        if (state.cableSizes.length <= 1) return showToast('ต้องมีขนาดสายอย่างน้อย 1 รายการ');
-        state.cableSizes = state.cableSizes.filter(v => v !== state.activeCableSize);
+      bindClick('btnQuickDelCableSize', () => {
+        if (state.cableSizes.length <= 1) return showToast('ต้องมีอย่างน้อย 1 รายการ');
+        state.cableSizes = state.cableSizes.filter(x => x !== state.activeCableSize);
         syncCableDropdowns();
         syncCatalogsToCloud();
       });
-      document.getElementById('btnQuickDelConduitType').addEventListener('click', () => {
-        if (state.conduitTypes.length <= 1) return showToast('ต้องมีชนิดท่ออย่างน้อย 1 รายการ');
-        state.conduitTypes = state.conduitTypes.filter(v => v !== state.activeConduitType);
+      bindClick('btnQuickDelConduitType', () => {
+        if (state.conduitTypes.length <= 1) return showToast('ต้องมีอย่างน้อย 1 รายการ');
+        state.conduitTypes = state.conduitTypes.filter(x => x !== state.activeConduitType);
         syncCableDropdowns();
         syncCatalogsToCloud();
       });
 
-      document.getElementById('btnCloseCableCatalogModal').addEventListener('click', () => {
-        document.getElementById('cableCatalogModal').classList.add('hidden');
-      });
-
-      document.getElementById('btnAddCableType').addEventListener('click', () => {
+      bindClick('btnAddCableType', () => {
         const v = toHalfWidthKatakana(document.getElementById('inputNewCableType').value.trim());
         if (v && !state.cableTypes.includes(v)) {
           state.cableTypes.push(v);
@@ -2973,7 +2911,7 @@
           syncCatalogsToCloud();
         }
       });
-      document.getElementById('btnAddCableSize').addEventListener('click', () => {
+      bindClick('btnAddCableSize', () => {
         const v = toHalfWidthKatakana(document.getElementById('inputNewCableSize').value.trim());
         if (v && !state.cableSizes.includes(v)) {
           state.cableSizes.push(v);
@@ -2984,7 +2922,7 @@
           syncCatalogsToCloud();
         }
       });
-      document.getElementById('btnAddConduitType').addEventListener('click', () => {
+      bindClick('btnAddConduitType', () => {
         const v = toHalfWidthKatakana(document.getElementById('inputNewConduitType').value.trim());
         if (v && !state.conduitTypes.includes(v)) {
           state.conduitTypes.push(v);
@@ -2996,141 +2934,100 @@
         }
       });
 
-      document.getElementById('btnExportCableCatalogCsv').addEventListener('click', () => {
-        const lines = ['Category,Value'];
-        state.cableTypes.forEach(v => lines.push(`CableType,"${v.replace(/"/g, '""')}"`));
-        state.cableSizes.forEach(v => lines.push(`CableSize,"${v.replace(/"/g, '""')}"`));
-        state.conduitTypes.forEach(v => lines.push(`ConduitType,"${v.replace(/"/g, '""')}"`));
-        downloadCsvText('cable_conduit_catalog.csv', lines.join('\n'));
+      bindClick('btnExportCableCatalogCsv', () => {
+        const rows = ['category,value'];
+        state.cableTypes.forEach(v => rows.push(`cableType,"${v}"`));
+        state.cableSizes.forEach(v => rows.push(`cableSize,"${v}"`));
+        state.conduitTypes.forEach(v => rows.push(`conduitType,"${v}"`));
+        downloadTextFile('cable_conduit_catalog.csv', '\uFEFF' + rows.join('\n'), 'text/csv;charset=utf-8');
       });
-
       document.getElementById('importCableCatalogCsvInput').addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
         const text = await file.text();
-        const rows = text.split(/\r?\n/).filter(Boolean);
-        let cnt = 0;
-        for (let i = 1; i < rows.length; i++) {
-          const parts = rows[i].split(',').map(c => c.replace(/^"|"$/g, '').replace(/""/g, '"').trim());
-          const cat = (parts[0] || '').toLowerCase();
-          const val = toHalfWidthKatakana(parts[1] || '');
+        const lines = text.split(/\r?\n/).filter(Boolean).slice(1);
+        for (const l of lines) {
+          const [cat, rawVal] = l.split(',').map(c => c.replace(/^"|"$/g, '').trim());
+          const val = toHalfWidthKatakana(rawVal || '');
           if (!val) continue;
-          if (cat === 'cabletype' && !state.cableTypes.includes(val)) { state.cableTypes.push(val); cnt++; }
-          else if (cat === 'cablesize' && !state.cableSizes.includes(val)) { state.cableSizes.push(val); cnt++; }
-          else if (cat === 'conduittype' && !state.conduitTypes.includes(val)) { state.conduitTypes.push(val); cnt++; }
+          if (cat === 'cableType' && !state.cableTypes.includes(val)) state.cableTypes.push(val);
+          if (cat === 'cableSize' && !state.cableSizes.includes(val)) state.cableSizes.push(val);
+          if (cat === 'conduitType' && !state.conduitTypes.includes(val)) state.conduitTypes.push(val);
         }
         syncCableDropdowns();
         renderCableCatalogManagerLists();
         syncCatalogsToCloud();
-        showToast(`นำเข้าข้อมูลท่อ/สาย ${cnt} รายการสำเร็จ`);
+        showToast('นำเข้าข้อมูลท่อ/สาย CSV สำเร็จ');
         e.target.value = '';
       });
 
-      // Pagination, Layers, Stylus Palm Rejection, Zoom & Undo
-      document.getElementById('btnPrevPage').addEventListener('click', async () => {
+      // Canvas toolbar controls
+      bindClick('btnPrevPage', () => {
         if (state.pdfDoc && state.currentPage > 1) {
           state.currentPage--;
-          state.currentPolyline = [];
-          updatePolylineTouchBar();
-          selectAnnotation(null);
-          await renderPdfPage(state.currentPage);
+          renderPdfPage(state.currentPage);
         }
       });
-      document.getElementById('btnNextPage').addEventListener('click', async () => {
+      bindClick('btnNextPage', () => {
         if (state.pdfDoc && state.currentPage < state.totalPages) {
           state.currentPage++;
-          state.currentPolyline = [];
-          updatePolylineTouchBar();
-          selectAnnotation(null);
-          await renderPdfPage(state.currentPage);
+          renderPdfPage(state.currentPage);
         }
       });
+      document.getElementById('selectPdfQuality').addEventListener('change', () => {
+        if (state.pdfDoc) renderPdfPage(state.currentPage);
+      });
 
-      const bindVisToggle = (btnId, key, label) => {
+      const toggleVis = (key, btnId, label) => {
+        state.layerVisibility[key] = !state.layerVisibility[key];
         const btn = document.getElementById(btnId);
-        btn.addEventListener('click', () => {
-          state.layerVisibility[key] = !state.layerVisibility[key];
-          btn.textContent = `${state.layerVisibility[key] ? '👁' : '🚫'} ${label}`;
-          btn.classList.toggle('opacity-50', !state.layerVisibility[key]);
-          renderCanvas();
-        });
+        if (btn) btn.textContent = `${state.layerVisibility[key] ? '👁' : '🚫'} ${label}`;
+        renderCanvas();
       };
-      bindVisToggle('btnToggleCountVis', 'count', 'นับอุปกรณ์');
-      bindVisToggle('btnToggleHorizVis', 'horizontal', 'แนวราบ');
-      bindVisToggle('btnToggleRiserVis', 'riser', 'แนวดิ่ง');
-      bindVisToggle('btnToggleTagVis', 'tags', 'ป้าย Tag');
+      bindClick('btnToggleCountVis', () => toggleVis('count', 'btnToggleCountVis', 'นับอุปกรณ์'));
+      bindClick('btnToggleHorizVis', () => toggleVis('horizontal', 'btnToggleHorizVis', 'แนวราบ'));
+      bindClick('btnToggleRiserVis', () => toggleVis('riser', 'btnToggleRiserVis', 'แนวดิ่ง'));
+      bindClick('btnToggleTagVis', () => toggleVis('tags', 'btnToggleTagVis', 'ป้าย Tag'));
 
-      const palmBtn = document.getElementById('btnToggleStylusPalm');
-      palmBtn.addEventListener('click', () => {
+      bindClick('btnToggleStylusPalm', () => {
         state.stylusPalmReject = !state.stylusPalmReject;
-        palmBtn.textContent = state.stylusPalmReject ? '🖊 ปากกา: กันฝ่ามือ (เปิด)' : '🖊 ปากกา: ปกติ';
-        palmBtn.className = state.stylusPalmReject
-          ? 'px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold whitespace-nowrap shrink-0 shadow-xs'
-          : 'px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold whitespace-nowrap shrink-0';
-        showToast(state.stylusPalmReject
-          ? 'เปิดโหมดปากกา Stylus: ใช้ปากกาวาด/นับ และใช้นิ้วเลื่อนแบบ'
-          : 'โหมดปกติ: ใช้นิ้วหรือปากกาวาด/นับได้');
-      });
-
-      document.getElementById('selectPdfQuality').addEventListener('change', async () => {
-        if (state.pdfDoc) await renderPdfPage(state.currentPage);
-      });
-
-      document.getElementById('btnZoomIn').addEventListener('click', () => {
-        state.zoom = Math.min(8, state.zoom * 1.25);
-        document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
-        renderCanvas();
-      });
-      document.getElementById('btnZoomOut').addEventListener('click', () => {
-        state.zoom = Math.max(0.15, state.zoom / 1.25);
-        document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
-        renderCanvas();
-      });
-      document.getElementById('btnFitPage').addEventListener('click', fitPageToViewport);
-
-      document.getElementById('btnUndo').addEventListener('click', () => {
-        if (state.currentPolyline.length > 0) {
-          state.currentPolyline.pop();
-          updatePolylineTouchBar();
-          renderCanvas();
-          return;
+        const btn = document.getElementById('btnToggleStylusPalm');
+        if (btn) {
+          btn.textContent = state.stylusPalmReject ? '🖊 ปากกา: กันฝ่ามือ (เปิด)' : '🖊 ปากกา: ปกติ';
+          btn.className = state.stylusPalmReject
+            ? 'px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold whitespace-nowrap shrink-0'
+            : 'px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold whitespace-nowrap shrink-0';
         }
+      });
+
+      bindClick('btnZoomIn', () => {
+        state.zoom = Math.min(8, state.zoom * 1.2);
+        document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+        renderCanvas();
+      });
+      bindClick('btnZoomOut', () => {
+        state.zoom = Math.max(0.15, state.zoom / 1.2);
+        document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+        renderCanvas();
+      });
+      bindClick('btnFitPage', fitPageToViewport);
+      bindClick('btnUndo', () => {
         const pageAnns = state.annotations.filter(a => a.page === state.currentPage);
         if (pageAnns.length > 0) {
           removeAnnotationById(pageAnns[pageAnns.length - 1].id);
         }
       });
 
-      document.getElementById('btnClearPageAnns').addEventListener('click', () => {
-        const toRemove = state.annotations.filter(a => a.page === state.currentPage).map(a => a.id);
-        toRemove.forEach(id => removeAnnotationById(id));
-      });
-
-      // Touch polyline floating bar buttons
-      document.getElementById('btnTouchUndoVertex').addEventListener('click', () => {
+      // Touch polyline & riser popup buttons
+      bindClick('btnTouchUndoVertex', () => {
         state.currentPolyline.pop();
         updatePolylineTouchBar();
         renderCanvas();
       });
-      document.getElementById('btnTouchFinishHorizOnly').addEventListener('click', () => finishHorizontalPolyline(false));
-      document.getElementById('btnTouchFinishHorizRiser').addEventListener('click', () => finishHorizontalPolyline(true));
-
-      // Selected annotation actions
-      document.getElementById('btnResetTagPos').addEventListener('click', () => {
-        const ann = state.annotations.find(a => a.id === state.selectedAnnId);
-        if (ann) {
-          ann.tagOffset = { x: 0, y: 0 };
-          renderCanvas();
-          syncAnnotationToCloud(ann);
-        }
-      });
-      document.getElementById('btnDeleteSelected').addEventListener('click', () => {
-        if (state.selectedAnnId) removeAnnotationById(state.selectedAnnId);
-      });
-
-      // Riser popup & Duplicate count modal
-      document.getElementById('btnConfirmRiser').addEventListener('click', confirmRiserHeight);
-      document.getElementById('btnCancelRiser').addEventListener('click', () => {
+      bindClick('btnTouchFinishHorizOnly', () => finishHorizontalPolyline(false));
+      bindClick('btnTouchFinishHorizRiser', () => finishHorizontalPolyline(true));
+      bindClick('btnConfirmRiser', confirmRiserHeight);
+      bindClick('btnCancelRiser', () => {
         state.pendingRiserPos = null;
         document.getElementById('riserPopup').classList.add('hidden');
       });
@@ -3138,9 +3035,85 @@
         if (e.key === 'Enter') confirmRiserHeight();
       });
 
-      document.getElementById('btnCloseDuplicateCount').addEventListener('click', () => {
-        document.getElementById('duplicateCountModal').classList.add('hidden');
+      // Selected annotation bar & clear page
+      bindClick('btnResetTagPos', () => {
+        const ann = state.annotations.find(a => a.id === state.selectedAnnId);
+        if (ann) {
+          ann.tagOffset = { x: 0, y: 0 };
+          renderCanvas();
+          syncAnnotationToCloud(ann);
+        }
       });
+      bindClick('btnDeleteSelected', () => {
+        if (state.selectedAnnId) removeAnnotationById(state.selectedAnnId);
+      });
+      bindClick('btnClearPageAnns', () => {
+        const toDel = state.annotations.filter(a => a.page === state.currentPage).map(a => a.id);
+        toDel.forEach(id => removeAnnotationById(id));
+      });
+
+      // Quantity per click & Duplicate Count Modal controls
+      bindClick('btnDecClickQty', () => {
+        const inp = document.getElementById('inputCountClickQty');
+        if (inp) inp.value = String(Math.max(1, Number(inp.value || 1) - 1));
+      });
+      bindClick('btnIncClickQty', () => {
+        const inp = document.getElementById('inputCountClickQty');
+        if (inp) inp.value = String(Math.max(1, Number(inp.value || 1) + 1));
+      });
+
+      const closeDuplicateModal = () => {
+        state.pendingDupContext = null;
+        const m = document.getElementById('duplicateCountModal');
+        if (m) m.classList.add('hidden');
+      };
+
+      bindClick('btnAddMoreAtDup', () => {
+        const ctxData = state.pendingDupContext;
+        if (ctxData) {
+          const targetAnn = state.annotations.find(a => a.id === ctxData.dupAnnId);
+          const addQty = Math.max(1, Number(document.getElementById('inputDupAddQty')?.value || 1));
+          if (targetAnn) {
+            targetAnn.qty = Math.max(1, Number(targetAnn.qty || 1)) + addQty;
+            renderCountCatalog();
+            renderRecentActivity();
+            renderCanvas();
+            syncAnnotationToCloud(targetAnn);
+            showToast(`เพิ่มจำนวน ${targetAnn.code} เป็น ${targetAnn.qty} ตัวแล้ว`);
+          }
+        }
+        closeDuplicateModal();
+      });
+
+      bindClick('btnPlaceSeparateAtDup', () => {
+        const ctxData = state.pendingDupContext;
+        if (ctxData && ctxData.eq && ctxData.pdfPt) {
+          const addQty = Math.max(1, Number(document.getElementById('inputDupAddQty')?.value || 1));
+          addAnnotation({
+            type: 'count',
+            x: ctxData.pdfPt.x,
+            y: ctxData.pdfPt.y,
+            qty: addQty,
+            equipId: ctxData.eq.id,
+            group: ctxData.eq.group,
+            code: ctxData.eq.code,
+            name: ctxData.eq.name,
+            spec1: ctxData.eq.spec1,
+            spec2: ctxData.eq.spec2,
+            spec3: ctxData.eq.spec3
+          });
+        }
+        closeDuplicateModal();
+      });
+
+      bindClick('btnCloseDuplicateCount', closeDuplicateModal);
+
+      const dupModalEl = document.getElementById('duplicateCountModal');
+      if (dupModalEl) {
+        dupModalEl.addEventListener('click', (e) => {
+          if (e.target === dupModalEl) closeDuplicateModal();
+        });
+      }
 
       // Calibration modal
       document.getElementById('btnCalibrateScale').addEventListener('click', () => {
@@ -3245,10 +3218,25 @@
 
       // Keyboard shortcuts
       window.addEventListener('keydown', (e) => {
+        const dupModal = document.getElementById('duplicateCountModal');
+        if (dupModal && !dupModal.classList.contains('hidden')) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            state.pendingDupContext = null;
+            dupModal.classList.add('hidden');
+            return;
+          }
+          if (e.key === 'Enter' && document.activeElement?.id === 'inputDupAddQty') {
+            e.preventDefault();
+            document.getElementById('btnAddMoreAtDup')?.click();
+            return;
+          }
+        }
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
         if (e.key === 'Enter') {
-          if (!document.getElementById('duplicateCountModal').classList.contains('hidden')) {
-            document.getElementById('duplicateCountModal').classList.add('hidden');
+          if (dupModal && !dupModal.classList.contains('hidden')) {
+            state.pendingDupContext = null;
+            dupModal.classList.add('hidden');
             return;
           }
           if (state.mode === 'horizontal' && state.currentPolyline.length >= 2) {
