@@ -462,7 +462,7 @@
 
   <!-- Modal 5: Real-Time Collaborative Share Modal -->
   <div id="shareModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 text-xs">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 text-xs max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between border-b pb-2.5">
         <div>
           <h3 class="font-bold text-base text-slate-800">👥 แชร์ไฟล์ทำงานร่วมกัน (共同拾い作業)</h3>
@@ -471,11 +471,29 @@
         <button id="btnCloseShareModal" type="button" class="text-slate-400 hover:text-slate-600 font-bold text-base px-1">✕</button>
       </div>
 
-      <!-- Current User Identity -->
-      <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1">
-        <div class="text-[10px] font-bold text-slate-500">รหัสผู้ใช้งานของคุณ (User ID):</div>
-        <div id="shareMyUserId" class="font-mono text-[11px] text-slate-800 break-all bg-white px-2 py-1 rounded border border-slate-200">กำลังเชื่อมต่อ...</div>
+      <!-- Current User Identity & Transport Status -->
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-bold text-slate-500">รหัสผู้ใช้งานของคุณ (User ID):</span>
+          <span id="shareTransportBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">โหมดแท็บเดียวกัน (BroadcastChannel)</span>
+        </div>
+        <div id="shareMyUserId" class="font-mono text-[11px] text-slate-800 break-all bg-white px-2 py-1 rounded border border-slate-200">กำลังเตรียมระบบ...</div>
       </div>
+
+      <!-- GitHub Pages Firebase Config Setup (For Cross-Device / Cross-Network Sharing) -->
+      <details id="firebaseConfigDetails" class="border border-amber-200 bg-amber-50/70 rounded-xl p-3 space-y-2">
+        <summary class="cursor-pointer font-bold text-amber-900 text-xs select-none">
+          ⚙ ตั้งค่า Firebase สำหรับแชร์ข้ามเครื่องบน GitHub Pages (คลิกเพื่อเปิด/ซ่อน)
+        </summary>
+        <p class="text-[11px] text-amber-800 leading-relaxed">
+          บน GitHub Pages หากต้องการแชร์ห้องข้ามคนละเครื่อง/คนละเครือข่าย ให้วางค่า <b>Firebase Config</b> (JSON) ของโปรเจกต์ที่เปิดใช้ <b>Anonymous Auth</b> และ <b>Firestore</b> แล้วกดบันทึก (ระบบจะจำค่าไว้ในเบราว์เซอร์นี้)
+        </p>
+        <textarea id="inputFirebaseConfigJson" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}' class="w-full border border-amber-300 rounded-lg p-2 font-mono text-[11px] bg-white text-slate-800"></textarea>
+        <div class="flex items-center justify-end gap-2">
+          <button id="btnClearFirebaseConfig" type="button" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">ล้างค่า</button>
+          <button id="btnSaveFirebaseConfig" type="button" class="bg-amber-600 hover:bg-amber-500 text-white font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">บันทึกและเชื่อมต่อ Firebase</button>
+        </div>
+      </details>
 
       <!-- Active Room Status Banner -->
       <div id="shareActiveRoomBox" class="hidden bg-violet-50 border-2 border-violet-300 rounded-xl p-3.5 space-y-2.5">
@@ -530,13 +548,15 @@
   </div>
 
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     if (window.pdfjsLib) {
       pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     }
+
+    const FIREBASE_CONFIG_STORAGE_KEY = 'hiroisho_firebase_config_v1';
 
     const FULL_TO_HALF_KANA = {
       'ガ':'ｶﾞ','ギ':'ｷﾞ','グ':'ｸﾞ','ゲ':'ｹﾞ','ゴ':'ｺﾞ',
@@ -633,17 +653,20 @@
       layerVisibility: { count: true, horizontal: true, riser: true, tags: true },
       collab: {
         ready: false,
+        transport: 'local', // 'firebase' | 'local'
         userId: null,
         roomId: null,
         isHost: false,
         hostId: null,
         unsubRoom: null,
         unsubAnns: null,
+        broadcastChannel: null,
         pdfLoadedForRoom: null
       }
     };
 
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'hiroisho-github-pages';
+    const localRoomsStore = new Map();
     let fbApp = null;
     let fbAuth = null;
     let fbDb = null;
@@ -679,11 +702,144 @@
       }) || null;
     }
 
-    async function initCollabBackend() {
+    function parseFirebaseConfigInput(rawText) {
+      if (!rawText) return null;
+      const trimmed = rawText.trim();
+      if (!trimmed) return null;
+      // Allow pasting either pure JSON or `const firebaseConfig = { ... };`
+      const objMatch = trimmed.match(/\{[\s\S]*\}/);
+      const jsonStr = objMatch
+        ? objMatch[0].replace(/,\s*([}\]])/g, '$1')
+        : trimmed;
+      const parsed = JSON.parse(jsonStr);
+      if (!parsed || typeof parsed !== 'object' || !parsed.projectId) {
+        throw new Error('ไม่พบ projectId ใน Firebase Config');
+      }
+      return parsed;
+    }
+
+    function loadSavedFirebaseConfig() {
+      if (typeof window !== 'undefined' && window.__FIREBASE_CONFIG__) {
+        return typeof window.__FIREBASE_CONFIG__ === 'string'
+          ? JSON.parse(window.__FIREBASE_CONFIG__)
+          : window.__FIREBASE_CONFIG__;
+      }
+      if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+        return typeof __firebase_config === 'string'
+          ? JSON.parse(__firebase_config)
+          : __firebase_config;
+      }
       try {
-        if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
-        const firebaseConfig = JSON.parse(__firebase_config);
-        fbApp = initializeApp(firebaseConfig);
+        const stored = localStorage.getItem(FIREBASE_CONFIG_STORAGE_KEY);
+        if (stored) return JSON.parse(stored);
+      } catch (_) {}
+      return null;
+    }
+
+    function updateShareTransportBadge() {
+      const badge = document.getElementById('shareTransportBadge');
+      if (!badge) return;
+      if (state.collab.transport === 'firebase') {
+        badge.textContent = '🔥 Firebase Firestore (ข้ามเครื่อง)';
+        badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+      } else {
+        badge.textContent = '🌐 โหมดแท็บเดียวกัน (BroadcastChannel)';
+        badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
+      }
+    }
+
+    function ensureLocalUserId() {
+      if (!state.collab.userId) {
+        let savedUid = null;
+        try { savedUid = sessionStorage.getItem('hiroisho_local_uid'); } catch (_) {}
+        if (!savedUid) {
+          savedUid = 'USER-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+          try { sessionStorage.setItem('hiroisho_local_uid', savedUid); } catch (_) {}
+        }
+        state.collab.userId = savedUid;
+      }
+      const uidEl = document.getElementById('shareMyUserId');
+      if (uidEl) uidEl.textContent = state.collab.userId;
+    }
+
+    function setupBroadcastChannel() {
+      if (state.collab.broadcastChannel) {
+        state.collab.broadcastChannel.close();
+        state.collab.broadcastChannel = null;
+      }
+      if (typeof BroadcastChannel === 'undefined') return;
+      const bc = new BroadcastChannel('hiroisho_collab_rooms_v1');
+      bc.onmessage = async (event) => {
+        if (state.collab.transport === 'firebase') return;
+        const msg = event.data;
+        if (!msg || msg.senderId === state.collab.userId) return;
+
+        if (msg.type === 'ROOM_CREATE' || msg.type === 'ROOM_META') {
+          localRoomsStore.set(msg.roomId, msg.roomData);
+          if (state.collab.roomId === msg.roomId) {
+            await applyIncomingRoomState(msg.roomData);
+          }
+        } else if (msg.type === 'ROOM_DELETE' && msg.roomId) {
+          localRoomsStore.delete(msg.roomId);
+          if (state.collab.roomId === msg.roomId) {
+            showToast('ห้องแชร์ถูกปิดโดยเจ้าของหลัก');
+            detachRoomListeners();
+          }
+        } else if (msg.type === 'ANN_UPSERT' && msg.roomId === state.collab.roomId && msg.ann) {
+          const idx = state.annotations.findIndex(a => a.id === msg.ann.id);
+          if (idx !== -1) state.annotations[idx] = msg.ann;
+          else state.annotations.push(msg.ann);
+          state.annotations.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+          renderRecentActivity();
+          renderCanvas();
+        } else if (msg.type === 'ANN_DELETE' && msg.roomId === state.collab.roomId && msg.annId) {
+          state.annotations = state.annotations.filter(a => a.id !== msg.annId);
+          if (state.selectedAnnId === msg.annId) selectAnnotation(null);
+          renderRecentActivity();
+          renderCanvas();
+        } else if (msg.type === 'ROOM_STATE_REQ' && msg.roomId === state.collab.roomId && state.collab.isHost) {
+          const roomPayload = buildCurrentRoomPayload(msg.roomId);
+          bc.postMessage({
+            type: 'ROOM_STATE_RES',
+            senderId: state.collab.userId,
+            roomId: msg.roomId,
+            roomData: roomPayload,
+            annotations: state.annotations
+          });
+        } else if (msg.type === 'ROOM_STATE_RES' && msg.roomId === state.collab.roomId && !state.collab.isHost) {
+          if (msg.roomData) {
+            localRoomsStore.set(msg.roomId, msg.roomData);
+            await applyIncomingRoomState(msg.roomData);
+          }
+          if (Array.isArray(msg.annotations)) {
+            state.annotations = msg.annotations;
+            renderRecentActivity();
+            renderCanvas();
+          }
+        }
+      };
+      state.collab.broadcastChannel = bc;
+    }
+
+    async function initCollabBackend() {
+      ensureLocalUserId();
+      setupBroadcastChannel();
+
+      const fbConfig = loadSavedFirebaseConfig();
+      const cfgInput = document.getElementById('inputFirebaseConfigJson');
+      if (cfgInput && fbConfig) {
+        cfgInput.value = JSON.stringify(fbConfig, null, 2);
+      }
+
+      if (!fbConfig) {
+        state.collab.transport = 'local';
+        state.collab.ready = true;
+        updateShareTransportBadge();
+        return;
+      }
+
+      try {
+        fbApp = getApps().length ? getApp() : initializeApp(fbConfig);
         fbAuth = getAuth(fbApp);
         fbDb = getFirestore(fbApp);
 
@@ -693,14 +849,18 @@
           await signInAnonymously(fbAuth);
         }
 
-        state.collab.userId = fbAuth.currentUser?.uid || crypto.randomUUID();
+        state.collab.userId = fbAuth.currentUser?.uid || state.collab.userId;
+        state.collab.transport = 'firebase';
         state.collab.ready = true;
         const uidEl = document.getElementById('shareMyUserId');
         if (uidEl) uidEl.textContent = state.collab.userId;
+        updateShareTransportBadge();
       } catch (err) {
-        console.error('Collab init failed:', err);
-        const uidEl = document.getElementById('shareMyUserId');
-        if (uidEl) uidEl.textContent = 'ไม่สามารถเชื่อมต่อระบบแชร์ได้';
+        console.error('Firebase init failed, falling back to local BroadcastChannel:', err);
+        state.collab.transport = 'local';
+        state.collab.ready = true;
+        updateShareTransportBadge();
+        showToast('เชื่อมต่อ Firebase ไม่สำเร็จ: ' + (err.message || err));
       }
     }
 
@@ -753,44 +913,113 @@
       return JSON.parse(JSON.stringify(obj));
     }
 
+    function buildCurrentRoomPayload(roomId) {
+      return sanitizeForCloud({
+        roomId,
+        hostId: state.collab.hostId || state.collab.userId,
+        pdfFileName: state.pdfFileName || 'shared.pdf',
+        pdfBase64: state.pdfArrayBuffer ? arrayBufferToBase64(state.pdfArrayBuffer) : null,
+        pageScales: state.pageScales,
+        countCatalog: state.countCatalog,
+        zones: state.zones,
+        floors: state.floors,
+        subDivs: state.subDivs,
+        updatedAt: Date.now()
+      });
+    }
+
+    async function applyIncomingRoomState(data) {
+      if (!data) return;
+      state.collab.hostId = data.hostId;
+      state.collab.isHost = (data.hostId === state.collab.userId);
+      updateShareRoleUI();
+
+      if (Array.isArray(data.zones)) state.zones = data.zones;
+      if (Array.isArray(data.floors)) state.floors = data.floors;
+      if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
+      if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
+      if (data.pageScales) {
+        state.pageScales = data.pageScales;
+        updateScaleIndicator();
+      }
+      syncZoneFloorDropdowns();
+      renderCountCatalog();
+
+      if (!state.collab.isHost && data.pdfBase64 && state.collab.pdfLoadedForRoom !== data.roomId) {
+        state.collab.pdfLoadedForRoom = data.roomId;
+        const buf = base64ToArrayBuffer(data.pdfBase64);
+        await loadPdfFromArrayBuffer(buf, data.pdfFileName || 'shared.pdf', true);
+      }
+    }
+
     async function syncAnnotationToCloud(ann) {
-      if (!state.collab.ready || !state.collab.userId || !state.collab.roomId || !fbDb) return;
-      try {
-        const ref = doc(fbDb, 'artifacts', appId, 'public', 'data', `hiroisho_room_${state.collab.roomId}_anns`, ann.id);
-        await setDoc(ref, sanitizeForCloud({
-          ...ann,
-          updatedBy: state.collab.userId,
-          updatedAt: Date.now()
-        }));
-      } catch (err) {
-        console.error('Sync annotation error:', err);
+      if (!state.collab.userId || !state.collab.roomId) return;
+      const cleanAnn = sanitizeForCloud({
+        ...ann,
+        updatedBy: state.collab.userId,
+        updatedAt: Date.now()
+      });
+      if (state.collab.transport === 'firebase' && fbDb) {
+        try {
+          const ref = doc(fbDb, 'artifacts', appId, 'public', 'data', `hiroisho_room_${state.collab.roomId}_anns`, ann.id);
+          await setDoc(ref, cleanAnn);
+        } catch (err) {
+          console.error('Sync annotation error:', err);
+        }
+      } else if (state.collab.broadcastChannel) {
+        state.collab.broadcastChannel.postMessage({
+          type: 'ANN_UPSERT',
+          senderId: state.collab.userId,
+          roomId: state.collab.roomId,
+          ann: cleanAnn
+        });
       }
     }
 
     async function deleteAnnotationFromCloud(annId) {
-      if (!state.collab.ready || !state.collab.userId || !state.collab.roomId || !fbDb) return;
-      try {
-        const ref = doc(fbDb, 'artifacts', appId, 'public', 'data', `hiroisho_room_${state.collab.roomId}_anns`, annId);
-        await deleteDoc(ref);
-      } catch (err) {
-        console.error('Delete annotation error:', err);
+      if (!state.collab.userId || !state.collab.roomId) return;
+      if (state.collab.transport === 'firebase' && fbDb) {
+        try {
+          const ref = doc(fbDb, 'artifacts', appId, 'public', 'data', `hiroisho_room_${state.collab.roomId}_anns`, annId);
+          await deleteDoc(ref);
+        } catch (err) {
+          console.error('Delete annotation error:', err);
+        }
+      } else if (state.collab.broadcastChannel) {
+        state.collab.broadcastChannel.postMessage({
+          type: 'ANN_DELETE',
+          senderId: state.collab.userId,
+          roomId: state.collab.roomId,
+          annId
+        });
       }
     }
 
     async function syncRoomMetaToCloud() {
-      if (!state.collab.ready || !state.collab.userId || !state.collab.roomId || !state.collab.isHost || !fbDb) return;
-      try {
-        const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', state.collab.roomId);
-        await updateDoc(roomRef, sanitizeForCloud({
-          pageScales: state.pageScales,
-          countCatalog: state.countCatalog,
-          zones: state.zones,
-          floors: state.floors,
-          subDivs: state.subDivs,
-          updatedAt: Date.now()
-        }));
-      } catch (err) {
-        console.error('Sync room meta error:', err);
+      if (!state.collab.userId || !state.collab.roomId || !state.collab.isHost) return;
+      if (state.collab.transport === 'firebase' && fbDb) {
+        try {
+          const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', state.collab.roomId);
+          await updateDoc(roomRef, sanitizeForCloud({
+            pageScales: state.pageScales,
+            countCatalog: state.countCatalog,
+            zones: state.zones,
+            floors: state.floors,
+            subDivs: state.subDivs,
+            updatedAt: Date.now()
+          }));
+        } catch (err) {
+          console.error('Sync room meta error:', err);
+        }
+      } else if (state.collab.broadcastChannel) {
+        const roomData = buildCurrentRoomPayload(state.collab.roomId);
+        localRoomsStore.set(state.collab.roomId, roomData);
+        state.collab.broadcastChannel.postMessage({
+          type: 'ROOM_META',
+          senderId: state.collab.userId,
+          roomId: state.collab.roomId,
+          roomData
+        });
       }
     }
 
@@ -816,125 +1045,135 @@
       state.collab.isHost = isHost;
       updateShareRoleUI();
 
-      const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', roomId);
-      state.collab.unsubRoom = onSnapshot(roomRef, async (snap) => {
-        if (!snap.exists()) {
-          showToast('ห้องแชร์ถูกปิดหรือไม่มีอยู่แล้ว');
-          detachRoomListeners();
-          return;
-        }
-        const data = snap.data();
-        state.collab.hostId = data.hostId;
-        state.collab.isHost = (data.hostId === state.collab.userId);
-        updateShareRoleUI();
-
-        if (Array.isArray(data.zones)) state.zones = data.zones;
-        if (Array.isArray(data.floors)) state.floors = data.floors;
-        if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
-        if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
-        if (data.pageScales) {
-          state.pageScales = data.pageScales;
-          updateScaleIndicator();
-        }
-        syncZoneFloorDropdowns();
-        renderCountCatalog();
-
-        if (!state.collab.isHost && data.pdfBase64 && state.collab.pdfLoadedForRoom !== roomId) {
-          state.collab.pdfLoadedForRoom = roomId;
-          const buf = base64ToArrayBuffer(data.pdfBase64);
-          await loadPdfFromArrayBuffer(buf, data.pdfFileName || 'shared.pdf', true);
-        }
-      }, (err) => {
-        console.error('Room listener error:', err);
-      });
-
-      const annsCol = collection(fbDb, 'artifacts', appId, 'public', 'data', `hiroisho_room_${roomId}_anns`);
-      state.collab.unsubAnns = onSnapshot(annsCol, (snapshot) => {
-        const cloudAnns = [];
-        snapshot.forEach(docSnap => {
-          cloudAnns.push(docSnap.data());
+      if (state.collab.transport === 'firebase' && fbDb) {
+        const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', roomId);
+        state.collab.unsubRoom = onSnapshot(roomRef, async (snap) => {
+          if (!snap.exists()) {
+            showToast('ห้องแชร์ถูกปิดหรือไม่มีอยู่แล้ว');
+            detachRoomListeners();
+            return;
+          }
+          await applyIncomingRoomState(snap.data());
+        }, (err) => {
+          console.error('Room listener error:', err);
         });
-        cloudAnns.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-        state.annotations = cloudAnns;
-        if (state.selectedAnnId && !state.annotations.some(a => a.id === state.selectedAnnId)) {
-          selectAnnotation(null);
-        }
-        renderRecentActivity();
-        renderCanvas();
-      }, (err) => {
-        console.error('Annotations listener error:', err);
-      });
+
+        const annsCol = collection(fbDb, 'artifacts', appId, 'public', 'data', `hiroisho_room_${roomId}_anns`);
+        state.collab.unsubAnns = onSnapshot(annsCol, (snapshot) => {
+          const cloudAnns = [];
+          snapshot.forEach(docSnap => {
+            cloudAnns.push(docSnap.data());
+          });
+          cloudAnns.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+          state.annotations = cloudAnns;
+          if (state.selectedAnnId && !state.annotations.some(a => a.id === state.selectedAnnId)) {
+            selectAnnotation(null);
+          }
+          renderRecentActivity();
+          renderCanvas();
+        }, (err) => {
+          console.error('Annotations listener error:', err);
+        });
+      } else if (state.collab.broadcastChannel && !isHost) {
+        state.collab.broadcastChannel.postMessage({
+          type: 'ROOM_STATE_REQ',
+          senderId: state.collab.userId,
+          roomId
+        });
+      }
     }
 
     async function createCollaborativeRoom() {
-      if (!state.collab.ready || !state.collab.userId || !fbDb) {
-        showToast('ระบบแชร์ยังไม่พร้อม กรุณารอสักครู่');
-        return;
-      }
+      ensureLocalUserId();
       if (!state.pdfArrayBuffer) {
         showToast('กรุณาเปิดไฟล์ PDF แปลนงานก่อนสร้างห้องแชร์');
         return;
       }
-      try {
-        const pdfBase64 = arrayBufferToBase64(state.pdfArrayBuffer);
-        if (pdfBase64.length > 920000) {
-          showToast('ไฟล์ PDF มีขนาดใหญ่เกินขีดจำกัดการส่งแชร์ออนไลน์ (แนะนำไม่เกิน 650KB)');
-          return;
-        }
-        const roomId = 'ROOM-' + Math.random().toString(36).substring(2, 6).toUpperCase();
-        const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', roomId);
+      const roomId = 'ROOM-' + Math.random().toString(36).substring(2, 6).toUpperCase();
+      state.collab.hostId = state.collab.userId;
 
-        await setDoc(roomRef, sanitizeForCloud({
-          roomId,
-          hostId: state.collab.userId,
-          pdfFileName: state.pdfFileName || 'shared.pdf',
-          pdfBase64,
-          pageScales: state.pageScales,
-          countCatalog: state.countCatalog,
-          zones: state.zones,
-          floors: state.floors,
-          subDivs: state.subDivs,
+      if (state.collab.transport === 'firebase' && fbDb) {
+        try {
+          const pdfBase64 = arrayBufferToBase64(state.pdfArrayBuffer);
+          if (pdfBase64.length > 920000) {
+            showToast('ไฟล์ PDF มีขนาดใหญ่เกินขีดจำกัดการส่งแชร์ออนไลน์ (แนะนำไม่เกิน 650KB)');
+            return;
+          }
+          const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', roomId);
+          await setDoc(roomRef, {
+            ...buildCurrentRoomPayload(roomId),
+            createdAt: Date.now()
+          });
+
+          for (const ann of state.annotations) {
+            if (!ann.createdAt) ann.createdAt = Date.now();
+            await syncAnnotationToCloud(ann);
+          }
+
+          attachRoomListeners(roomId, true);
+          showToast(`สร้างห้องแชร์ ${roomId} สำเร็จ! ส่งรหัสห้องให้เพื่อนเข้าร่วมได้ทันที`);
+        } catch (err) {
+          console.error('Create room error:', err);
+          showToast('ไม่สามารถสร้างห้องแชร์ได้: ' + (err.message || err));
+        }
+      } else {
+        const roomData = {
+          ...buildCurrentRoomPayload(roomId),
           createdAt: Date.now()
-        }));
-
-        for (const ann of state.annotations) {
-          if (!ann.createdAt) ann.createdAt = Date.now();
-          await syncAnnotationToCloud(ann);
-        }
-
+        };
+        localRoomsStore.set(roomId, roomData);
         attachRoomListeners(roomId, true);
-        showToast(`สร้างห้องแชร์ ${roomId} สำเร็จ! ส่งรหัสห้องให้เพื่อนเข้าร่วมได้ทันที`);
-      } catch (err) {
-        console.error('Create room error:', err);
-        showToast('ไม่สามารถสร้างห้องแชร์ได้: ' + (err.message || err));
+        if (state.collab.broadcastChannel) {
+          state.collab.broadcastChannel.postMessage({
+            type: 'ROOM_CREATE',
+            senderId: state.collab.userId,
+            roomId,
+            roomData
+          });
+          for (const ann of state.annotations) {
+            if (!ann.createdAt) ann.createdAt = Date.now();
+            await syncAnnotationToCloud(ann);
+          }
+        }
+        showToast(`สร้างห้องแชร์ ${roomId} (โหมดแท็บเดียวกัน) สำเร็จ! เปิดแท็บใหม่ในเบราว์เซอร์เดียวกันเพื่อทดสอบเข้าร่วมได้ทันที`);
       }
     }
 
     async function joinCollaborativeRoom() {
-      if (!state.collab.ready || !state.collab.userId || !fbDb) {
-        showToast('ระบบแชร์ยังไม่พร้อม กรุณารอสักครู่');
-        return;
-      }
+      ensureLocalUserId();
       const rawCode = (document.getElementById('inputJoinRoomCode').value || '').trim().toUpperCase();
       if (!rawCode) {
         showToast('กรุณากรอกรหัสห้องแชร์');
         return;
       }
-      try {
-        const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', rawCode);
-        const snap = await getDoc(roomRef);
-        if (!snap.exists()) {
-          showToast(`ไม่พบรหัสห้อง "${rawCode}" กรุณาตรวจสอบอีกครั้ง`);
-          return;
+
+      if (state.collab.transport === 'firebase' && fbDb) {
+        try {
+          const roomRef = doc(fbDb, 'artifacts', appId, 'public', 'data', 'hiroisho_rooms', rawCode);
+          const snap = await getDoc(roomRef);
+          if (!snap.exists()) {
+            showToast(`ไม่พบรหัสห้อง "${rawCode}" กรุณาตรวจสอบอีกครั้ง`);
+            return;
+          }
+          const data = snap.data();
+          const isHost = data.hostId === state.collab.userId;
+          attachRoomListeners(rawCode, isHost);
+          await applyIncomingRoomState(data);
+          document.getElementById('shareModal').classList.add('hidden');
+          showToast(isHost ? `กลับเข้าห้อง ${rawCode} ในฐานะเจ้าของหลัก` : `เข้าร่วมห้อง ${rawCode} ในฐานะผู้ร่วมงานสำเร็จ`);
+        } catch (err) {
+          console.error('Join room error:', err);
+          showToast('ไม่สามารถเข้าร่วมห้องได้: ' + (err.message || err));
         }
-        const data = snap.data();
-        const isHost = data.hostId === state.collab.userId;
+      } else {
+        const cached = localRoomsStore.get(rawCode);
+        const isHost = cached ? cached.hostId === state.collab.userId : false;
         attachRoomListeners(rawCode, isHost);
+        if (cached) {
+          await applyIncomingRoomState(cached);
+        }
         document.getElementById('shareModal').classList.add('hidden');
-        showToast(isHost ? `กลับเข้าห้อง ${rawCode} ในฐานะเจ้าของหลัก` : `เข้าร่วมห้อง ${rawCode} ในฐานะผู้ร่วมงานสำเร็จ`);
-      } catch (err) {
-        console.error('Join room error:', err);
-        showToast('ไม่สามารถเข้าร่วมห้องได้: ' + (err.message || err));
+        showToast(`เข้าร่วมห้อง ${rawCode} เรียบร้อย (หากอยู่คนละเครื่องบน GitHub Pages กรุณาตั้งค่า Firebase ก่อน)`);
       }
     }
 
@@ -1947,7 +2186,6 @@
             const tagText = formatAnnotationTagText(ann);
             if (tagText) {
               const tagPos = getAnnotationTagPos(ann);
-              // Standard PDF fonts (Helvetica) support ASCII/Latin reliably; fallback safely for non-ASCII
               const asciiSafe = tagText.replace(/[^\x20-\x7E]/g, '?');
               if (asciiSafe.trim()) {
                 const pdfFontSize = Math.max(2.4, fontSizePx * 0.9);
@@ -2027,11 +2265,40 @@
       });
 
       document.getElementById('btnOpenShareModal').addEventListener('click', () => {
+        ensureLocalUserId();
+        updateShareTransportBadge();
         updateShareRoleUI();
         document.getElementById('shareModal').classList.remove('hidden');
       });
       document.getElementById('btnCloseShareModal').addEventListener('click', () => {
         document.getElementById('shareModal').classList.add('hidden');
+      });
+      document.getElementById('btnSaveFirebaseConfig').addEventListener('click', async () => {
+        const raw = document.getElementById('inputFirebaseConfigJson').value || '';
+        try {
+          const cfg = parseFirebaseConfigInput(raw);
+          if (!cfg) {
+            showToast('กรุณาวาง Firebase Config ก่อนบันทึก');
+            return;
+          }
+          localStorage.setItem(FIREBASE_CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+          document.getElementById('inputFirebaseConfigJson').value = JSON.stringify(cfg, null, 2);
+          await initCollabBackend();
+          if (state.collab.transport === 'firebase') {
+            showToast('บันทึกและเชื่อมต่อ Firebase สำเร็จ! พร้อมแชร์ข้ามเครื่องบน GitHub Pages');
+          }
+        } catch (err) {
+          showToast('รูปแบบ Firebase Config ไม่ถูกต้อง: ' + (err.message || err));
+        }
+      });
+      document.getElementById('btnClearFirebaseConfig').addEventListener('click', async () => {
+        try { localStorage.removeItem(FIREBASE_CONFIG_STORAGE_KEY); } catch (_) {}
+        document.getElementById('inputFirebaseConfigJson').value = '';
+        fbDb = null;
+        fbAuth = null;
+        state.collab.transport = 'local';
+        updateShareTransportBadge();
+        showToast('ล้างค่า Firebase Config แล้ว');
       });
       document.getElementById('btnCreateShareRoom').addEventListener('click', createCollaborativeRoom);
       document.getElementById('btnJoinShareRoom').addEventListener('click', joinCollaborativeRoom);
@@ -2409,7 +2676,6 @@
           const eq = state.countCatalog.find(item => item.id === state.activeEquipId) || state.countCatalog[0];
           if (!eq) return;
 
-          // Prevent duplicate equipment count at the same spot in shared rooms (or same spot count)
           const existingDup = findDuplicateEquipmentCount(pdfPt, eq.id, eq.code);
           if (existingDup) {
             openDuplicateCountModal(existingDup);
@@ -2531,7 +2797,7 @@
           return;
         }
 
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') {
           if (e.key === 'Enter' && e.target.id === 'inputRiserHeight') {
             e.preventDefault();
             confirmRiserPlacement();
