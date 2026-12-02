@@ -730,7 +730,43 @@
       } catch (_) {}
     }
 
-    const initialPersisted = loadPersistedCatalogs();
+    async function persistEquipmentCatalogGlobal() {
+      savePersistedCatalogs();
+      if (!state.collab || !state.collab.db) return;
+      try {
+        const globalRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'global_catalogs', 'shared_equipment_catalog');
+        await setDoc(globalRef, {
+          countCatalog: state.countCatalog,
+          updatedAt: Date.now(),
+          updatedBy: state.collab.userId || 'unknown'
+        }, { merge: true });
+      } catch (_) {}
+    }
+
+    function subscribeToGlobalEquipmentCatalog() {
+      if (!state.collab || !state.collab.db) return;
+      if (state.collab.unsubCatalogs) {
+        state.collab.unsubCatalogs();
+        state.collab.unsubCatalogs = null;
+      }
+      try {
+        const globalRef = doc(state.collab.db, 'artifacts', state.collab.appId, 'public', 'data', 'global_catalogs', 'shared_equipment_catalog');
+        state.collab.unsubCatalogs = onSnapshot(globalRef, (snap) => {
+          if (!snap.exists()) return;
+          const data = snap.data();
+          if (Array.isArray(data.countCatalog) && data.countCatalog.length > 0) {
+            state.countCatalog = data.countCatalog;
+            if (!state.countCatalog.some(x => x.id === state.activeEquipId)) {
+              state.activeEquipId = state.countCatalog[0].id;
+            }
+            savePersistedCatalogs();
+            renderCountCatalog();
+          }
+        });
+      } catch (_) {}
+    }
+
+    const persistedCatalogs = loadPersistedCatalogs();
 
     const state = {
       pdfDoc: null,
@@ -739,10 +775,10 @@
       currentPage: 1,
       totalPages: 1,
       pageRendering: false,
-      pdfCanvas: document.createElement('canvas'),
       pdfPageWidth: 0,
       pdfPageHeight: 0,
       pdfRenderScale: 1,
+      pdfCanvas: document.createElement('canvas'),
       zoom: 1,
       panX: 40,
       panY: 40,
@@ -750,28 +786,30 @@
       panStartX: 0,
       panStartY: 0,
       mode: 'count',
-      activeColor: COLOR_PALETTE[0],
-      zones: ['本体', '別館', '外構'],
-      floors: ['1F', '2F', '3F', 'RF', 'B1F'],
-      subDivs: ['屋内', '屋外', '共用部'],
+      activeColor: '#dc2626',
+      zones: ['本体', '別棟'],
+      floors: ['B1F', '1F', '2F', '3F', 'RF'],
+      subDivs: ['屋内', '屋外', '幹線'],
       activeZone: '本体',
       activeFloor: '1F',
       activeSubDiv: '屋内',
-      countCatalog: Array.isArray(initialPersisted?.countCatalog) && initialPersisted.countCatalog.length > 0
-        ? initialPersisted.countCatalog
+      countCatalog: (persistedCatalogs && Array.isArray(persistedCatalogs.countCatalog) && persistedCatalogs.countCatalog.length > 0)
+        ? persistedCatalogs.countCatalog
         : JSON.parse(JSON.stringify(DEFAULT_CATALOG)),
+      activeEquipId: (persistedCatalogs && Array.isArray(persistedCatalogs.countCatalog) && persistedCatalogs.countCatalog[0])
+        ? persistedCatalogs.countCatalog[0].id
+        : 'eq1',
       activeEquipGroup: 'ALL',
       equipSearchQuery: '',
-      activeEquipId: (Array.isArray(initialPersisted?.countCatalog) && initialPersisted.countCatalog[0]?.id) || 'eq1',
       editingEquipId: null,
-      cableTypes: Array.isArray(initialPersisted?.cableTypes) && initialPersisted.cableTypes.length > 0
-        ? normalizeFlatStringList(initialPersisted.cableTypes)
+      cableTypes: (persistedCatalogs && Array.isArray(persistedCatalogs.cableTypes) && persistedCatalogs.cableTypes.length > 0)
+        ? normalizeFlatStringList(persistedCatalogs.cableTypes)
         : [...DEFAULT_CABLE_TYPES],
-      cableSizes: Array.isArray(initialPersisted?.cableSizes) && initialPersisted.cableSizes.length > 0
-        ? normalizeFlatStringList(initialPersisted.cableSizes)
+      cableSizes: (persistedCatalogs && Array.isArray(persistedCatalogs.cableSizes) && persistedCatalogs.cableSizes.length > 0)
+        ? normalizeFlatStringList(persistedCatalogs.cableSizes)
         : [...DEFAULT_CABLE_SIZES],
-      conduitTypes: Array.isArray(initialPersisted?.conduitTypes) && initialPersisted.conduitTypes.length > 0
-        ? normalizeFlatStringList(initialPersisted.conduitTypes)
+      conduitTypes: (persistedCatalogs && Array.isArray(persistedCatalogs.conduitTypes) && persistedCatalogs.conduitTypes.length > 0)
+        ? normalizeFlatStringList(persistedCatalogs.conduitTypes)
         : [...DEFAULT_CONDUIT_TYPES],
       activeCableType: 'VVF',
       activeCableSize: '2.0-2C',
@@ -783,7 +821,7 @@
       selectedAnnId: null,
       draggingTagAnnId: null,
       dragTagStartPdf: null,
-      dragTagOrigOffset: { x: 0, y: 0 },
+      dragTagOrigOffset: null,
       currentPolyline: [],
       mousePdfPos: null,
       pendingRiserPos: null,
@@ -791,7 +829,12 @@
       pageScales: {},
       calibMode: false,
       calibPoints: [],
-      layerVisibility: { count: true, horizontal: true, riser: true, tags: true },
+      layerVisibility: {
+        count: true,
+        horizontal: true,
+        riser: true,
+        tags: true
+      },
       stylusPalmReject: false,
       activePointers: new Map(),
       pinchLastDist: null,
@@ -803,12 +846,11 @@
         role: 'solo',
         userId: null,
         db: null,
-        appId: 'hiroisho-default-app',
+        appId: 'hiroisho-collab',
+        bc: null,
         unsubRoom: null,
         unsubAnns: null,
-        unsubCatalogs: null,
-        bc: null,
-        isApplyingRemote: false
+        unsubCatalogs: null
       }
     };
 
@@ -975,6 +1017,7 @@
             transportEl.textContent = '🔥 Firebase Firestore (ข้ามเครื่อง)';
             transportEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
           }
+          subscribeToGlobalEquipmentCatalog();
         } catch (err) {
           console.warn('Firebase init fallback to BroadcastChannel:', err);
           state.collab.db = null;
@@ -1743,6 +1786,7 @@
           state.countCatalog = state.countCatalog.filter(x => x.id !== btn.dataset.del);
           if (state.activeEquipId === btn.dataset.del) state.activeEquipId = state.countCatalog[0].id;
           renderCountCatalog();
+          persistEquipmentCatalogGlobal();
           syncCatalogsToCloud();
         });
       });
@@ -2825,7 +2869,9 @@
         }
         document.getElementById('addEquipModal').classList.add('hidden');
         renderCountCatalog();
+        persistEquipmentCatalogGlobal();
         syncCatalogsToCloud();
+        showToast('บันทึกรายการอุปกรณ์สำหรับใช้งานถัดไปเรียบร้อย');
       });
 
       // Equipment CSV Export / Import
@@ -2855,6 +2901,7 @@
           }
         }
         renderCountCatalog();
+        persistEquipmentCatalogGlobal();
         syncCatalogsToCloud();
         showToast('นำเข้ารายการอุปกรณ์ CSV เรียบร้อย');
         e.target.value = '';
