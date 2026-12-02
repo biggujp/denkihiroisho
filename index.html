@@ -146,33 +146,30 @@
 
       <!-- Panel: Cable & Conduit Settings -->
       <div id="panel-cable" class="hidden space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
-        <div class="font-bold text-slate-700">🔌 ตั้งค่าสายไฟและท่อร้อยสาย</div>
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-700">🔌 ตั้งค่าสายไฟและท่อร้อยสาย</span>
+          <button id="btnOpenCableCatalogModal" type="button" class="text-indigo-600 hover:text-indigo-800 font-bold text-[11px] whitespace-nowrap">⚙ เพิ่ม/ลบรายการ</button>
+        </div>
         <div class="grid grid-cols-2 gap-1.5">
           <div>
-            <label class="block text-[10px] text-slate-500">ชนิดสาย (電線種別)</label>
-            <select id="selectCableType" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold">
-              <option value="VVF">VVF</option>
-              <option value="VVR">VVR</option>
-              <option value="EM-EEF">EM-EEF</option>
-              <option value="IV">IV</option>
-              <option value="CV">CV</option>
-              <option value="CVT">CVT</option>
-              <option value="UTP-CAT6">UTP-CAT6</option>
-            </select>
+            <div class="flex items-center justify-between mb-0.5">
+              <label class="text-[10px] text-slate-500">ชนิดสาย (電線種別)</label>
+              <div class="flex items-center gap-0.5">
+                <button id="btnQuickAddCableType" type="button" class="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 px-1 rounded" title="เพิ่มชนิดสาย">+</button>
+                <button id="btnQuickDelCableType" type="button" class="text-[10px] font-bold text-rose-500 hover:text-rose-700 px-1 rounded" title="ลบชนิดสายที่เลือก">−</button>
+              </div>
+            </div>
+            <select id="selectCableType" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold"></select>
           </div>
           <div>
-            <label class="block text-[10px] text-slate-500">ขนาดสาย (サイズ)</label>
-            <select id="selectCableSize" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold">
-              <option value="1.6-2C">1.6-2C</option>
-              <option value="1.6-3C">1.6-3C</option>
-              <option value="2.0-2C" selected>2.0-2C</option>
-              <option value="2.0-3C">2.0-3C</option>
-              <option value="5.5sq">5.5sq</option>
-              <option value="8sq">8sq</option>
-              <option value="14sq">14sq</option>
-              <option value="22sq">22sq</option>
-              <option value="0.5-4P">0.5-4P</option>
-            </select>
+            <div class="flex items-center justify-between mb-0.5">
+              <label class="text-[10px] text-slate-500">ขนาดสาย (サイズ)</label>
+              <div class="flex items-center gap-0.5">
+                <button id="btnQuickAddCableSize" type="button" class="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 px-1 rounded" title="เพิ่มขนาดสาย">+</button>
+                <button id="btnQuickDelCableSize" type="button" class="text-[10px] font-bold text-rose-500 hover:text-rose-700 px-1 rounded" title="ลบขนาดสายที่เลือก">−</button>
+              </div>
+            </div>
+            <select id="selectCableSize" class="w-full border rounded-lg px-2 py-1 bg-white font-semibold"></select>
           </div>
         </div>
 
@@ -189,24 +186,21 @@
 
         <div class="grid grid-cols-3 gap-1.5">
           <div>
-            <label class="block text-[10px] text-slate-500">ชนิดท่อ (管種)</label>
-            <select id="selectConduitType" class="w-full border rounded-lg px-1.5 py-1 bg-white font-semibold">
-              <option value="PF16">PF16</option>
-              <option value="PF22">PF22</option>
-              <option value="PF28">PF28</option>
-              <option value="VE16">VE16</option>
-              <option value="VE22">VE22</option>
-              <option value="E19">E19</option>
-              <option value="E25">E25</option>
-              <option value="G22">G22</option>
-            </select>
+            <div class="flex items-center justify-between mb-0.5">
+              <label class="text-[10px] text-slate-500">ชนิดท่อ (管種)</label>
+              <div class="flex items-center">
+                <button id="btnQuickAddConduitType" type="button" class="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 px-0.5 rounded" title="เพิ่มชนิดท่อ">+</button>
+                <button id="btnQuickDelConduitType" type="button" class="text-[10px] font-bold text-rose-500 hover:text-rose-700 px-0.5 rounded" title="ลบชนิดท่อที่เลือก">−</button>
+              </div>
+            </div>
+            <select id="selectConduitType" class="w-full border rounded-lg px-1.5 py-1 bg-white font-semibold"></select>
           </div>
           <div>
-            <label class="block text-[10px] text-slate-500">วิธีเดินท่อ (配管)</label>
+            <label class="block text-[10px] text-slate-500 mb-0.5">วิธีเดินท่อ (配管)</label>
             <select id="selectConduitMethod" class="w-full border rounded-lg px-1.5 py-1 bg-white font-semibold"></select>
           </div>
           <div>
-            <label class="block text-[10px] text-slate-500">จำนวนท่อ (本数)</label>
+            <label class="block text-[10px] text-slate-500 mb-0.5">จำนวนท่อ (本数)</label>
             <input id="inputConduitCount" type="number" min="0" value="0" class="w-full border rounded-lg px-1.5 py-1 bg-white font-semibold" />
           </div>
         </div>
@@ -390,6 +384,42 @@
             <button id="btnAddSubDiv" type="button" class="bg-indigo-600 text-white font-bold px-2.5 py-1 rounded-lg shrink-0">+</button>
           </div>
           <div id="listSubDivs" class="space-y-1 max-h-40 overflow-y-auto"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2.5: Cable Type / Cable Size / Conduit Type Manager -->
+  <div id="cableCatalogModal" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h3 class="font-bold text-base text-slate-800">🔌 จัดการรายการ ชนิดสาย / ขนาดสาย / ชนิดท่อ</h3>
+        <button id="btnCloseCableCatalogModal" type="button" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div class="border rounded-xl p-2.5 space-y-2">
+          <div class="font-bold text-slate-700">ชนิดสาย (電線種別)</div>
+          <div class="flex items-center gap-1">
+            <input id="inputNewCableType" type="text" placeholder="เช่น VVF, CV..." class="flex-1 min-w-0 border rounded-lg px-2 py-1" />
+            <button id="btnAddCableType" type="button" class="bg-indigo-600 text-white font-bold px-2.5 py-1 rounded-lg shrink-0">+</button>
+          </div>
+          <div id="listCableTypes" class="space-y-1 max-h-48 overflow-y-auto"></div>
+        </div>
+        <div class="border rounded-xl p-2.5 space-y-2">
+          <div class="font-bold text-slate-700">ขนาดสาย (サイズ)</div>
+          <div class="flex items-center gap-1">
+            <input id="inputNewCableSize" type="text" placeholder="เช่น 2.0-2C, 38sq..." class="flex-1 min-w-0 border rounded-lg px-2 py-1" />
+            <button id="btnAddCableSize" type="button" class="bg-indigo-600 text-white font-bold px-2.5 py-1 rounded-lg shrink-0">+</button>
+          </div>
+          <div id="listCableSizes" class="space-y-1 max-h-48 overflow-y-auto"></div>
+        </div>
+        <div class="border rounded-xl p-2.5 space-y-2">
+          <div class="font-bold text-slate-700">ชนิดท่อ (管種)</div>
+          <div class="flex items-center gap-1">
+            <input id="inputNewConduitType" type="text" placeholder="เช่น PF16, VE22..." class="flex-1 min-w-0 border rounded-lg px-2 py-1" />
+            <button id="btnAddConduitType" type="button" class="bg-indigo-600 text-white font-bold px-2.5 py-1 rounded-lg shrink-0">+</button>
+          </div>
+          <div id="listConduitTypes" class="space-y-1 max-h-48 overflow-y-auto"></div>
         </div>
       </div>
     </div>
@@ -611,6 +641,10 @@
     const CABLE_METHODS = ['ｺ', 'ｶ', 'PF', 'ｻ', 'ﾗ', 'ﾄﾞ'];
     const CONDUIT_METHODS = ['ｲ', 'ﾛ', 'ﾛﾄ', 'ﾄﾞ'];
 
+    const DEFAULT_CABLE_TYPES = ['VVF', 'VVR', 'EM-EEF', 'IV', 'CV', 'CVT', 'UTP-CAT6'];
+    const DEFAULT_CABLE_SIZES = ['1.6-2C', '1.6-3C', '2.0-2C', '2.0-3C', '5.5sq', '8sq', '14sq', '22sq', '0.5-4P'];
+    const DEFAULT_CONDUIT_TYPES = ['PF16', 'PF22', 'PF28', 'VE16', 'VE22', 'E19', 'E25', 'G22'];
+
     const DEFAULT_CATALOG = [
       { id: 'eq1', group: 'ｺﾝｾﾝﾄ', code: '2E', name: 'ｺﾝｾﾝﾄ', spec1: '2P15AEx2', spec2: '新金属P', spec3: '' },
       { id: 'eq2', group: 'ｺﾝｾﾝﾄ', code: 'WP', name: '防雨ｺﾝｾﾝﾄ', spec1: '2P15AEx2', spec2: '露出', spec3: '' },
@@ -649,6 +683,9 @@
       activeEquipGroup: 'ALL',
       activeEquipId: 'eq1',
       editingEquipId: null,
+      cableTypes: [...DEFAULT_CABLE_TYPES],
+      cableSizes: [...DEFAULT_CABLE_SIZES],
+      conduitTypes: [...DEFAULT_CONDUIT_TYPES],
       activeCableType: 'VVF',
       activeCableSize: '2.0-2C',
       activeWiringMethod: 'ｺ',
@@ -724,7 +761,6 @@
       if (!trimmed) return null;
       const objMatch = trimmed.match(/\{[\s\S]*\}/);
       const rawObj = objMatch ? objMatch[0] : trimmed;
-      // Convert JS object literal keys (e.g. apiKey: "...") to valid JSON keys
       const normalizedJson = rawObj
         .replace(/\/\/[^\n]*/g, '')
         .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -944,6 +980,9 @@
         pdfBase64: state.pdfArrayBuffer ? arrayBufferToBase64(state.pdfArrayBuffer) : null,
         pageScales: state.pageScales,
         countCatalog: state.countCatalog,
+        cableTypes: state.cableTypes,
+        cableSizes: state.cableSizes,
+        conduitTypes: state.conduitTypes,
         zones: state.zones,
         floors: state.floors,
         subDivs: state.subDivs,
@@ -961,11 +1000,15 @@
       if (Array.isArray(data.floors)) state.floors = data.floors;
       if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
       if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
+      if (Array.isArray(data.cableTypes)) state.cableTypes = data.cableTypes;
+      if (Array.isArray(data.cableSizes)) state.cableSizes = data.cableSizes;
+      if (Array.isArray(data.conduitTypes)) state.conduitTypes = data.conduitTypes;
       if (data.pageScales) {
         state.pageScales = data.pageScales;
         updateScaleIndicator();
       }
       syncZoneFloorDropdowns();
+      syncCableDropdowns();
       renderCountCatalog();
 
       if (!state.collab.isHost && data.pdfBase64 && state.collab.pdfLoadedForRoom !== data.roomId) {
@@ -1026,6 +1069,9 @@
           await updateDoc(roomRef, sanitizeForCloud({
             pageScales: state.pageScales,
             countCatalog: state.countCatalog,
+            cableTypes: state.cableTypes,
+            cableSizes: state.cableSizes,
+            conduitTypes: state.conduitTypes,
             zones: state.zones,
             floors: state.floors,
             subDivs: state.subDivs,
@@ -1544,10 +1590,56 @@
     }
 
     function syncCableDropdowns() {
+      if (!Array.isArray(state.cableTypes) || state.cableTypes.length === 0) state.cableTypes = [...DEFAULT_CABLE_TYPES];
+      if (!Array.isArray(state.cableSizes) || state.cableSizes.length === 0) state.cableSizes = [...DEFAULT_CABLE_SIZES];
+      if (!Array.isArray(state.conduitTypes) || state.conduitTypes.length === 0) state.conduitTypes = [...DEFAULT_CONDUIT_TYPES];
+
+      if (!state.cableTypes.includes(state.activeCableType)) state.activeCableType = state.cableTypes[0];
+      if (!state.cableSizes.includes(state.activeCableSize)) state.activeCableSize = state.cableSizes[0];
+      if (!state.conduitTypes.includes(state.activeConduitType)) state.activeConduitType = state.conduitTypes[0];
+
+      const ctSel = document.getElementById('selectCableType');
+      const csSel = document.getElementById('selectCableSize');
+      const ptSel = document.getElementById('selectConduitType');
       const wSel = document.getElementById('selectWiringMethod');
       const cSel = document.getElementById('selectConduitMethod');
-      wSel.innerHTML = CABLE_METHODS.map(m => `<option value="${m}" ${m === state.activeWiringMethod ? 'selected' : ''}>${m}</option>`).join('');
-      cSel.innerHTML = CONDUIT_METHODS.map(m => `<option value="${m}" ${m === state.activeConduitMethod ? 'selected' : ''}>${m}</option>`).join('');
+
+      if (ctSel) ctSel.innerHTML = state.cableTypes.map(t => `<option value="${t}" ${t === state.activeCableType ? 'selected' : ''}>${t}</option>`).join('');
+      if (csSel) csSel.innerHTML = state.cableSizes.map(s => `<option value="${s}" ${s === state.activeCableSize ? 'selected' : ''}>${s}</option>`).join('');
+      if (ptSel) ptSel.innerHTML = state.conduitTypes.map(p => `<option value="${p}" ${p === state.activeConduitType ? 'selected' : ''}>${p}</option>`).join('');
+      if (wSel) wSel.innerHTML = CABLE_METHODS.map(m => `<option value="${m}" ${m === state.activeWiringMethod ? 'selected' : ''}>${m}</option>`).join('');
+      if (cSel) cSel.innerHTML = CONDUIT_METHODS.map(m => `<option value="${m}" ${m === state.activeConduitMethod ? 'selected' : ''}>${m}</option>`).join('');
+    }
+
+    function renderCableCatalogLists() {
+      const renderList = (elId, arr, type) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        el.innerHTML = arr.map((val, idx) => `
+          <div class="flex items-center justify-between bg-slate-50 border rounded px-2 py-1">
+            <span class="font-mono font-semibold text-slate-700">${val}</span>
+            <button type="button" data-idx="${idx}" class="text-rose-500 hover:text-rose-700 font-bold" title="ลบรายการ">✕</button>
+          </div>
+        `).join('');
+        el.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (arr.length <= 1) {
+              showToast('ต้องมีอย่างน้อย 1 รายการ');
+              return;
+            }
+            arr.splice(Number(btn.dataset.idx), 1);
+            if (type === 'cableType') state.activeCableType = arr[0];
+            if (type === 'cableSize') state.activeCableSize = arr[0];
+            if (type === 'conduitType') state.activeConduitType = arr[0];
+            renderCableCatalogLists();
+            syncCableDropdowns();
+            syncRoomMetaToCloud();
+          });
+        });
+      };
+      renderList('listCableTypes', state.cableTypes, 'cableType');
+      renderList('listCableSizes', state.cableSizes, 'cableSize');
+      renderList('listConduitTypes', state.conduitTypes, 'conduitType');
     }
 
     function renderColorPalette() {
@@ -1963,6 +2055,9 @@
         floors: state.floors,
         subDivs: state.subDivs,
         countCatalog: state.countCatalog,
+        cableTypes: state.cableTypes,
+        cableSizes: state.cableSizes,
+        conduitTypes: state.conduitTypes,
         annotations: state.annotations
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -1983,9 +2078,13 @@
         if (Array.isArray(data.floors)) state.floors = data.floors;
         if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
         if (Array.isArray(data.countCatalog)) state.countCatalog = data.countCatalog;
+        if (Array.isArray(data.cableTypes)) state.cableTypes = data.cableTypes;
+        if (Array.isArray(data.cableSizes)) state.cableSizes = data.cableSizes;
+        if (Array.isArray(data.conduitTypes)) state.conduitTypes = data.conduitTypes;
         if (data.pageScales) state.pageScales = data.pageScales;
         if (Array.isArray(data.annotations)) state.annotations = data.annotations;
         syncZoneFloorDropdowns();
+        syncCableDropdowns();
         renderCountCatalog();
         if (data.pdfBase64) {
           const buf = base64ToArrayBuffer(data.pdfBase64);
@@ -2394,6 +2493,94 @@
           syncZoneFloorDropdowns();
           syncRoomMetaToCloud();
         }
+      });
+
+      // Cable & Conduit Catalog Management (Add/Delete)
+      document.getElementById('btnOpenCableCatalogModal').addEventListener('click', () => {
+        renderCableCatalogLists();
+        document.getElementById('cableCatalogModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseCableCatalogModal').addEventListener('click', () => {
+        document.getElementById('cableCatalogModal').classList.add('hidden');
+      });
+
+      document.getElementById('btnAddCableType').addEventListener('click', () => {
+        const v = toHalfWidthKatakana(document.getElementById('inputNewCableType').value.trim());
+        if (v && !state.cableTypes.includes(v)) {
+          state.cableTypes.push(v);
+          state.activeCableType = v;
+          document.getElementById('inputNewCableType').value = '';
+          renderCableCatalogLists();
+          syncCableDropdowns();
+          syncRoomMetaToCloud();
+        }
+      });
+      document.getElementById('btnAddCableSize').addEventListener('click', () => {
+        const v = toHalfWidthKatakana(document.getElementById('inputNewCableSize').value.trim());
+        if (v && !state.cableSizes.includes(v)) {
+          state.cableSizes.push(v);
+          state.activeCableSize = v;
+          document.getElementById('inputNewCableSize').value = '';
+          renderCableCatalogLists();
+          syncCableDropdowns();
+          syncRoomMetaToCloud();
+        }
+      });
+      document.getElementById('btnAddConduitType').addEventListener('click', () => {
+        const v = toHalfWidthKatakana(document.getElementById('inputNewConduitType').value.trim());
+        if (v && !state.conduitTypes.includes(v)) {
+          state.conduitTypes.push(v);
+          state.activeConduitType = v;
+          document.getElementById('inputNewConduitType').value = '';
+          renderCableCatalogLists();
+          syncCableDropdowns();
+          syncRoomMetaToCloud();
+        }
+      });
+
+      document.getElementById('btnQuickAddCableType').addEventListener('click', () => {
+        renderCableCatalogLists();
+        document.getElementById('cableCatalogModal').classList.remove('hidden');
+        document.getElementById('inputNewCableType').focus();
+      });
+      document.getElementById('btnQuickDelCableType').addEventListener('click', () => {
+        if (state.cableTypes.length <= 1) { showToast('ต้องมีชนิดสายอย่างน้อย 1 รายการ'); return; }
+        const removed = state.activeCableType;
+        state.cableTypes = state.cableTypes.filter(x => x !== removed);
+        state.activeCableType = state.cableTypes[0];
+        syncCableDropdowns();
+        syncRoomMetaToCloud();
+        showToast(`ลบชนิดสาย "${removed}" เรียบร้อย`);
+      });
+
+      document.getElementById('btnQuickAddCableSize').addEventListener('click', () => {
+        renderCableCatalogLists();
+        document.getElementById('cableCatalogModal').classList.remove('hidden');
+        document.getElementById('inputNewCableSize').focus();
+      });
+      document.getElementById('btnQuickDelCableSize').addEventListener('click', () => {
+        if (state.cableSizes.length <= 1) { showToast('ต้องมีขนาดสายอย่างน้อย 1 รายการ'); return; }
+        const removed = state.activeCableSize;
+        state.cableSizes = state.cableSizes.filter(x => x !== removed);
+        state.activeCableSize = state.cableSizes[0];
+        syncCableDropdowns();
+        syncRoomMetaToCloud();
+        showToast(`ลบขนาดสาย "${removed}" เรียบร้อย`);
+      });
+
+      document.getElementById('btnQuickAddConduitType').addEventListener('click', () => {
+        renderCableCatalogLists();
+        document.getElementById('cableCatalogModal').classList.remove('hidden');
+        document.getElementById('inputNewConduitType').focus();
+      });
+      document.getElementById('btnQuickDelConduitType').addEventListener('click', () => {
+        if (state.conduitTypes.length <= 1) { showToast('ต้องมีชนิดท่ออย่างน้อย 1 รายการ'); return; }
+        const removed = state.activeConduitType;
+        state.conduitTypes = state.conduitTypes.filter(x => x !== removed);
+        state.activeConduitType = state.conduitTypes[0];
+        syncCableDropdowns();
+        syncRoomMetaToCloud();
+        showToast(`ลบชนิดท่อ "${removed}" เรียบร้อย`);
       });
 
       document.querySelectorAll('.tool-btn').forEach(btn => {
