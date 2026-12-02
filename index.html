@@ -815,7 +815,7 @@
 
       zones: ['本体', '別棟', '外構'],
       floors: ['B1F', '1F', '2F', '3F', 'RF'],
-      subDivs: ['屋内', '屋外', '天井内', '床下'],
+      subDivs: ['屋内', '屋外'],
       activeZone: '本体',
       activeFloor: '1F',
       activeSubDiv: '屋内',
@@ -3415,6 +3415,9 @@
           zones: state.zones,
           floors: state.floors,
           subDivs: state.subDivs,
+          activeZone: state.activeZone,
+          activeFloor: state.activeFloor,
+          activeSubDiv: state.activeSubDiv,
           countCatalog: state.countCatalog,
           cableTypes: state.cableTypes,
           cableSizes: state.cableSizes,
@@ -3464,10 +3467,14 @@
           if (Array.isArray(data.zones)) state.zones = data.zones;
           if (Array.isArray(data.floors)) state.floors = data.floors;
           if (Array.isArray(data.subDivs)) state.subDivs = data.subDivs;
+          if (typeof data.activeZone === 'string' && state.zones.includes(data.activeZone)) state.activeZone = data.activeZone;
+          if (typeof data.activeFloor === 'string' && state.floors.includes(data.activeFloor)) state.activeFloor = data.activeFloor;
+          if (typeof data.activeSubDiv === 'string' && state.subDivs.includes(data.activeSubDiv)) state.activeSubDiv = data.activeSubDiv;
           if (data.pageScales) state.pageScales = data.pageScales;
           if (Array.isArray(data.annotations)) state.annotations = data.annotations;
           applyRemoteCatalogs(data);
           syncZoneFloorDropdowns();
+          renderZoneManagerLists();
 
           if (state.pdfDocuments.length > 0) {
             const targetDocId = state.pdfDocuments.some(d => d.id === data.activeDocId) ? data.activeDocId : state.pdfDocuments[0].id;
