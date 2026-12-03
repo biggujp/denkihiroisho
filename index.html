@@ -121,9 +121,22 @@
       </div>
 
       <!-- Color Palette -->
-      <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
-        <span class="font-semibold text-slate-600 text-[11px]">สีเส้น/สัญลักษณ์:</span>
-        <div id="colorPalette" class="flex items-center gap-1.5"></div>
+      <div class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 space-y-1.5">
+        <div class="flex items-center justify-between gap-1">
+          <span class="font-semibold text-slate-600 text-[11px] shrink-0">สีเส้น/สัญลักษณ์:</span>
+          <div id="colorPalette" class="flex items-center flex-wrap justify-end gap-1"></div>
+        </div>
+        <div class="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/80">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <label for="inputCustomRgbColor" class="text-[10px] font-semibold text-slate-600 whitespace-nowrap cursor-pointer">🎨 สี RGB:</label>
+            <input id="inputCustomRgbColor" type="color" value="#dc2626" class="w-6 h-5 p-0 border border-slate-300 rounded cursor-pointer bg-transparent shrink-0" title="เลือกสี Custom RGB" />
+            <span id="customRgbHexLabel" class="font-mono text-[10px] text-slate-600 uppercase">#DC2626</span>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="btnAddFavoriteColor" type="button" class="bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 font-bold px-2 py-0.5 rounded-md text-[10px] whitespace-nowrap" title="บันทึกสีปัจจุบันไว้ในสีที่ชอบ (Favorite)">★ เพิ่มสีโปรด</button>
+            <button id="btnRemoveFavoriteColor" type="button" class="hidden bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-800 font-bold px-1.5 py-0.5 rounded-md text-[10px] whitespace-nowrap" title="ลบสีโปรดที่เลือกอยู่">✕ ลบสีโปรด</button>
+          </div>
+        </div>
       </div>
 
       <!-- Panel: Equipment Count Catalog -->
@@ -314,8 +327,8 @@
         <div id="polylineTouchBar" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 text-white px-3 py-1.5 rounded-full shadow-xl border border-slate-700 flex items-center gap-2 text-xs">
           <span class="font-semibold text-amber-300">📏 กำลังลากเส้น:</span>
           <button id="btnTouchUndoVertex" type="button" class="bg-slate-700 hover:bg-slate-600 px-2.5 py-1 rounded-full font-semibold whitespace-nowrap">↩ ถอย 1 จุด</button>
+          <button id="btnTouchAddRiser" type="button" class="bg-emerald-600 hover:bg-emerald-500 px-3 py-1 rounded-full font-bold whitespace-nowrap">↕️ แนวดิ่ง</button>
           <button id="btnTouchFinishHorizOnly" type="button" class="bg-sky-600 hover:bg-sky-500 px-2.5 py-1 rounded-full font-bold whitespace-nowrap">✔ จบเส้น</button>
-          <button id="btnTouchFinishHorizRiser" type="button" class="bg-emerald-600 hover:bg-emerald-500 px-3 py-1 rounded-full font-bold whitespace-nowrap">✔ จบเส้น + แนวดิ่ง</button>
         </div>
 
         <!-- Empty State Overlay -->
@@ -397,6 +410,49 @@
           <input id="inputCalibMeters" type="number" step="0.01" min="0.01" placeholder="เช่น 5.00" class="flex-1 border rounded-lg px-2.5 py-1.5 font-bold" />
           <button id="btnApplyCalib" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">คำนวณสเกล</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 1.5: Page Change Confirm Floor & Scale Modal -->
+  <div id="pageChangeSetupModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border-2 border-indigo-600 space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h3 id="pageChangeSetupTitle" class="font-bold text-base text-slate-800">📐 ตรวจสอบชั้น (階) และมาตราส่วน (Scale) ของหน้านี้</h3>
+        <button id="btnClosePageChangeSetup" type="button" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      </div>
+      <p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+        กรุณาตรวจสอบและเลือก <b>ชั้น (階)</b> และ <b>มาตราส่วน (Scale)</b> ของหน้า PDF นี้ก่อนเริ่มถอดแบบ เพื่อป้องกันการลืมเปลี่ยนค่าเมื่อเปลี่ยนหน้า
+      </p>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">棟 (อาคาร)</label>
+          <select id="selectPageSetupZone" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-bold text-slate-800"></select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-semibold text-indigo-700 mb-0.5">階 (ชั้น) *</label>
+          <select id="selectPageSetupFloor" class="w-full border-2 border-indigo-500 rounded-lg px-2 py-1.5 bg-indigo-50/40 font-bold text-indigo-900"></select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">区分け (พื้นที่)</label>
+          <select id="selectPageSetupSubDiv" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-bold text-slate-800"></select>
+        </div>
+      </div>
+      <div class="border-t pt-2 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-700">📏 มาตราส่วน (Scale) ของหน้านี้:</span>
+          <span id="pageSetupCurrentScaleBadge" class="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">1:100</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="font-bold">1 :</span>
+          <input id="inputPageSetupScaleDenom" type="number" min="1" value="100" class="flex-1 border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-800" />
+          <button id="btnPageSetupCalib2Pt" type="button" class="bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-2.5 py-1.5 rounded-lg whitespace-nowrap">📍 วัด 2 จุดบนแบบ</button>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t">
+        <button id="btnConfirmPageChangeSetup" type="button" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 rounded-xl shadow">
+          ✔ ยืนยันชั้นและสเกลของหน้านี้
+        </button>
       </div>
     </div>
   </div>
@@ -690,6 +746,31 @@
       '#dc2626', '#2563eb', '#16a34a', '#d97706',
       '#7c3aed', '#db2777', '#0891b2', '#475569'
     ];
+    const FAVORITE_COLORS_STORAGE_KEY = 'hiroisho_favorite_colors_v1';
+
+    function normalizeHexColor(hex) {
+      const s = String(hex || '').trim().toLowerCase();
+      return /^#[0-9a-f]{6}$/.test(s) ? s : '#dc2626';
+    }
+
+    function loadFavoriteColors() {
+      try {
+        const raw = localStorage.getItem(FAVORITE_COLORS_STORAGE_KEY);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) {
+            return Array.from(new Set(arr.map(normalizeHexColor)));
+          }
+        }
+      } catch (e) {}
+      return [];
+    }
+
+    function saveFavoriteColors(arr) {
+      try {
+        localStorage.setItem(FAVORITE_COLORS_STORAGE_KEY, JSON.stringify(arr));
+      } catch (e) {}
+    }
 
     const CABLE_METHODS = ['ｺ', 'ｶ', 'PF', 'ｻ', 'ﾗ', 'ﾄﾞ'];
     const CONDUIT_METHODS = ['ｲ', 'ﾛ', 'ﾛﾄ', 'ﾄﾞ'];
@@ -822,6 +903,7 @@
 
       mode: 'count',
       activeColor: COLOR_PALETTE[0],
+      favoriteColors: loadFavoriteColors(),
 
       countCatalog: persistedCatalogs.countCatalog,
       activeEquipId: persistedCatalogs.countCatalog[0]?.id || 'eq_1',
@@ -840,6 +922,7 @@
       activeRiserDir: '↑',
 
       pageScales: {},
+      pageFloors: {},
       calibMode: false,
       calibPoints: [],
 
@@ -926,7 +1009,7 @@
       if (delBtn) delBtn.classList.toggle('hidden', state.pdfDocuments.length <= 1);
     }
 
-    async function switchActivePdfDocument(docId, targetPage = 1, preserveView = false) {
+    async function switchActivePdfDocument(docId, targetPage = 1, preserveView = false, opts = {}) {
       const docObj = state.pdfDocuments.find(d => d.id === docId);
       if (!docObj) return;
       if (!docObj.pdfDoc && docObj.arrayBuffer) {
@@ -948,6 +1031,53 @@
       await renderPdfPage(state.currentPage);
       renderCountCatalog();
       if (!preserveView) fitPageToViewport();
+      if (!opts.skipPageSetupPrompt) {
+        openPageChangeSetupModal();
+      }
+    }
+
+    function openPageChangeSetupModal() {
+      if (!state.pdfDoc) return;
+      const modal = document.getElementById('pageChangeSetupModal');
+      if (!modal) return;
+      const key = getScaleKey(state.activeDocId, state.currentPage);
+      const savedMeta = state.pageFloors[key];
+      if (savedMeta) {
+        if (savedMeta.zone && state.zones.includes(savedMeta.zone)) state.activeZone = savedMeta.zone;
+        if (savedMeta.floor && state.floors.includes(savedMeta.floor)) state.activeFloor = savedMeta.floor;
+        if (savedMeta.subDiv && state.subDivs.includes(savedMeta.subDiv)) state.activeSubDiv = savedMeta.subDiv;
+        syncZoneFloorDropdowns();
+      }
+
+      const zSel = document.getElementById('selectPageSetupZone');
+      const fSel = document.getElementById('selectPageSetupFloor');
+      const sSel = document.getElementById('selectPageSetupSubDiv');
+      if (zSel) {
+        zSel.innerHTML = state.zones.map(z => `<option value="${z}">${z}</option>`).join('');
+        zSel.value = state.activeZone;
+      }
+      if (fSel) {
+        fSel.innerHTML = state.floors.map(f => `<option value="${f}">${f}</option>`).join('');
+        fSel.value = state.activeFloor;
+      }
+      if (sSel) {
+        sSel.innerHTML = state.subDivs.map(s => `<option value="${s}">${s}</option>`).join('');
+        sSel.value = state.activeSubDiv;
+      }
+
+      const sc = getCurrentScale();
+      const denomInp = document.getElementById('inputPageSetupScaleDenom');
+      const badgeEl = document.getElementById('pageSetupCurrentScaleBadge');
+      const titleEl = document.getElementById('pageChangeSetupTitle');
+      if (titleEl) {
+        titleEl.textContent = `📐 หน้า ${state.currentPage}/${state.totalPages} — ตั้งค่าชั้น (階) และสเกล (Scale)`;
+      }
+      if (denomInp) denomInp.value = String(sc.denom || 100);
+      if (badgeEl) {
+        const cmPerPx = (sc.metersPerPdfPt * 100).toFixed(2);
+        badgeEl.textContent = sc.denom ? `1:${sc.denom} (1px = ${cmPerPx}cm)` : `ปรับเทียบเอง (1px = ${cmPerPx}cm)`;
+      }
+      modal.classList.remove('hidden');
     }
 
     async function syncPdfDocToCloud(docObj) {
@@ -1800,8 +1930,7 @@
     }
 
     function getCadScaleMetrics() {
-      const sc = getCurrentScale();
-      const scaleRatio = Math.max(0.5, (sc.denom || 100) / 100);
+      const scaleRatio = 1;
       return {
         scaleRatio,
         baseLineWidth: 0.85 * scaleRatio,
@@ -2237,10 +2366,17 @@
 
         const xObjDict = PDFDict.withContext(context);
         xObjDict.set(PDFName.of('Im0'), pngImage.ref);
+        const gsTagDict = PDFDict.withContext(context);
+        gsTagDict.set(PDFName.of('Type'), PDFName.of('ExtGState'));
+        gsTagDict.set(PDFName.of('ca'), PDFNumber.of(0.85));
+        gsTagDict.set(PDFName.of('CA'), PDFNumber.of(0.85));
+        const extGsTagDict = PDFDict.withContext(context);
+        extGsTagDict.set(PDFName.of('GS0'), gsTagDict);
         const resDict = PDFDict.withContext(context);
         resDict.set(PDFName.of('XObject'), xObjDict);
+        resDict.set(PDFName.of('ExtGState'), extGsTagDict);
 
-        const ops = `q ${boxW.toFixed(4)} 0 0 ${boxH.toFixed(4)} 0 0 cm /Im0 Do Q`;
+        const ops = `q /GS0 gs ${boxW.toFixed(4)} 0 0 ${boxH.toFixed(4)} 0 0 cm /Im0 Do Q`;
         const stream = context.flateStream(ops, {
           Type: 'XObject',
           Subtype: 'Form',
@@ -2251,12 +2387,22 @@
         return context.register(stream);
       };
 
-      const createVectorAppearanceStream = (bbox, opsStr) => {
-        const stream = context.flateStream(opsStr, {
+      const createVectorAppearanceStream = (bbox, opsStr, alpha = 0.85) => {
+        const gsDict = PDFDict.withContext(context);
+        gsDict.set(PDFName.of('Type'), PDFName.of('ExtGState'));
+        gsDict.set(PDFName.of('ca'), PDFNumber.of(alpha));
+        gsDict.set(PDFName.of('CA'), PDFNumber.of(alpha));
+        const extGsDict = PDFDict.withContext(context);
+        extGsDict.set(PDFName.of('GS0'), gsDict);
+        const resDict = PDFDict.withContext(context);
+        resDict.set(PDFName.of('ExtGState'), extGsDict);
+
+        const stream = context.flateStream(`q /GS0 gs\n${opsStr}\nQ`, {
           Type: 'XObject',
           Subtype: 'Form',
           FormType: 1,
-          BBox: makePdfFloatArray(bbox)
+          BBox: makePdfFloatArray(bbox),
+          Resources: resDict
         });
         return context.register(stream);
       };
@@ -2285,8 +2431,7 @@
         if (!page) continue;
         const { height } = page.getSize();
         const [r, g, b] = hexToRgbArr(ann.color);
-        const scObj = state.pageScales[getScaleKey(targetDoc.id, ann.page || 1)] || state.pageScales[ann.page || 1] || { denom: 100 };
-        const scaleRatio = Math.max(0.5, (scObj.denom || 100) / 100);
+        const scaleRatio = 1;
         const m = {
           scaleRatio,
           baseLineWidth: 0.85 * scaleRatio,
@@ -2495,7 +2640,7 @@
           tagAnnot.set(PDFName.of('Q'), PDFNumber.of(1));
           tagAnnot.set(PDFName.of('BS'), bsTag);
           tagAnnot.set(PDFName.of('F'), PDFNumber.of(4));
-          tagAnnot.set(PDFName.of('CA'), PDFNumber.of(0.92));
+          tagAnnot.set(PDFName.of('CA'), PDFNumber.of(0.85));
           tagAnnot.set(PDFName.of('Subj'), toUtf16BeHex(subjectStr));
           tagAnnot.set(PDFName.of('AP'), apTag);
           addAnnotToPage(page, tagAnnot);
@@ -2579,24 +2724,45 @@
     function renderColorPalette() {
       const el = document.getElementById('colorPalette');
       if (!el) return;
-      el.innerHTML = COLOR_PALETTE.map(c => {
-        const active = c === state.activeColor;
-        return `<button type="button" data-color="${c}" style="background:${c}" class="w-5 h-5 rounded-full border-2 ${active ? 'border-slate-900 scale-110 ring-2 ring-indigo-300' : 'border-white shadow-xs'} transition"></button>`;
+      const activeNorm = normalizeHexColor(state.activeColor);
+      const favSet = new Set((state.favoriteColors || []).map(normalizeHexColor));
+      const allColors = [...COLOR_PALETTE];
+      favSet.forEach(fc => {
+        if (!allColors.includes(fc)) allColors.push(fc);
+      });
+
+      el.innerHTML = allColors.map(c => {
+        const active = c === activeNorm;
+        const isFav = favSet.has(c);
+        return `<button type="button" data-color="${c}" style="background:${c}" title="${isFav ? '★ สีโปรด ' + c.toUpperCase() : c.toUpperCase()}" class="relative w-5 h-5 rounded-full border-2 ${active ? 'border-slate-900 scale-110 ring-2 ring-indigo-300' : 'border-white shadow-xs'} transition">${isFav ? '<span class="absolute -top-1.5 -right-1 text-[9px] leading-none text-amber-400 drop-shadow">★</span>' : ''}</button>`;
       }).join('');
+
+      const rgbInp = document.getElementById('inputCustomRgbColor');
+      const hexLbl = document.getElementById('customRgbHexLabel');
+      const remFavBtn = document.getElementById('btnRemoveFavoriteColor');
+      if (rgbInp && rgbInp.value.toLowerCase() !== activeNorm) rgbInp.value = activeNorm;
+      if (hexLbl) hexLbl.textContent = activeNorm.toUpperCase();
+      if (remFavBtn) remFavBtn.classList.toggle('hidden', !favSet.has(activeNorm));
+
       el.querySelectorAll('[data-color]').forEach(btn => {
         btn.addEventListener('click', () => {
-          state.activeColor = btn.dataset.color;
-          renderColorPalette();
-          if (state.selectedAnnId) {
-            const ann = state.annotations.find(a => a.id === state.selectedAnnId);
-            if (ann) {
-              ann.color = state.activeColor;
-              renderCanvas();
-              syncAnnotationToCloud(ann);
-            }
-          }
+          applyActiveColorSelection(btn.dataset.color);
         });
       });
+    }
+
+    function applyActiveColorSelection(hexColor) {
+      const norm = normalizeHexColor(hexColor);
+      state.activeColor = norm;
+      renderColorPalette();
+      if (state.selectedAnnId) {
+        const ann = state.annotations.find(a => a.id === state.selectedAnnId);
+        if (ann) {
+          ann.color = state.activeColor;
+          renderCanvas();
+          syncAnnotationToCloud(ann);
+        }
+      }
     }
 
     function renderCountCatalog() {
@@ -2831,7 +2997,7 @@
         riserDirGroup?.classList.toggle('hidden', nextMode !== 'riser');
         if (hintEl) {
           hintEl.textContent = nextMode === 'horizontal'
-            ? 'โหมดเดินสายแนวราบ: คลิกวางจุดหักมุม • ดับเบิลคลิกจุดปลายเพื่อจบเส้น (+ แนวดิ่ง) หรือคลิกขวา/Enter เพื่อจบเส้น'
+            ? 'โหมดเดินสายแนวราบ: คลิกวางจุดหักมุม • กดเมนู "↕️ แนวดิ่ง" ด้านบนเพื่อวางจุดแนวดิ่ง หรือคลิกขวา/Enter เพื่อจบเส้น'
             : 'โหมดแนวดิ่ง: คลิกตำแหน่งจุดขึ้น/ลงบนแบบเพื่อระบุระยะความสูง';
         }
       } else {
@@ -3117,7 +3283,7 @@
       viewportEl.addEventListener('dblclick', (e) => {
         if (state.mode === 'horizontal' && state.currentPolyline.length >= 2) {
           e.preventDefault();
-          finishHorizontalPolyline(true);
+          finishHorizontalPolyline(false);
         }
       });
 
@@ -3244,7 +3410,7 @@
             spec3: eq.spec3
           });
         } else if (state.mode === 'horizontal') {
-          // Support touch/stylus double-tap to finish polyline + riser
+          // Support touch/stylus double-tap to finish horizontal polyline
           const now = Date.now();
           if ((e.pointerType === 'touch' || e.pointerType === 'pen') &&
               state.currentPolyline.length >= 2 &&
@@ -3252,7 +3418,7 @@
               (now - state.lastTapTime) < 350 &&
               Math.hypot(off.x - state.lastTapScreenPos.x, off.y - state.lastTapScreenPos.y) < 18) {
             state.lastTapTime = 0;
-            finishHorizontalPolyline(true);
+            finishHorizontalPolyline(false);
             return;
           }
           state.lastTapTime = now;
@@ -3404,6 +3570,60 @@
       // Switch Active PDF Document
       document.getElementById('selectActivePdfDoc').addEventListener('change', async (e) => {
         await switchActivePdfDocument(e.target.value, 1, false);
+      });
+
+      // Page Change Setup Modal (Floor & Scale check on every page/doc change)
+      bindClick('btnClosePageChangeSetup', () => {
+        document.getElementById('pageChangeSetupModal')?.classList.add('hidden');
+      });
+      bindClick('btnConfirmPageChangeSetup', () => {
+        const zVal = document.getElementById('selectPageSetupZone')?.value;
+        const fVal = document.getElementById('selectPageSetupFloor')?.value;
+        const sVal = document.getElementById('selectPageSetupSubDiv')?.value;
+        if (zVal) state.activeZone = zVal;
+        if (fVal) state.activeFloor = fVal;
+        if (sVal) state.activeSubDiv = sVal;
+        syncZoneFloorDropdowns();
+
+        const key = getScaleKey(state.activeDocId, state.currentPage);
+        state.pageFloors[key] = {
+          zone: state.activeZone,
+          floor: state.activeFloor,
+          subDiv: state.activeSubDiv
+        };
+
+        const denom = Math.max(1, Number(document.getElementById('inputPageSetupScaleDenom')?.value || 100));
+        const curSc = getCurrentScale();
+        if (!curSc.denom || curSc.denom !== denom) {
+          state.pageScales[key] = {
+            denom,
+            metersPerPdfPt: (0.352777778 / 1000) * denom
+          };
+        }
+        updateScaleIndicator();
+        renderCanvas();
+        document.getElementById('pageChangeSetupModal')?.classList.add('hidden');
+        showToast(`ตั้งค่าหน้า ${state.currentPage}: ${state.activeFloor} • สเกล 1:${denom} เรียบร้อย`);
+      });
+      bindClick('btnPageSetupCalib2Pt', () => {
+        const zVal = document.getElementById('selectPageSetupZone')?.value;
+        const fVal = document.getElementById('selectPageSetupFloor')?.value;
+        const sVal = document.getElementById('selectPageSetupSubDiv')?.value;
+        if (zVal) state.activeZone = zVal;
+        if (fVal) state.activeFloor = fVal;
+        if (sVal) state.activeSubDiv = sVal;
+        syncZoneFloorDropdowns();
+        const key = getScaleKey(state.activeDocId, state.currentPage);
+        state.pageFloors[key] = {
+          zone: state.activeZone,
+          floor: state.activeFloor,
+          subDiv: state.activeSubDiv
+        };
+        document.getElementById('pageChangeSetupModal')?.classList.add('hidden');
+        if (!state.pdfDoc) return showToast('กรุณาเปิดไฟล์ PDF ก่อนครับ');
+        state.calibMode = true;
+        state.calibPoints = [];
+        showToast('คลิกจุดที่ 1 บนแบบแปลนเพื่อวัดระยะ');
       });
 
       // Remove Active PDF Document from Project
@@ -3561,6 +3781,34 @@
       // Tool mode buttons
       document.querySelectorAll('.tool-btn').forEach(btn => {
         btn.addEventListener('click', () => setMode(btn.dataset.mode));
+      });
+
+      // Custom RGB color picker & Favorite colors
+      const customRgbInput = document.getElementById('inputCustomRgbColor');
+      if (customRgbInput) {
+        customRgbInput.addEventListener('input', (e) => {
+          applyActiveColorSelection(e.target.value);
+        });
+      }
+      bindClick('btnAddFavoriteColor', () => {
+        const norm = normalizeHexColor(state.activeColor);
+        if (!state.favoriteColors.includes(norm)) {
+          state.favoriteColors.push(norm);
+          saveFavoriteColors(state.favoriteColors);
+          renderColorPalette();
+          showToast(`เพิ่มสีโปรด ${norm.toUpperCase()} เรียบร้อย`);
+        } else {
+          showToast(`สี ${norm.toUpperCase()} อยู่ในรายการสีโปรดแล้ว`);
+        }
+      });
+      bindClick('btnRemoveFavoriteColor', () => {
+        const norm = normalizeHexColor(state.activeColor);
+        if (state.favoriteColors.includes(norm)) {
+          state.favoriteColors = state.favoriteColors.filter(c => c !== norm);
+          saveFavoriteColors(state.favoriteColors);
+          renderColorPalette();
+          showToast(`ลบสีโปรด ${norm.toUpperCase()} เรียบร้อย`);
+        }
       });
 
       // Equipment group filter, search & add/edit modal
@@ -3844,16 +4092,18 @@
       });
 
       // Canvas toolbar controls
-      bindClick('btnPrevPage', () => {
+      bindClick('btnPrevPage', async () => {
         if (state.pdfDoc && state.currentPage > 1) {
           state.currentPage--;
-          renderPdfPage(state.currentPage);
+          await renderPdfPage(state.currentPage);
+          openPageChangeSetupModal();
         }
       });
-      bindClick('btnNextPage', () => {
+      bindClick('btnNextPage', async () => {
         if (state.pdfDoc && state.currentPage < state.totalPages) {
           state.currentPage++;
-          renderPdfPage(state.currentPage);
+          await renderPdfPage(state.currentPage);
+          openPageChangeSetupModal();
         }
       });
       document.getElementById('selectPdfQuality').addEventListener('change', () => {
@@ -3906,8 +4156,19 @@
         updatePolylineTouchBar();
         renderCanvas();
       });
+      bindClick('btnTouchAddRiser', () => {
+        if (state.currentPolyline.length >= 2) {
+          finishHorizontalPolyline(true);
+        } else if (state.currentPolyline.length === 1) {
+          const pt = { ...state.currentPolyline[0] };
+          state.currentPolyline = [];
+          updatePolylineTouchBar();
+          renderCanvas();
+          setMode('riser');
+          openRiserPopupAt(pt);
+        }
+      });
       bindClick('btnTouchFinishHorizOnly', () => finishHorizontalPolyline(false));
-      bindClick('btnTouchFinishHorizRiser', () => finishHorizontalPolyline(true));
       bindClick('btnConfirmRiser', confirmRiserHeight);
       bindClick('btnCancelRiser', () => {
         state.pendingRiserPos = null;
