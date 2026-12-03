@@ -2358,10 +2358,56 @@
         }
       }
 
+      const getFloorOrderRank = (floorStr) => {
+        const f = String(floorStr || '').trim().toUpperCase();
+        const idxInList = state.floors.findIndex(x => String(x || '').trim().toUpperCase() === f);
+        if (idxInList >= 0) return idxInList;
+        const bMatch = f.match(/^B(\d+)F?$/);
+        if (bMatch) return -Number(bMatch[1]);
+        const fMatch = f.match(/^(\d+)F?$/);
+        if (fMatch) return Number(fMatch[1]);
+        if (f === 'RF' || f === 'PH') return 9999;
+        return 5000;
+      };
+
+      const getZoneOrderRank = (zoneStr) => {
+        const z = String(zoneStr || '').trim();
+        const idx = state.zones.indexOf(z);
+        return idx >= 0 ? idx : 9999;
+      };
+
+      const getSubDivOrderRank = (subDivStr) => {
+        const s = String(subDivStr || '').trim();
+        const idx = state.subDivs.indexOf(s);
+        return idx >= 0 ? idx : 9999;
+      };
+
+      const sortedAreaKeys = Array.from(areaSet).sort((a, b) => {
+        const [zA = '', fA = '', sA = ''] = a.split('/');
+        const [zB = '', fB = '', sB = ''] = b.split('/');
+        const zDiff = getZoneOrderRank(zA) - getZoneOrderRank(zB);
+        if (zDiff !== 0) return zDiff;
+        const fDiff = getFloorOrderRank(fA) - getFloorOrderRank(fB);
+        if (fDiff !== 0) return fDiff;
+        const sDiff = getSubDivOrderRank(sA) - getSubDivOrderRank(sB);
+        if (sDiff !== 0) return sDiff;
+        return a.localeCompare(b);
+      });
+
+      const sortedCableRows = Array.from(cableMap.values()).sort((a, b) => {
+        const zDiff = getZoneOrderRank(a.zone) - getZoneOrderRank(b.zone);
+        if (zDiff !== 0) return zDiff;
+        const fDiff = getFloorOrderRank(a.floor) - getFloorOrderRank(b.floor);
+        if (fDiff !== 0) return fDiff;
+        const sDiff = getSubDivOrderRank(a.subDiv) - getSubDivOrderRank(b.subDiv);
+        if (sDiff !== 0) return sDiff;
+        return 0;
+      });
+
       return {
-        areaKeys: Array.from(areaSet),
+        areaKeys: sortedAreaKeys,
         equipRows: Array.from(equipMap.values()),
-        cableRows: Array.from(cableMap.values())
+        cableRows: sortedCableRows
       };
     }
 
