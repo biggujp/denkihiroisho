@@ -250,14 +250,6 @@
         </div>
       </div>
 
-      <!-- Current Page Items List -->
-      <div class="border-t border-slate-200 pt-2 flex-1 flex flex-col min-h-[120px]">
-        <div class="flex items-center justify-between mb-1">
-          <span class="font-bold text-slate-700">📋 รายการในหน้านี้ (<span id="pageAnnCount">0</span>)</span>
-          <button id="btnClearPageAnns" type="button" class="text-rose-600 hover:text-rose-800 text-[10px] font-semibold">ลบทั้งหมดในหน้านี้</button>
-        </div>
-        <div id="recentActivityList" class="space-y-1 overflow-y-auto flex-1 pr-0.5"></div>
-      </div>
     </aside>
 
     <!-- Right Main Canvas Workspace -->
@@ -358,7 +350,122 @@
         <!-- Toast Notification Box -->
         <div id="toastBox" class="hidden absolute top-3 right-3 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg border border-slate-700"></div>
       </div>
+
+      <!-- Bottom Center Docked Container: Current Page Items List (Non-overlapping with PDF Canvas) -->
+      <div class="w-full bg-slate-200 px-3 pb-2 pt-1 flex justify-center shrink-0 z-20">
+        <div id="bottomRecentContainer" class="w-full max-w-4xl bg-white border border-slate-300 rounded-xl shadow-md flex flex-col overflow-hidden transition-all">
+          <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-slate-700">📋 รายการในหน้านี้ (<span id="pageAnnCount">0</span>)</span>
+              <span class="text-[10px] text-slate-500 hidden sm:inline">• ล่าสุดอยู่บนสุด • กด ✎ เพื่อแก้ไขรายการ</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btnClearPageAnns" type="button" class="text-rose-600 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2 py-0.5 rounded-lg text-[10px] font-semibold">ลบทั้งหมดในหน้านี้</button>
+              <button id="btnToggleRecentSize" type="button" class="text-slate-700 hover:text-indigo-700 bg-white hover:bg-indigo-50 border border-slate-300 px-2 py-0.5 rounded-lg text-[10px] font-bold" title="ยืด / หดความสูงกล่องรายการ">▲ ขยาย</button>
+              <button id="btnToggleRecentHide" type="button" class="text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-2 py-0.5 rounded-lg text-[10px] font-bold" title="ซ่อน / แสดงกล่องรายการ">▼ ซ่อน</button>
+            </div>
+          </div>
+          <div id="recentActivityList" class="overflow-y-auto overflow-x-auto max-h-28 transition-all"></div>
+        </div>
+      </div>
     </main>
+  </div>
+
+  <!-- Edit Recorded Annotation Modal -->
+  <div id="editRecordedAnnModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl border-2 border-indigo-600 space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h3 id="editRecordedAnnTitle" class="font-bold text-base text-slate-800">✎ แก้ไขรายการที่บันทึกไว้</h3>
+        <button id="btnCloseEditRecordedAnn" type="button" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">棟 (อาคาร)</label>
+          <select id="editAnnZone" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">階 (ชั้น)</label>
+          <select id="editAnnFloor" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">区分け (พื้นที่)</label>
+          <select id="editAnnSubDiv" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+        </div>
+      </div>
+
+      <!-- Fields for Equipment Count -->
+      <div id="editAnnCountFields" class="hidden space-y-2 border-t pt-2">
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">รายการอุปกรณ์ (器具)</label>
+          <select id="editAnnEquipSelect" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">จำนวน (個)</label>
+          <input id="editAnnQty" type="number" min="1" value="1" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-indigo-700" />
+        </div>
+      </div>
+
+      <!-- Fields for Cable / Riser -->
+      <div id="editAnnCableFields" class="hidden space-y-2 border-t pt-2">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">ชนิดสาย (電線種別)</label>
+            <select id="editAnnCableType" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">ขนาดสาย (サイズ)</label>
+            <select id="editAnnCableSize" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">วิธีเดินสาย (配線方法)</label>
+            <select id="editAnnWiringMethod" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">จำนวนเส้นสาย (条数)</label>
+            <input id="editAnnCableCount" type="number" min="1" value="1" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 font-semibold" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">ชนิดท่อ (管種)</label>
+            <select id="editAnnConduitType" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">วิธีเดินท่อ (配管)</label>
+            <select id="editAnnConduitMethod" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">จำนวนท่อ (本数)</label>
+            <input id="editAnnConduitCount" type="number" min="0" value="0" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 font-semibold" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">ความยาว (m)</label>
+            <input id="editAnnLengthM" type="number" step="0.01" min="0.01" value="1.00" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 font-bold text-indigo-700" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">เผื่อสาย/余長 (m)</label>
+            <input id="editAnnAllowanceM" type="number" step="0.1" min="0" value="0" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 font-semibold" />
+          </div>
+          <div id="editAnnRiserDirWrap" class="hidden">
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">ทิศทางแนวดิ่ง</label>
+            <select id="editAnnRiserDir" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white font-semibold">
+              <option value="↑">↑ 立上 (ขึ้น)</option>
+              <option value="↓">↓ 立下 (ลง)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t">
+        <button id="btnCancelEditRecordedAnn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-slate-700">ยกเลิก</button>
+        <button id="btnSaveEditRecordedAnn" type="button" class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow">✔ บันทึกการแก้ไข</button>
+      </div>
+    </div>
   </div>
 
   <!-- Duplicate Count Alert Modal -->
@@ -3076,28 +3183,68 @@
         return;
       }
 
-      listEl.innerHTML = pageAnns.slice().reverse().map(ann => {
-        const icon = ann.type === 'count' ? '📍' : (ann.type === 'horizontal' ? '📏' : '↕️');
-        const label = formatAnnotationTagText(ann);
-        const sub = ann.type === 'count' ? (ann.name || '') : `${ann.cableType || ''} ${ann.cableSize || ''}`;
+      const orderedAnns = pageAnns.slice().reverse();
+      const rowsHtml = orderedAnns.map((ann, idx) => {
+        const seqNo = pageAnns.length - idx;
+        const typeLabel = ann.type === 'count' ? '📍 นับ' : (ann.type === 'horizontal' ? '📏 แนวราบ' : '↕️ แนวดิ่ง');
+        const tagLabel = formatAnnotationTagText(ann);
+        const detailLabel = ann.type === 'count'
+          ? `${ann.name || ''}${[ann.spec1, ann.spec2].filter(Boolean).length ? ' (' + [ann.spec1, ann.spec2].filter(Boolean).join('/') + ')' : ''}`
+          : `${ann.cableType || ''} ${ann.cableSize || ''} ×${ann.cableCount || 1}${Number(ann.conduitCount || 0) > 0 ? ` | ท่อ ${ann.conduitType || ''} ×${ann.conduitCount}` : ''}${Number(ann.allowanceM || 0) > 0 ? ` | เผื่อ ${ann.allowanceM}m` : ''}`;
+        const qtyOrLen = ann.type === 'count'
+          ? `${Math.max(1, Number(ann.qty || 1))} 個`
+          : `${Number(ann.lengthM || 0).toFixed(2)} m`;
+        const areaText = `${ann.zone || '本体'}/${ann.floor || '1F'}/${ann.subDiv || '屋内'}`;
         const isSel = ann.id === state.selectedAnnId;
+
         return `
-          <div data-act-id="${ann.id}" class="cursor-pointer flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border text-[11px] ${isSel ? 'border-sky-500 bg-sky-50' : 'border-slate-200 bg-slate-50 hover:bg-white'}">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${ann.color || '#dc2626'}"></span>
-              <span>${icon}</span>
-              <span class="font-bold text-slate-800 whitespace-nowrap">${label}</span>
-              <span class="text-slate-500 truncate text-[10px]">${sub}</span>
-            </div>
-            <button type="button" data-del-act="${ann.id}" class="text-rose-500 hover:text-rose-700 font-bold px-1 shrink-0">✕</button>
-          </div>
+          <tr data-act-id="${ann.id}" class="cursor-pointer border-b border-slate-100 transition ${isSel ? 'bg-sky-50' : 'hover:bg-slate-50'}">
+            <td class="px-2 py-1 text-center font-mono text-[10px] text-slate-500 whitespace-nowrap">${seqNo}</td>
+            <td class="px-2 py-1 whitespace-nowrap">
+              <span class="inline-flex items-center gap-1 font-semibold text-slate-700 text-[11px]">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${ann.color || '#dc2626'}"></span>
+                <span>${typeLabel}</span>
+              </span>
+            </td>
+            <td class="px-2 py-1 font-mono font-bold text-slate-900 whitespace-nowrap text-[11px]">${tagLabel}</td>
+            <td class="px-2 py-1 text-slate-600 text-[11px] max-w-[240px] truncate" title="${detailLabel}">${detailLabel}</td>
+            <td class="px-2 py-1 text-right font-bold text-indigo-700 whitespace-nowrap text-[11px]">${qtyOrLen}</td>
+            <td class="px-2 py-1 text-slate-500 whitespace-nowrap text-[10px]">${areaText}</td>
+            <td class="px-2 py-1 text-center whitespace-nowrap">
+              <button type="button" data-edit-act="${ann.id}" class="text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded px-1.5 py-0.5 font-bold text-[10px] mr-1" title="แก้ไขรายการนี้">✎ แก้ไข</button>
+              <button type="button" data-del-act="${ann.id}" class="text-rose-500 hover:text-rose-700 font-bold px-1 text-[11px]" title="ลบรายการนี้">✕</button>
+            </td>
+          </tr>
         `;
       }).join('');
 
+      listEl.innerHTML = `
+        <table class="w-full border-collapse text-left text-xs">
+          <thead class="sticky top-0 bg-slate-100 text-slate-600 border-b border-slate-200 text-[10px] z-10">
+            <tr>
+              <th class="px-2 py-1 text-center w-10">#</th>
+              <th class="px-2 py-1 whitespace-nowrap">ประเภท</th>
+              <th class="px-2 py-1 whitespace-nowrap">Tag / รหัส</th>
+              <th class="px-2 py-1">รายละเอียด</th>
+              <th class="px-2 py-1 text-right whitespace-nowrap">จำนวน/ระยะ</th>
+              <th class="px-2 py-1 whitespace-nowrap">อาคาร/ชั้น/พื้นที่</th>
+              <th class="px-2 py-1 text-center whitespace-nowrap">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+
       listEl.querySelectorAll('[data-act-id]').forEach(row => {
         row.addEventListener('click', (e) => {
-          if (e.target.closest('[data-del-act]')) return;
+          if (e.target.closest('[data-del-act]') || e.target.closest('[data-edit-act]')) return;
           selectAnnotation(row.dataset.actId);
+        });
+      });
+      listEl.querySelectorAll('[data-edit-act]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openEditRecordedAnnModal(btn.dataset.editAct);
         });
       });
       listEl.querySelectorAll('[data-del-act]').forEach(btn => {
@@ -3106,6 +3253,95 @@
           removeAnnotationById(btn.dataset.delAct);
         });
       });
+    }
+
+    let editingRecordedAnnId = null;
+    function openEditRecordedAnnModal(annId) {
+      const ann = state.annotations.find(a => a.id === annId);
+      if (!ann) return;
+      editingRecordedAnnId = ann.id;
+      selectAnnotation(ann.id);
+
+      const modal = document.getElementById('editRecordedAnnModal');
+      const titleEl = document.getElementById('editRecordedAnnTitle');
+      const zSel = document.getElementById('editAnnZone');
+      const fSel = document.getElementById('editAnnFloor');
+      const sSel = document.getElementById('editAnnSubDiv');
+      if (!modal || !zSel || !fSel || !sSel) return;
+
+      zSel.innerHTML = state.zones.map(z => `<option value="${z}">${z}</option>`).join('');
+      zSel.value = state.zones.includes(ann.zone) ? ann.zone : state.activeZone;
+      fSel.innerHTML = state.floors.map(f => `<option value="${f}">${f}</option>`).join('');
+      fSel.value = state.floors.includes(ann.floor) ? ann.floor : state.activeFloor;
+      sSel.innerHTML = state.subDivs.map(s => `<option value="${s}">${s}</option>`).join('');
+      sSel.value = state.subDivs.includes(ann.subDiv) ? ann.subDiv : state.activeSubDiv;
+
+      const countFields = document.getElementById('editAnnCountFields');
+      const cableFields = document.getElementById('editAnnCableFields');
+
+      if (ann.type === 'count') {
+        if (titleEl) titleEl.textContent = '✎ แก้ไขรายการนับอุปกรณ์';
+        countFields?.classList.remove('hidden');
+        cableFields?.classList.add('hidden');
+        const eqSel = document.getElementById('editAnnEquipSelect');
+        if (eqSel) {
+          eqSel.innerHTML = state.countCatalog.map(eq =>
+            `<option value="${eq.id}">[${eq.code}] ${eq.name}${eq.spec1 ? ' - ' + eq.spec1 : ''}</option>`
+          ).join('');
+          if (state.countCatalog.some(eq => eq.id === ann.equipId)) {
+            eqSel.value = ann.equipId;
+          }
+        }
+        const qtyInp = document.getElementById('editAnnQty');
+        if (qtyInp) qtyInp.value = String(Math.max(1, Number(ann.qty || 1)));
+      } else {
+        if (titleEl) titleEl.textContent = ann.type === 'horizontal' ? '✎ แก้ไขรายการเดินสายแนวราบ' : '✎ แก้ไขรายการเดินสายแนวดิ่ง';
+        countFields?.classList.add('hidden');
+        cableFields?.classList.remove('hidden');
+
+        const ctSel = document.getElementById('editAnnCableType');
+        const csSel = document.getElementById('editAnnCableSize');
+        const wmSel = document.getElementById('editAnnWiringMethod');
+        const cdtSel = document.getElementById('editAnnConduitType');
+        const cdmSel = document.getElementById('editAnnConduitMethod');
+
+        if (ctSel) {
+          ctSel.innerHTML = state.cableTypes.map(v => `<option value="${v}">${v}</option>`).join('');
+          ctSel.value = state.cableTypes.includes(ann.cableType) ? ann.cableType : state.cableTypes[0];
+        }
+        if (csSel) {
+          csSel.innerHTML = state.cableSizes.map(v => `<option value="${v}">${v}</option>`).join('');
+          csSel.value = state.cableSizes.includes(ann.cableSize) ? ann.cableSize : state.cableSizes[0];
+        }
+        if (wmSel) {
+          wmSel.innerHTML = CABLE_METHODS.map(v => `<option value="${v}">${v}</option>`).join('');
+          wmSel.value = CABLE_METHODS.includes(ann.wiringMethod) ? ann.wiringMethod : CABLE_METHODS[0];
+        }
+        if (cdtSel) {
+          cdtSel.innerHTML = state.conduitTypes.map(v => `<option value="${v}">${v}</option>`).join('');
+          cdtSel.value = state.conduitTypes.includes(ann.conduitType) ? ann.conduitType : state.conduitTypes[0];
+        }
+        if (cdmSel) {
+          cdmSel.innerHTML = CONDUIT_METHODS.map(v => `<option value="${v}">${v}</option>`).join('');
+          cdmSel.value = CONDUIT_METHODS.includes(ann.conduitMethod) ? ann.conduitMethod : CONDUIT_METHODS[0];
+        }
+
+        document.getElementById('editAnnCableCount').value = String(Math.max(1, Number(ann.cableCount || 1)));
+        document.getElementById('editAnnConduitCount').value = String(Math.max(0, Number(ann.conduitCount || 0)));
+        document.getElementById('editAnnLengthM').value = String(Number(ann.lengthM || 0).toFixed(2));
+        document.getElementById('editAnnAllowanceM').value = String(Number(ann.allowanceM || 0));
+
+        const riserWrap = document.getElementById('editAnnRiserDirWrap');
+        if (ann.type === 'riser') {
+          riserWrap?.classList.remove('hidden');
+          const rDir = document.getElementById('editAnnRiserDir');
+          if (rDir) rDir.value = ann.riserDir || '↑';
+        } else {
+          riserWrap?.classList.add('hidden');
+        }
+      }
+
+      modal.classList.remove('hidden');
     }
 
     function openRiserPopupAt(pdfPt) {
@@ -4193,6 +4429,88 @@
       bindClick('btnClearPageAnns', () => {
         const toDel = state.annotations.filter(a => isAnnOnCurrentDocPage(a)).map(a => a.id);
         toDel.forEach(id => removeAnnotationById(id));
+      });
+
+      // Bottom Center Current Page Items Container: Expand/Collapse & Hide/Show
+      let recentExpanded = false;
+      let recentHidden = false;
+      bindClick('btnToggleRecentSize', () => {
+        const listEl = document.getElementById('recentActivityList');
+        const btn = document.getElementById('btnToggleRecentSize');
+        if (!listEl || !btn) return;
+        if (recentHidden) {
+          recentHidden = false;
+          listEl.classList.remove('hidden');
+          const hideBtn = document.getElementById('btnToggleRecentHide');
+          if (hideBtn) hideBtn.textContent = '▼ ซ่อน';
+        }
+        recentExpanded = !recentExpanded;
+        listEl.classList.toggle('max-h-28', !recentExpanded);
+        listEl.classList.toggle('max-h-60', recentExpanded);
+        btn.textContent = recentExpanded ? '▼ ย่อ' : '▲ ขยาย';
+        requestAnimationFrame(() => resizeCanvas());
+      });
+      bindClick('btnToggleRecentHide', () => {
+        const listEl = document.getElementById('recentActivityList');
+        const btn = document.getElementById('btnToggleRecentHide');
+        if (!listEl || !btn) return;
+        recentHidden = !recentHidden;
+        listEl.classList.toggle('hidden', recentHidden);
+        btn.textContent = recentHidden ? '▲ แสดง' : '▼ ซ่อน';
+        requestAnimationFrame(() => resizeCanvas());
+      });
+
+      // Edit Recorded Annotation Modal controls
+      const closeEditRecordedModal = () => {
+        editingRecordedAnnId = null;
+        document.getElementById('editRecordedAnnModal')?.classList.add('hidden');
+      };
+      bindClick('btnCloseEditRecordedAnn', closeEditRecordedModal);
+      bindClick('btnCancelEditRecordedAnn', closeEditRecordedModal);
+      bindClick('btnSaveEditRecordedAnn', () => {
+        if (!editingRecordedAnnId) return closeEditRecordedModal();
+        const ann = state.annotations.find(a => a.id === editingRecordedAnnId);
+        if (!ann) return closeEditRecordedModal();
+
+        ann.zone = document.getElementById('editAnnZone')?.value || ann.zone;
+        ann.floor = document.getElementById('editAnnFloor')?.value || ann.floor;
+        ann.subDiv = document.getElementById('editAnnSubDiv')?.value || ann.subDiv;
+
+        if (ann.type === 'count') {
+          const eqId = document.getElementById('editAnnEquipSelect')?.value;
+          const eq = state.countCatalog.find(x => x.id === eqId);
+          if (eq) {
+            ann.equipId = eq.id;
+            ann.group = eq.group;
+            ann.code = eq.code;
+            ann.name = eq.name;
+            ann.spec1 = eq.spec1;
+            ann.spec2 = eq.spec2;
+            ann.spec3 = eq.spec3;
+          }
+          ann.qty = Math.max(1, Number(document.getElementById('editAnnQty')?.value || 1));
+        } else {
+          ann.cableType = document.getElementById('editAnnCableType')?.value || ann.cableType;
+          ann.cableSize = document.getElementById('editAnnCableSize')?.value || ann.cableSize;
+          ann.wiringMethod = document.getElementById('editAnnWiringMethod')?.value || ann.wiringMethod;
+          ann.cableCount = Math.max(1, Number(document.getElementById('editAnnCableCount')?.value || 1));
+          ann.conduitType = document.getElementById('editAnnConduitType')?.value || ann.conduitType;
+          ann.conduitMethod = document.getElementById('editAnnConduitMethod')?.value || ann.conduitMethod;
+          ann.conduitCount = Math.max(0, Number(document.getElementById('editAnnConduitCount')?.value || 0));
+          ann.lengthM = Number(Math.max(0.01, Number(document.getElementById('editAnnLengthM')?.value || ann.lengthM || 0)).toFixed(2));
+          ann.allowanceM = Math.max(0, Number(document.getElementById('editAnnAllowanceM')?.value || 0));
+          if (ann.type === 'riser') {
+            ann.riserDir = document.getElementById('editAnnRiserDir')?.value || ann.riserDir || '↑';
+          }
+        }
+
+        renderCountCatalog();
+        renderRecentActivity();
+        selectAnnotation(ann.id);
+        renderCanvas();
+        syncAnnotationToCloud(ann);
+        closeEditRecordedModal();
+        showToast('บันทึกการแก้ไขรายการเรียบร้อย');
       });
 
       // Quantity per click & Duplicate Count Modal controls
