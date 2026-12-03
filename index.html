@@ -2072,13 +2072,16 @@
               spec2: ann.spec2 || '',
               spec3: ann.spec3 || '',
               totalQty: 0,
-              byArea: {}
+              byArea: {},
+              byAreaTerms: {}
             });
           }
           const row = equipMap.get(key);
           const q = Math.max(1, Number(ann.qty || 1));
           row.totalQty += q;
           row.byArea[areaKey] = (row.byArea[areaKey] || 0) + q;
+          if (!row.byAreaTerms[areaKey]) row.byAreaTerms[areaKey] = [];
+          row.byAreaTerms[areaKey].push(q);
         } else if (ann.type === 'horizontal' || ann.type === 'riser') {
           const cableType = ann.cableType || 'VVF';
           const cableSize = ann.cableSize || '1.6-2C';
@@ -2095,21 +2098,27 @@
               cableType, cableSize, cableCount, wiringMethod,
               conduitType, conduitMethod, conduitCount,
               horizM: 0,
+              horizTerms: [],
               riserM: 0,
+              riserTerms: [],
               riserCount: 0,
-              allowanceM: 0
+              allowanceM: 0,
+              allowanceTerms: []
             });
           }
           const cRow = cableMap.get(key);
-          const len = Number(ann.lengthM || 0);
-          const allow = Number(ann.allowanceM || 0);
+          const len = Number(Number(ann.lengthM || 0).toFixed(2));
+          const allow = Number(Number(ann.allowanceM || 0).toFixed(2));
           if (ann.type === 'horizontal') {
             cRow.horizM += len;
+            cRow.horizTerms.push(len);
           } else {
             cRow.riserM += len;
+            cRow.riserTerms.push(len);
             cRow.riserCount += 1;
           }
           cRow.allowanceM += allow;
+          if (allow > 0) cRow.allowanceTerms.push(allow);
         }
       }
 
@@ -2125,13 +2134,25 @@
       const { areaKeys, equipRows, cableRows } = buildHiroishoData();
       const wb = XLSX.utils.book_new();
 
+      const formatTermsFormula = (terms, fallbackNum = 0) => {
+        if (!Array.isArray(terms) || terms.length === 0) return fallbackNum;
+        if (terms.length === 1) return terms[0];
+        return { t: 'n', f: terms.join('+') };
+      };
+
       const equipHeader = ['工種', '記号', '名称', '型番・仕様1', '仕様2', '仕様3', '単位', '数量', ...areaKeys];
       const equipSheetData = [
         equipHeader,
-        ...equipRows.map(r => [
-          r.group, r.code, r.name, r.spec1, r.spec2, r.spec3, '個', r.totalQty,
-          ...areaKeys.map(a => r.byArea[a] || 0)
-        ])
+        ...equipRows.map((r, idx) => {
+          const excelRow = idx + 2;
+          const totalCell = areaKeys.length > 0
+            ? { t: 'n', f: `SUM(${XLSX.utils.encode_col(8)}${excelRow}:${XLSX.utils.encode_col(8 + areaKeys.length - 1)}${excelRow})` }
+            : r.totalQty;
+          return [
+            r.group, r.code, r.name, r.spec1, r.spec2, r.spec3, '個', totalCell,
+            ...areaKeys.map(a => formatTermsFormula(r.byAreaTerms[a], 0))
+          ];
+        })
       ];
       const wsEquip = XLSX.utils.aoa_to_sheet(equipSheetData);
       XLSX.utils.book_append_sheet(wb, wsEquip, '個数もの(集計)');
@@ -2143,15 +2164,20 @@
       ];
       const cableSheetData = [
         cableHeader,
-        ...cableRows.map(r => {
-          const totalSingleM = r.horizM + r.riserM + r.allowanceM;
+        ...cableRows.map((r, idx) => {
+          const excelRow = idx + 2;
+          const horizCell = formatTermsFormula(r.horizTerms, 0);
+          const riserCell = formatTermsFormula(r.riserTerms, 0);
+          const allowCell = formatTermsFormula(r.allowanceTerms, 0);
+          const wiringTotalFormula = { t: 'n', f: `(K${excelRow}+L${excelRow}+N${excelRow})*F${excelRow}` };
+          const conduitTotalFormula = { t: 'n', f: `(K${excelRow}+L${excelRow}+N${excelRow})*J${excelRow}` };
           return [
             r.zone, r.floor, r.subDiv, r.cableType, r.cableSize, r.cableCount, r.wiringMethod,
             r.conduitCount > 0 ? r.conduitType : '', r.conduitCount > 0 ? r.conduitMethod : '', r.conduitCount,
-            Number(r.horizM.toFixed(2)), Number(r.riserM.toFixed(2)), r.riserCount,
-            Number(r.allowanceM.toFixed(2)),
-            Number((totalSingleM * r.cableCount).toFixed(2)),
-            Number((totalSingleM * r.conduitCount).toFixed(2))
+            horizCell, riserCell, r.riserCount,
+            allowCell,
+            wiringTotalFormula,
+            conduitTotalFormula
           ];
         })
       ];
@@ -3740,32 +3766,80 @@
       document.getElementById('importCableCatalogCsvInput').addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        const text = await file.text();
-        const lines = text.split(/\r?\n/).filter(Boolean).slice(1);
+        const rawText = await file.text();
+        const text = rawText.replace(/^\uFEFF/, '');
+        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
         let addedCount = 0;
         let skippedCount = 0;
-        for (const l of lines) {
-          const [cat, rawVal] = l.split(',').map(c => c.replace(/^"|"$/g, '').trim());
-          const val = toHalfWidthKatakana(rawVal || '');
-          if (!val) continue;
-          if (cat === 'cableType') {
+
+        const parseCsvLine = (line) => {
+          const out = [];
+          let cur = '';
+          let inQuotes = false;
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (ch === '"') {
+              if (inQuotes && line[i + 1] === '"') {
+                cur += '"';
+                i++;
+              } else {
+                inQuotes = !inQuotes;
+              }
+            } else if ((ch === ',' || ch === ';' || ch === '\t') && !inQuotes) {
+              out.push(cur.trim());
+              cur = '';
+            } else {
+              cur += ch;
+            }
+          }
+          out.push(cur.trim());
+          return out;
+        };
+
+        const resolveCategory = (rawCat) => {
+          const c = toHalfWidthKatakana(String(rawCat || '')).trim().toLowerCase();
+          if (!c) return '';
+          if (c === 'cabletype' || c === 'cable_type' || c === 'cable' || c === '電線種別' || c === '電線' || c === 'ชนิดสาย') return 'cableType';
+          if (c === 'cablesize' || c === 'cable_size' || c === 'size' || c === 'ｻｲｽﾞ' || c === 'ขนาดสาย') return 'cableSize';
+          if (c === 'conduittype' || c === 'conduit_type' || c === 'conduit' || c === 'pipe' || c === '管種' || c === 'ท่อ' || c === 'ชนิดท่อ') return 'conduitType';
+          return '';
+        };
+
+        for (let idx = 0; idx < lines.length; idx++) {
+          const cols = parseCsvLine(lines[idx]);
+          if (cols.length < 2) continue;
+          const catNorm = resolveCategory(cols[0]);
+          const valRaw = cols.slice(1).join(',').trim();
+          const valNormLower = valRaw.toLowerCase();
+          if (idx === 0 && (!catNorm || valNormLower === 'value' || valNormLower === 'name' || valNormLower === 'item')) {
+            continue;
+          }
+          const val = toHalfWidthKatakana(valRaw);
+          if (!val || !catNorm) continue;
+
+          if (catNorm === 'cableType') {
             if (!hasFlatStringItem(state.cableTypes, val)) { state.cableTypes.push(val); addedCount++; }
             else skippedCount++;
-          } else if (cat === 'cableSize') {
+          } else if (catNorm === 'cableSize') {
             if (!hasFlatStringItem(state.cableSizes, val)) { state.cableSizes.push(val); addedCount++; }
             else skippedCount++;
-          } else if (cat === 'conduitType') {
+          } else if (catNorm === 'conduitType') {
             if (!hasFlatStringItem(state.conduitTypes, val)) { state.conduitTypes.push(val); addedCount++; }
             else skippedCount++;
           }
         }
+
         syncCableDropdowns();
         renderCableCatalogManagerLists();
         persistCableConduitCatalogGlobal();
         syncCatalogsToCloud();
-        showToast(skippedCount > 0
-          ? `นำเข้าเพิ่ม ${addedCount} รายการ (ข้ามรายการซ้ำ ${skippedCount} รายการ)`
-          : `นำเข้าข้อมูลท่อ/สาย CSV สำเร็จ (${addedCount} รายการ)`);
+        if (addedCount === 0 && skippedCount === 0) {
+          showToast('ไม่พบข้อมูลที่นำเข้าได้ (รูปแบบคอลัมน์: category,value เช่น cableType,VVF)');
+        } else {
+          showToast(skippedCount > 0
+            ? `นำเข้าเพิ่ม ${addedCount} รายการ (ข้ามรายการซ้ำ ${skippedCount} รายการ)`
+            : `นำเข้าข้อมูลท่อ/สาย CSV สำเร็จ (${addedCount} รายการ)`);
+        }
         e.target.value = '';
       });
 
