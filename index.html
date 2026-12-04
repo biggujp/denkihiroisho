@@ -299,27 +299,42 @@
         <canvas id="overlayRenderCanvas" class="absolute top-0 left-0 pointer-events-none"></canvas>
       </div>
 
-      <!-- Touch / Stylus & Quick CAD Action Bar during Wire Drawing -->
-      <div id="wireTouchFloatingBar" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 bg-slate-950/95 border border-sky-500/50 rounded-2xl px-3 py-2 shadow-2xl flex flex-wrap items-center justify-center gap-1.5 max-w-[95vw]">
-        <span id="liveWireLengthBadge" class="text-xs font-mono font-bold text-amber-400 px-1.5">0.00m</span>
-        <button id="btnWireUndoPoint" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold" title="คีย์ลัด: Backspace">
-          ↩ ถอยจุด
-        </button>
-        <button id="btnWireFinishHorizontal" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold" title="คีย์ลัด: Enter หรือ คลิกขวา">
-          ✔ จบแนวราบ
-        </button>
-        <div class="flex items-center gap-1 bg-slate-900 border border-sky-500/40 rounded-xl px-1.5 py-1">
-          <span class="text-[10px] text-sky-300 font-semibold">ดิ่ง(m):</span>
-          <input type="number" id="quickVerticalPresetInput" value="3.0" step="0.1" min="0.1" class="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-xs font-mono font-bold text-amber-400 text-center" />
-          <button id="btnWireQuickUp" class="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold" title="จบเส้น + ขึ้นแนวดิ่งทันที">
-            ✔ ↑ขึ้น
+      <!-- Context-Anchored Floating Wire & Vertical Riser Bar (Appears near Last Clicked Point) -->
+      <div id="wireTouchFloatingBar" class="hidden absolute top-4 left-4 z-30 bg-slate-950/95 backdrop-blur-md border border-sky-500/60 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2 min-w-[235px] max-w-[92vw] transition-transform duration-75">
+        <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
+          <span class="text-[11px] font-bold text-sky-300 flex items-center gap-1">
+            <span>〰️</span> เดินสายแนวราบ
+          </span>
+          <span id="liveWireLengthBadge" class="text-xs font-mono font-bold text-amber-400 bg-slate-900 px-2 py-0.5 rounded-lg border border-slate-800">0.00m</span>
+        </div>
+
+        <!-- Horizontal Step Controls -->
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnWireUndoPoint" type="button" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1" title="คีย์ลัด: Backspace">
+            <span>↩</span><span>ถอย 1 จุด</span>
           </button>
-          <button id="btnWireQuickDown" class="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold" title="จบเส้น + ลงแนวดิ่งทันที">
-            ✔ ↓ลง
+          <button id="btnWireFinishHorizontal" type="button" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1" title="คีย์ลัด: Enter หรือ คลิกขวา">
+            <span>✔</span><span>จบเส้น</span>
           </button>
-          <button id="btnWireFinishVertical" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-semibold" title="เปิดหน้าต่างกรอกแนวดิ่ง (คีย์ลัด: V หรือ Space)">
-            อื่นๆ...
-          </button>
+        </div>
+
+        <!-- Easy Vertical Riser / Drop Selector right next to the click point -->
+        <div class="bg-slate-900/95 border border-sky-500/35 rounded-xl p-2 space-y-1.5">
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-[11px] font-semibold text-sky-300">จบเส้น + แนวดิ่ง (m):</span>
+            <input type="number" id="quickVerticalPresetInput" value="3.0" step="0.1" min="0.1" class="w-16 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-amber-400 text-center focus:border-sky-400 focus:outline-none" />
+          </div>
+          <div class="grid grid-cols-3 gap-1">
+            <button id="btnWireQuickUp" type="button" class="px-2 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center justify-center gap-0.5" title="จบเส้น + ต่อแนวดิ่งขึ้น (↑ 立上)">
+              <span>✔</span><span>↑ขึ้น</span>
+            </button>
+            <button id="btnWireQuickDown" type="button" class="px-2 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center justify-center gap-0.5" title="จบเส้น + ต่อแนวดิ่งลง (↓ 立下)">
+              <span>✔</span><span>↓ลง</span>
+            </button>
+            <button id="btnWireFinishVertical" type="button" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold flex items-center justify-center" title="เปิดหน้าต่างตั้งค่าแนวดิ่ง (คีย์ลัด: V หรือ Space)">
+              ตั้งค่า...
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1796,12 +1811,49 @@
 
     // ==================== 9. POINTER, TOUCH, STYLUS & GESTURE HANDLERS ====================
     const workspaceEl = document.getElementById("canvasWorkspace");
+    const wireFloatingBarEl = document.getElementById("wireTouchFloatingBar");
     const activePointers = new Map();
     let initialPinchDist = 0;
     let initialPinchZoom = 1;
     let lastPanCenter = null;
     let lastTapTime = 0;
     let lastTapPos = null;
+
+    // Position the floating wire action bar near the latest clicked point while staying inside the workspace
+    function positionWireFloatingBarNearPoint(normPt) {
+      if (!wireFloatingBarEl || !normPt) return;
+      const overlay = document.getElementById("overlayRenderCanvas");
+      const rect = overlay ? overlay.getBoundingClientRect() : null;
+      const wsRect = workspaceEl.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height) return;
+
+      const clickWsX = (rect.left - wsRect.left) + normPt.x * rect.width;
+      const clickWsY = (rect.top - wsRect.top) + normPt.y * rect.height;
+
+      const barW = wireFloatingBarEl.offsetWidth || 245;
+      const barH = wireFloatingBarEl.offsetHeight || 135;
+      const offset = 16;
+
+      let left = clickWsX + offset;
+      let top = clickWsY + offset;
+
+      if (left + barW > wsRect.width - 12) {
+        left = clickWsX - barW - offset;
+      }
+      if (top + barH > wsRect.height - 12) {
+        top = clickWsY - barH - offset;
+      }
+
+      left = Math.max(12, Math.min(wsRect.width - barW - 12, left));
+      top = Math.max(48, Math.min(wsRect.height - barH - 12, top));
+
+      wireFloatingBarEl.style.left = `${Math.round(left)}px`;
+      wireFloatingBarEl.style.top = `${Math.round(top)}px`;
+    }
+
+    function hideWireFloatingBar() {
+      wireFloatingBarEl.classList.add("hidden");
+    }
 
     function getOrthoSnappedPoint(anchorPt, targetPt) {
       if (!anchorPt || !targetPt) return targetPt;
@@ -1824,7 +1876,7 @@
           finishWireRouting(false);
         } else {
           state.activeWirePoints = [];
-          document.getElementById("wireTouchFloatingBar").classList.add("hidden");
+          hideWireFloatingBar();
           renderOverlay();
         }
       }
@@ -1974,7 +2026,8 @@
         state.activeWirePoints.push(ptToAdd);
         state.penDragStartPos = { x: e.clientX, y: e.clientY };
         state.isPenDraggingSegment = false;
-        document.getElementById("wireTouchFloatingBar").classList.remove("hidden");
+        wireFloatingBarEl.classList.remove("hidden");
+        positionWireFloatingBarNearPoint(ptToAdd);
         renderOverlay();
       }
     });
@@ -2048,6 +2101,7 @@
         const endPt = getOrthoSnappedPoint(anchor, norm);
         if (Math.hypot(endPt.x - anchor.x, endPt.y - anchor.y) > 0.003) {
           state.activeWirePoints.push(endPt);
+          positionWireFloatingBarNearPoint(endPt);
           renderOverlay();
         }
       }
@@ -2088,7 +2142,7 @@
     function finishWireRouting(askVertical = false) {
       if (state.activeWirePoints.length < 2) {
         state.activeWirePoints = [];
-        document.getElementById("wireTouchFloatingBar").classList.add("hidden");
+        hideWireFloatingBar();
         renderOverlay();
         return;
       }
@@ -2102,6 +2156,8 @@
 
       if (askVertical) {
         state.pendingVerticalWire = wireData;
+        const presetVal = document.getElementById("quickVerticalPresetInput")?.value || "3.0";
+        document.getElementById("inputVerticalLength").value = presetVal;
         document.getElementById("modalVerticalRiser").classList.remove("hidden");
       } else {
         commitWireItem(wireData);
@@ -2139,7 +2195,7 @@
 
       state.project.items.push(newWire);
       state.activeWirePoints = [];
-      document.getElementById("wireTouchFloatingBar").classList.add("hidden");
+      hideWireFloatingBar();
       renderOverlay();
       renderPageItemsSidebar();
       triggerAutoSave(newWire);
@@ -2297,7 +2353,7 @@
         if (e.key === "Escape") {
           e.preventDefault();
           state.activeWirePoints = [];
-          document.getElementById("wireTouchFloatingBar").classList.add("hidden");
+          hideWireFloatingBar();
           renderOverlay();
           return;
         }
@@ -3063,7 +3119,7 @@
       btn.addEventListener("click", () => {
         state.tool = btn.dataset.tool;
         state.activeWirePoints = [];
-        document.getElementById("wireTouchFloatingBar").classList.add("hidden");
+        hideWireFloatingBar();
 
         document.querySelectorAll(".tool-btn").forEach(b => {
           const active = b.dataset.tool === state.tool;
@@ -3242,7 +3298,9 @@
     document.getElementById("btnWireUndoPoint").addEventListener("click", () => {
       state.activeWirePoints.pop();
       if (state.activeWirePoints.length === 0) {
-        document.getElementById("wireTouchFloatingBar").classList.add("hidden");
+        hideWireFloatingBar();
+      } else {
+        positionWireFloatingBarNearPoint(state.activeWirePoints[state.activeWirePoints.length - 1]);
       }
       renderOverlay();
     });
@@ -3876,6 +3934,3 @@
   </script>
 </body>
 </html>
-```
-
-แก้ไขให้เรียบร้อยแล้วครับ พบสาเหตุจากโค้ดใน `index.html` บางส่วนถูกตัดขาดระหว่างอัปเดตก่อนหน้า ทำให้ Element ของ Canvas (`#canvasTransformLayer`, `#pdfRenderCanvas`, `#overlayRenderCanvas`), ปุ่มเครื่องมือ **📍 นับอุปกรณ์** (`data-tool="count"`) และบล็อก Script บางส่วนหายไป ตอนนี้คืนค่าสมบูรณ์ทั้งไฟล์และทำงานได้ครบทุกฟังก์ชันโดยไม่มี Syntax Error หรือ DOM Error แล้วครับ
