@@ -307,7 +307,7 @@
       </div>
 
       <!-- Context-Anchored Floating Wire & Vertical Riser Bar -->
-      <div id="wireTouchFloatingBar" class="hidden absolute top-4 left-4 z-30 bg-slate-950/95 backdrop-blur-md border border-sky-500/60 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2 min-w-[260px] max-w-[92vw]">
+      <div id="wireTouchFloatingBar" class="hidden absolute top-4 left-4 z-30 bg-slate-950/95 backdrop-blur-md border border-sky-500/60 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2 min-w-[260px] max-w-[92vw] pointer-events-auto">
         <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
           <span id="wireFloatingModeTitle" class="text-[11px] font-bold text-sky-300 flex items-center gap-1">
             <span>〰️</span> เดินสายแนวราบ
@@ -367,7 +367,7 @@
       </div>
 
       <!-- Bottom-Left Zoom & Coordinates HUD -->
-      <div class="absolute bottom-3 left-3 z-20 bg-slate-950/85 backdrop-blur border border-slate-800 rounded-xl px-2.5 py-1 flex items-center gap-2 text-[11px]">
+      <div id="zoomHudBar" class="absolute bottom-3 left-3 z-20 bg-slate-950/85 backdrop-blur border border-slate-800 rounded-xl px-2.5 py-1 flex items-center gap-2 text-[11px] pointer-events-auto">
         <button id="btnZoomOut" class="px-1.5 hover:text-amber-400 font-bold">−</button>
         <span id="zoomLevelText" class="font-mono text-slate-300">100%</span>
         <button id="btnZoomIn" class="px-1.5 hover:text-amber-400 font-bold">+</button>
@@ -1915,6 +1915,16 @@
     // ==================== 9. POINTER, TOUCH, STYLUS & GESTURE HANDLERS ====================
     const workspaceEl = document.getElementById("canvasWorkspace");
     const wireFloatingBarEl = document.getElementById("wireTouchFloatingBar");
+    const zoomHudBarEl = document.getElementById("zoomHudBar");
+
+    // Prevent clicks/taps on floating HUD toolbars from bubbling into canvasWorkspace as blueprint clicks
+    [wireFloatingBarEl, zoomHudBarEl].forEach(el => {
+      if (!el) return;
+      ["pointerdown", "pointermove", "pointerup", "click", "touchstart"].forEach(evtName => {
+        el.addEventListener(evtName, (ev) => ev.stopPropagation());
+      });
+    });
+
     const activePointers = new Map();
     let initialPinchDist = 0;
     let initialPinchZoom = 1;
@@ -1948,9 +1958,9 @@
       const clickWsX = (rect.left - wsRect.left) + normPt.x * rect.width;
       const clickWsY = (rect.top - wsRect.top) + normPt.y * rect.height;
 
-      const barW = wireFloatingBarEl.offsetWidth || 255;
-      const barH = wireFloatingBarEl.offsetHeight || 155;
-      const offset = 16;
+      const barW = wireFloatingBarEl.offsetWidth || 265;
+      const barH = wireFloatingBarEl.offsetHeight || 165;
+      const offset = 28;
 
       let left = clickWsX + offset;
       let top = clickWsY + offset;
