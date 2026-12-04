@@ -3117,6 +3117,101 @@
       showToast(`อัปเดตพื้นที่ใหม่ให้ ${updatedCount} รายการเรียบร้อยแล้ว`, "success");
     });
 
+    function deleteCheckedItems() {
+      const pdf = getActivePdf();
+      if (!pdf) return;
+      const toDelete = state.project.items.filter(
+        it => it.pdfId === pdf.id && it.page === state.project.activePage && state.checkedItemIds.has(it.id) && canModifyItem(it)
+      );
+      if (toDelete.length === 0) {
+        showToast("กรุณาติ๊กเลือกรายการที่ต้องการลบก่อน", "warn");
+        return;
+      }
+      openConfirmOrPasswordModal({
+        title: "ยืนยันการลบรายการที่เลือก",
+        desc: `ต้องการลบรายการที่เลือกจำนวน ${toDelete.length} รายการ ออกจากหน้านี้ใช่หรือไม่?`,
+        requirePassword: false,
+        onConfirm: () => {
+          const delIds = toDelete.map(it => it.id);
+          const delSet = new Set(delIds);
+          state.project.items = state.project.items.filter(it => !delSet.has(it.id));
+          delIds.forEach(id => state.checkedItemIds.delete(id));
+          if (state.selectedItemId && delSet.has(state.selectedItemId)) {
+            state.selectedItemId = null;
+            updateSelectedItemInspector();
+          }
+          renderOverlay();
+          renderPageItemsSidebar();
+          triggerAutoSave(null, delIds);
+          showToast(`ลบรายการที่เลือก ${delIds.length} รายการเรียบร้อย`, "info");
+        }
+      });
+    }
+
+    function deleteSingleSelectedItem() {
+      if (!state.selectedItemId) return;
+      const item = state.project.items.find(i => i.id === state.selectedItemId);
+      if (!item || !canModifyItem(item)) return;
+      const id = item.id;
+      state.project.items = state.project.items.filter(i => i.id !== id);
+      state.checkedItemIds.delete(id);
+      state.selectedItemId = null;
+      updateSelectedItemInspector();
+      renderOverlay();
+      renderPageItemsSidebar();
+      triggerAutoSave(null, [id]);
+      showToast("ลบรายการที่เลือกเรียบร้อย", "info");
+    }
+
+    document.getElementById("btnDeleteSelectedItem").addEventListener("click", deleteSingleSelectedItem);
+
+    document.getElementById("chkSelectAllPageItems").addEventListener("change", (e) => {
+      const pdf = getActivePdf();
+      if (!pdf) return;
+      const pageItems = state.project.items.filter(
+        it => it.pdfId === pdf.id && it.page === state.project.activePage
+      );
+      if (e.target.checked) {
+        pageItems.forEach(it => state.checkedItemIds.add(it.id));
+      } else {
+        pageItems.forEach(it => state.checkedItemIds.delete(it.id));
+      }
+      renderPageItemsSidebar();
+    });
+
+    document.getElementById("btnDeleteCheckedItems").addEventListener("click", deleteCheckedItems);
+
+    document.getElementById("btnDeleteAllPageItems").addEventListener("click", () => {
+      const pdf = getActivePdf();
+      if (!pdf) return;
+      const deletableItems = state.project.items.filter(
+        it => it.pdfId === pdf.id && it.page === state.project.activePage && canModifyItem(it)
+      );
+      if (deletableItems.length === 0) {
+        showToast("ไม่มีรายการที่สามารถลบได้ในหน้านี้", "warn");
+        return;
+      }
+      openConfirmOrPasswordModal({
+        title: "ยืนยันการลบรายการทั้งหมดในหน้านี้",
+        desc: `ต้องการลบรายการทั้งหมดจำนวน ${deletableItems.length} รายการ ในหน้า ${state.project.activePage} ใช่หรือไม่?`,
+        requirePassword: false,
+        onConfirm: () => {
+          const delIds = deletableItems.map(it => it.id);
+          const delSet = new Set(delIds);
+          state.project.items = state.project.items.filter(it => !delSet.has(it.id));
+          delIds.forEach(id => state.checkedItemIds.delete(id));
+          if (state.selectedItemId && delSet.has(state.selectedItemId)) {
+            state.selectedItemId = null;
+            updateSelectedItemInspector();
+          }
+          renderOverlay();
+          renderPageItemsSidebar();
+          triggerAutoSave(null, delIds);
+          showToast(`ลบรายการทั้งหมดในหน้านี้ (${delIds.length} รายการ) เรียบร้อย`, "info");
+        }
+      });
+    });
+
     document.getElementById("pageItemsList").addEventListener("click", (e) => {
       const chk = e.target.closest("[data-chkitem]");
       if (chk) {
