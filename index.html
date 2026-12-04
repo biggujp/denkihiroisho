@@ -3565,6 +3565,79 @@
       return pdfDoc.context.register(freeText);
     }
 
+    function mapVisualNormToPdfPagePt(normX, normY, page) {
+      const { width: rawW, height: rawH } = page.getSize();
+      const mediaBox = page.getMediaBox();
+      const originX = mediaBox?.x || 0;
+      const originY = mediaBox?.y || 0;
+      const rot = ((page.getRotation()?.angle || 0) % 360 + 360) % 360;
+
+      if (rot === 90) {
+        return {
+          x: originX + (1 - normY) * rawW,
+          y: originY + (1 - normX) * rawH
+        };
+      }
+      if (rot === 180) {
+        return {
+          x: originX + (1 - normX) * rawW,
+          y: originY + normY * rawH
+        };
+      }
+      if (rot === 270) {
+        return {
+          x: originX + normY * rawW,
+          y: originY + normX * rawH
+        };
+      }
+      return {
+        x: originX + normX * rawW,
+        y: originY + (1 - normY) * rawH
+      };
+    }
+
+    function buildVectorAppearanceForm(pdfDoc, bbox, ops) {
+      const { PDFName, PDFNumber } = PDFLib;
+      const gsDict = pdfDoc.context.obj({
+        Type: PDFName.of("ExtGState"),
+        CA: PDFNumber.of(0.55),
+        ca: PDFNumber.of(0.55)
+      });
+      const gsRef = pdfDoc.context.register(gsDict);
+      const formXObject = pdfDoc.context.formXObject(
+        [
+          PDFLib.pushGraphicsState(),
+          PDFLib.setGraphicsState("GS1"),
+          ...ops,
+          PDFLib.popGraphicsState()
+        ],
+        {
+          BBox: pdfDoc.context.obj(bbox),
+          Resources: pdfDoc.context.obj({
+            ExtGState: { GS1: gsRef }
+          })
+        }
+      );
+      return pdfDoc.context.register(formXObject);
+    }
+
+    function getPdfCadDashPt(wiringMethod, conduitMethod, scaleDenom = 100) {
+      const wm = wiringMethod || "ｺ";
+      const cm = conduitMethod || "ｲ";
+      const combo = `${wm}､${cm}`;
+      const k = Math.max(0.45, Math.min(1.15, 100 / (scaleDenom || 100)));
+      if (wm === "ｺ" || wm === "ﾗ") {
+        return { dashArray: [6 * k, 2 * k, 1 * k, 2 * k], borderStyle: "D" };
+      }
+      if (combo === "ｶ､ﾛ" || combo === "ｶ､ﾛﾄ" || combo === "PF､ﾛ") {
+        return { dashArray: [3.5 * k, 2 * k], borderStyle: "D" };
+      }
+      if (wm === "ﾄﾞ" || combo === "PF､ﾄﾞ") {
+        return { dashArray: [8 * k, 2 * k, 1 * k, 2 * k, 1 * k, 2 * k], borderStyle: "D" };
+      }
+      return { dashArray: [], borderStyle: "S" };
+    }
+
     document.getElementById("btnExportNonFlattenPdf").addEventListener("click", async () => {
       const activePdf = getActivePdf();
       if (!activePdf || !activePdf.base64) {
@@ -3572,14 +3645,13 @@
         return;
       }
       try {
-        const { PDFDocument, PDFName, PDFNumber, PDFHexString, PDFArray } = PDFLib;
+        const { PDFDocument, PDFName, PDFNumber, PDFHexString, PDFArray, rgb: pdfRgb, LineCapStyle, LineJoinStyle } = PDFLib;
         const pdfDoc = await PDFDocument.load(base64ToUint8Array(activePdf.base64));
         const pages = pdfDoc.getPages();
 
         for (let pIdx = 0; pIdx < pages.length; pIdx++) {
           const page = pages[pIdx];
           const pageNum = pIdx + 1;
-          const { width: pageW, height: pageH } = page.getSize();
           const pageScale = (activePdf.scales && activePdf.scales[pageNum]) || 100;
           const pdfMetrics = getCalibratedDraftingMetrics(pageScale, 1);
           const pageItems = state.project.items.filter(
@@ -3594,37 +3666,59 @@
           }
 
           for (const it of pageItems) {
-            const rgb = hexToRgb01(it.color);
-            const colorArr = pdfDoc.context.obj([PDFNumber.of(rgb.r), PDFNumber.of(rgb.g), PDFNumber.of(rgb.b)]);
+            const c01 = hexToRgb01(it.color);
+            const strokeColor = pdfRgb(c01.r, c01.g, c01.b);
+            const colorArr = pdfDoc.context.obj([PDFNumber.of(c01.r), PDFNumber.of(c01.g), PDFNumber.of(c01.b)]);
             const fontPt = Number(pdfMetrics.pdfTagFontPt.toFixed(1));
             const penPt = Number(pdfMetrics.pdfPenPt.toFixed(2));
 
             if (it.kind === "count") {
-              const cx = it.x * pageW;
-              const cy = (1 - it.y) * pageH;
+              const centerPt = mapVisualNormToPdfPagePt(it.x, it.y, page);
               const r = Number(pdfMetrics.pdfCountRadiusPt.toFixed(2));
+              const pad = r + 2;
+              const rect = [centerPt.x - pad, centerPt.y - pad, centerPt.x + pad, centerPt.y + pad];
               const countDesc = `${it.equipment?.name || "Count"} x${it.qty}`;
+
+              const apRef = buildVectorAppearanceForm(pdfDoc, rect, [
+                PDFLib.setStrokingColor(strokeColor),
+                PDFLib.setFillingColor(strokeColor),
+                PDFLib.setLineWidth(Math.max(0.35, penPt * 0.75)),
+                ...PDFLib.drawEllipse({
+                  x: centerPt.x,
+                  y: centerPt.y,
+                  xScale: r,
+                  yScale: r,
+                  color: strokeColor,
+                  borderColor: strokeColor,
+                  borderWidth: Math.max(0.35, penPt * 0.75)
+                })
+              ]);
+
               const circleAnnot = pdfDoc.context.obj({
                 Type: PDFName.of("Annot"),
                 Subtype: PDFName.of("Circle"),
-                Rect: [cx - r, cy - r, cx + r, cy + r],
+                Rect: rect,
                 F: PDFNumber.of(4),
                 C: colorArr,
                 IC: colorArr,
-                CA: PDFNumber.of(0.5),
-                ca: PDFNumber.of(0.5),
-                BS: { W: PDFNumber.of(Math.max(0.35, penPt * 0.65)), S: PDFName.of("S") },
+                CA: PDFNumber.of(0.55),
+                ca: PDFNumber.of(0.55),
+                BS: { W: PDFNumber.of(Math.max(0.35, penPt * 0.75)), S: PDFName.of("S") },
+                AP: { N: apRef },
                 Contents: PDFHexString.of(encodePdfUtf16BeHex(countDesc))
               });
               annotsArray.push(pdfDoc.context.register(circleAnnot));
 
               if ((it.qty || 1) >= 2) {
-                const tx = (it.tagX ?? (it.x + 0.008)) * pageW;
-                const ty = (1 - (it.tagY ?? (it.y - 0.006))) * pageH;
+                const tagPt = mapVisualNormToPdfPagePt(
+                  it.tagX ?? (it.x + 0.008),
+                  it.tagY ?? (it.y - 0.006),
+                  page
+                );
                 const tagRef = await createInteractiveTagFreeTextAnnot(pdfDoc, {
                   text: `x${it.qty}`,
-                  tx,
-                  ty,
+                  tx: tagPt.x,
+                  ty: tagPt.y,
                   hexColor: it.color,
                   fontPt
                 });
@@ -3632,51 +3726,128 @@
               }
             } else if ((it.kind === "wire" || it.kind === "rack") && it.points?.length >= 2) {
               const isRack = it.kind === "rack";
+              const lineW = Number((isRack ? penPt * 1.55 : penPt).toFixed(2));
+              const mappedPts = it.points.map(pt => mapVisualNormToPdfPagePt(pt.x, pt.y, page));
+
               const verts = [];
               let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-              for (const pt of it.points) {
-                const px = pt.x * pageW;
-                const py = (1 - pt.y) * pageH;
-                verts.push(PDFNumber.of(px), PDFNumber.of(py));
-                minX = Math.min(minX, px); minY = Math.min(minY, py);
-                maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
+              const polyOps = [
+                PDFLib.setStrokingColor(strokeColor),
+                PDFLib.setLineWidth(lineW),
+                PDFLib.setLineCap(LineCapStyle.Round),
+                PDFLib.setLineJoin(LineJoinStyle.Round)
+              ];
+
+              const cadDash = isRack
+                ? { dashArray: [], borderStyle: "S" }
+                : getPdfCadDashPt(it.wiringMethod, it.conduitMethod, pageScale);
+              if (cadDash.dashArray.length > 0) {
+                polyOps.push(PDFLib.setDashPattern(cadDash.dashArray, 0));
               }
+
+              mappedPts.forEach((mp, idx) => {
+                verts.push(PDFNumber.of(mp.x), PDFNumber.of(mp.y));
+                minX = Math.min(minX, mp.x); minY = Math.min(minY, mp.y);
+                maxX = Math.max(maxX, mp.x); maxY = Math.max(maxY, mp.y);
+                if (idx === 0) polyOps.push(PDFLib.moveTo(mp.x, mp.y));
+                else polyOps.push(PDFLib.lineTo(mp.x, mp.y));
+              });
+              polyOps.push(PDFLib.stroke());
+
+              const polyPad = Math.max(6, lineW * 4);
+              const polyRect = [minX - polyPad, minY - polyPad, maxX + polyPad, maxY + polyPad];
+              const polyApRef = buildVectorAppearanceForm(pdfDoc, polyRect, polyOps);
+
+              const bsDict = { W: PDFNumber.of(lineW), S: PDFName.of(cadDash.borderStyle) };
+              if (cadDash.dashArray.length > 0) {
+                bsDict.D = pdfDoc.context.obj(cadDash.dashArray.map(d => PDFNumber.of(Number(d.toFixed(2)))));
+              }
+
               const polyDesc = isRack
                 ? `${it.rackSpec} 水平${it.horizontalLength}m`
                 : `${it.wireType} ${it.wireSize} ${it.horizontalLength}m`;
               const polyAnnot = pdfDoc.context.obj({
                 Type: PDFName.of("Annot"),
                 Subtype: PDFName.of("PolyLine"),
-                Rect: [minX - 4, minY - 4, maxX + 4, maxY + 4],
+                Rect: polyRect,
                 F: PDFNumber.of(4),
                 Vertices: verts,
                 C: colorArr,
-                CA: PDFNumber.of(0.5),
-                BS: { W: PDFNumber.of(isRack ? penPt * 1.5 : penPt), S: PDFName.of("S") },
+                CA: PDFNumber.of(0.55),
+                BS: bsDict,
+                AP: { N: polyApRef },
                 Contents: PDFHexString.of(encodePdfUtf16BeHex(polyDesc))
               });
               annotsArray.push(pdfDoc.context.register(polyAnnot));
 
-              const endPt = it.points[it.points.length - 1];
+              // Vertical Riser / Drop Symbol + Stem Line
               if ((it.verticalLength || 0) > 0) {
-                const vx = endPt.x * pageW;
-                const vy = (1 - endPt.y) * pageH;
+                const endNorm = it.points[it.points.length - 1];
+                const endPt = mappedPts[mappedPts.length - 1];
+                const vDir = it.verticalDir || "↑";
+                const stemNormDy = Math.min(0.035, Math.max(0.012, Number(it.verticalLength) * 0.0045 * pdfMetrics.scaleFactor));
+                const stemTipPt = mapVisualNormToPdfPagePt(
+                  endNorm.x,
+                  vDir === "↑" ? Math.max(0, endNorm.y - stemNormDy) : Math.min(1, endNorm.y + stemNormDy),
+                  page
+                );
+
                 const vr = Number(pdfMetrics.pdfVerticalRadiusPt.toFixed(2));
-                const vCircle = pdfDoc.context.obj({
+                const vPad = vr + 3;
+                const vMinX = Math.min(endPt.x, stemTipPt.x) - vPad;
+                const vMinY = Math.min(endPt.y, stemTipPt.y) - vPad;
+                const vMaxX = Math.max(endPt.x, stemTipPt.x) + vPad;
+                const vMaxY = Math.max(endPt.y, stemTipPt.y) + vPad;
+                const vRect = [vMinX, vMinY, vMaxX, vMaxY];
+
+                const vOps = [
+                  PDFLib.setStrokingColor(strokeColor),
+                  PDFLib.setLineWidth(penPt),
+                  PDFLib.moveTo(endPt.x, endPt.y),
+                  PDFLib.lineTo(stemTipPt.x, stemTipPt.y),
+                  PDFLib.stroke()
+                ];
+                if (isRack) {
+                  const sq = vr * 1.65;
+                  vOps.push(
+                    PDFLib.moveTo(endPt.x - sq / 2, endPt.y - sq / 2),
+                    PDFLib.lineTo(endPt.x + sq / 2, endPt.y - sq / 2),
+                    PDFLib.lineTo(endPt.x + sq / 2, endPt.y + sq / 2),
+                    PDFLib.lineTo(endPt.x - sq / 2, endPt.y + sq / 2),
+                    PDFLib.closePath(),
+                    PDFLib.stroke()
+                  );
+                } else {
+                  vOps.push(
+                    ...PDFLib.drawEllipse({
+                      x: endPt.x,
+                      y: endPt.y,
+                      xScale: vr,
+                      yScale: vr,
+                      borderColor: strokeColor,
+                      borderWidth: penPt
+                    })
+                  );
+                }
+
+                const vApRef = buildVectorAppearanceForm(pdfDoc, vRect, vOps);
+                const vAnnot = pdfDoc.context.obj({
                   Type: PDFName.of("Annot"),
                   Subtype: PDFName.of(isRack ? "Square" : "Circle"),
-                  Rect: [vx - vr, vy - vr, vx + vr, vy + vr],
+                  Rect: vRect,
                   F: PDFNumber.of(4),
                   C: colorArr,
-                  CA: PDFNumber.of(0.5),
-                  BS: { W: PDFNumber.of(penPt), S: PDFName.of("S") }
+                  CA: PDFNumber.of(0.55),
+                  BS: { W: PDFNumber.of(penPt), S: PDFName.of("S") },
+                  AP: { N: vApRef },
+                  Contents: PDFHexString.of(encodePdfUtf16BeHex(`${vDir}${Number(it.verticalLength).toFixed(2)}m`))
                 });
-                annotsArray.push(pdfDoc.context.register(vCircle));
+                annotsArray.push(pdfDoc.context.register(vAnnot));
               }
 
               const midPt = it.points[Math.floor(it.points.length / 2)];
-              const hVal = Number(it.horizontalLength || 0);
-              const vVal = Number(it.verticalLength || 0);
+              const hVal = Number(item.horizontalLength || 0);
+              const vVal = Number(item.verticalLength || 0);
               let tagStr = "";
               if (isRack) {
                 const rCnt = Math.max(1, Number(it.rackCount || 1));
@@ -3703,12 +3874,15 @@
                 }
               }
 
-              const tx = (it.tagX ?? (midPt.x + 0.007)) * pageW;
-              const ty = (1 - (it.tagY ?? (midPt.y - 0.008))) * pageH;
+              const tagPt = mapVisualNormToPdfPagePt(
+                it.tagX ?? (midPt.x + 0.007),
+                it.tagY ?? (midPt.y - 0.008),
+                page
+              );
               const tagRef = await createInteractiveTagFreeTextAnnot(pdfDoc, {
                 text: tagStr,
-                tx,
-                ty,
+                tx: tagPt.x,
+                ty: tagPt.y,
                 hexColor: it.color,
                 fontPt
               });
