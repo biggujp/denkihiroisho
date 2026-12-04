@@ -863,16 +863,29 @@
       <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-950">
         <div>
           <h3 class="text-sm font-bold text-orange-400">ฐานข้อมูลกลางรางเดินสายไฟ (ｹｰﾌﾞﾙﾗｯｸ / CR) และข้อต่อราง</h3>
-          <p class="text-[11px] text-slate-400">เพิ่ม/ลบข้อมูลรางและข้อต่อ แปลงเป็น 半角カタカナ อัตโนมัติ & ซิงค์ Cloud</p>
+          <p class="text-[11px] text-slate-400">เพิ่ม/แก้ไข/ลบ, Import/Export .csv, แปลงเป็น 半角カタカナ อัตโนมัติ & ซิงค์ Cloud</p>
         </div>
         <button id="btnCloseRackMasterDb" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-slate-400 text-[11px]">รูปแบบ CSV: <code class="text-orange-300">ﾗｯｸ種別・幅,継手・ﾌｨｯﾃｨﾝｸﾞ</code></span>
+        <div class="flex items-center gap-2">
+          <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">
+            📥 Import CSV (ราง/ข้อต่อ)
+            <input type="file" id="inputImportRackDbCsv" accept=".csv" class="hidden" />
+          </label>
+          <button id="btnExportRackDbCsv" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">
+            📤 Export CSV (ราง/ข้อต่อ)
+          </button>
+        </div>
       </div>
       <div class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto text-xs">
         <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
           <div class="font-bold text-slate-200">ชนิด / ขนาดราง (ﾗｯｸ種別・幅)</div>
           <div class="flex gap-1">
             <input type="text" id="inputNewRackSpecDb" placeholder="เช่น CR-200, CR-300, SR-400" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-gothic" />
-            <button data-addrackdb="rackSpecs" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
+            <button id="btnCancelEditRackSpec" type="button" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold" title="ยกเลิกแก้ไข">✕</button>
+            <button id="btnSaveRackSpecDb" data-addrackdb="rackSpecs" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
           </div>
           <div id="listRackSpecsDb" class="space-y-1 max-h-56 overflow-y-auto font-gothic"></div>
         </div>
@@ -880,7 +893,8 @@
           <div class="font-bold text-slate-200">ข้อต่อราง / ฟิตติ้ง (継手・ﾌｨｯﾃｨﾝｸﾞ)</div>
           <div class="flex gap-1">
             <input type="text" id="inputNewRackFittingDb" placeholder="เช่น 水平ｴﾙﾎﾞ, 立上ｴﾙﾎﾞ, ﾁｰｽﾞ, ｸﾛｽ, ｼﾞｮｲﾝﾄ" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-gothic" />
-            <button data-addrackdb="rackFittings" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
+            <button id="btnCancelEditRackFitting" type="button" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold" title="ยกเลิกแก้ไข">✕</button>
+            <button id="btnSaveRackFittingDb" data-addrackdb="rackFittings" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
           </div>
           <div id="listRackFittingsDb" class="space-y-1 max-h-56 overflow-y-auto font-gothic"></div>
         </div>
@@ -1098,6 +1112,8 @@
 
     let fbApp = null, fbAuth = null, fbDb = null;
     let editingCatalogId = null;
+    let editingRackSpecOldVal = null;
+    let editingRackFittingOldVal = null;
 
     // ==================== 2. HALF-WIDTH KATAKANA & HELPERS ====================
     const ZEN_TO_HAN_MAP = {
@@ -1343,10 +1359,14 @@
 
         const list = document.getElementById(listId);
         if (!list) return;
+        const isRackField = fieldName === "rackSpecs" || fieldName === "rackFittings";
         list.innerHTML = arr.map(v => `
           <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded border border-slate-800">
             <span class="truncate">${escapeHtml(v)}</span>
-            <button data-delwiredb="${fieldName}" data-val="${escapeHtml(v)}" class="text-rose-400 hover:text-rose-300 ml-1">✕</button>
+            <div class="flex items-center gap-1 shrink-0 ml-1">
+              ${isRackField ? `<button data-editrackdb="${fieldName}" data-val="${escapeHtml(v)}" class="text-amber-400 hover:text-amber-300" title="แก้ไขรายการนี้">✏️</button>` : ""}
+              <button data-delwiredb="${fieldName}" data-val="${escapeHtml(v)}" class="text-rose-400 hover:text-rose-300" title="ลบรายการนี้">✕</button>
+            </div>
           </div>
         `).join("");
       };
@@ -3756,7 +3776,24 @@
       document.getElementById("btnRackModeHoriz").className = "py-1 px-2 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold";
     });
     document.getElementById("btnOpenRackMasterDb").addEventListener("click", () => document.getElementById("modalRackMasterDb").classList.remove("hidden"));
-    document.getElementById("btnCloseRackMasterDb").addEventListener("click", () => document.getElementById("modalRackMasterDb").classList.add("hidden"));
+    document.getElementById("btnCloseRackMasterDb").addEventListener("click", () => {
+      resetRackEditForms();
+      document.getElementById("modalRackMasterDb").classList.add("hidden");
+    });
+
+    function resetRackEditForms() {
+      editingRackSpecOldVal = null;
+      editingRackFittingOldVal = null;
+      document.getElementById("inputNewRackSpecDb").value = "";
+      document.getElementById("inputNewRackFittingDb").value = "";
+      document.getElementById("btnSaveRackSpecDb").textContent = "+";
+      document.getElementById("btnSaveRackFittingDb").textContent = "+";
+      document.getElementById("btnCancelEditRackSpec").classList.add("hidden");
+      document.getElementById("btnCancelEditRackFitting").classList.add("hidden");
+    }
+
+    document.getElementById("btnCancelEditRackSpec").addEventListener("click", resetRackEditForms);
+    document.getElementById("btnCancelEditRackFitting").addEventListener("click", resetRackEditForms);
 
     document.querySelectorAll("[data-addrackdb]").forEach(btn => {
       btn.addEventListener("click", async () => {
@@ -3765,6 +3802,30 @@
         const inp = document.getElementById(inpMap[field]);
         const val = toHalfWidthKatakana(inp.value);
         if (!val) return;
+
+        const oldVal = field === "rackSpecs" ? editingRackSpecOldVal : editingRackFittingOldVal;
+        if (oldVal !== null) {
+          if (oldVal !== val && state.masterDb[field].includes(val)) {
+            showToast("มีชื่อรายการนี้อยู่ในฐานข้อมูลแล้ว", "warn");
+            return;
+          }
+          const idx = state.masterDb[field].indexOf(oldVal);
+          if (idx >= 0) state.masterDb[field][idx] = val;
+          state.project.items.forEach(it => {
+            if (it.kind === "rack") {
+              if (field === "rackSpecs" && it.rackSpec === oldVal) it.rackSpec = val;
+              if (field === "rackFittings" && it.fittingName === oldVal) it.fittingName = val;
+            }
+          });
+          resetRackEditForms();
+          await saveAndSyncMasterDb();
+          renderOverlay();
+          renderPageItemsSidebar();
+          triggerAutoSave();
+          showToast("แก้ไขข้อมูลราง/ข้อต่อและซิงค์ Cloud แล้ว", "success");
+          return;
+        }
+
         if (state.masterDb[field].includes(val)) {
           showToast("มีรายการนี้อยู่แล้ว", "warn");
           return;
@@ -3777,12 +3838,77 @@
     });
 
     document.getElementById("modalRackMasterDb").addEventListener("click", async (e) => {
+      const editBtn = e.target.closest("[data-editrackdb]");
+      if (editBtn) {
+        const field = editBtn.dataset.editrackdb;
+        const val = editBtn.dataset.val;
+        if (field === "rackSpecs") {
+          editingRackSpecOldVal = val;
+          const inp = document.getElementById("inputNewRackSpecDb");
+          inp.value = val;
+          document.getElementById("btnSaveRackSpecDb").textContent = "💾";
+          document.getElementById("btnCancelEditRackSpec").classList.remove("hidden");
+          inp.focus();
+        } else {
+          editingRackFittingOldVal = val;
+          const inp = document.getElementById("inputNewRackFittingDb");
+          inp.value = val;
+          document.getElementById("btnSaveRackFittingDb").textContent = "💾";
+          document.getElementById("btnCancelEditRackFitting").classList.remove("hidden");
+          inp.focus();
+        }
+        return;
+      }
+
       const btn = e.target.closest("[data-delwiredb]");
       if (!btn) return;
       const field = btn.dataset.delwiredb;
       const val = btn.dataset.val;
+      if ((field === "rackSpecs" && editingRackSpecOldVal === val) || (field === "rackFittings" && editingRackFittingOldVal === val)) {
+        resetRackEditForms();
+      }
       state.masterDb[field] = state.masterDb[field].filter(v => v !== val);
       await saveAndSyncMasterDb();
+    });
+
+    document.getElementById("btnExportRackDbCsv").addEventListener("click", () => {
+      const maxLen = Math.max(
+        state.masterDb.rackSpecs.length,
+        state.masterDb.rackFittings.length
+      );
+      const lines = ["ﾗｯｸ種別・幅,継手・ﾌｨｯﾃｨﾝｸﾞ"];
+      for (let i = 0; i < maxLen; i++) {
+        const rs = state.masterDb.rackSpecs[i] || "";
+        const rf = state.masterDb.rackFittings[i] || "";
+        lines.push([rs, rf].map(v => `"${v.replace(/"/g, '""')}"`).join(","));
+      }
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "hiroisho_cable_rack_db.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("ส่งออก CSV ฐานข้อมูลราง/ข้อต่อเรียบร้อย", "success");
+    });
+
+    document.getElementById("inputImportRackDbCsv").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      const rows = text.split(/\r?\n/).map(r => r.trim()).filter(Boolean);
+      let addedCount = 0;
+      for (let i = 0; i < rows.length; i++) {
+        const cols = rows[i].split(",").map(c => c.replace(/^"|"$/g, "").trim());
+        if (i === 0 && (cols[0] === "ﾗｯｸ種別・幅" || cols[1] === "継手・ﾌｨｯﾃｨﾝｸﾞ")) continue;
+        const rs = toHalfWidthKatakana(cols[0] || "");
+        const rf = toHalfWidthKatakana(cols[1] || "");
+        if (rs && !state.masterDb.rackSpecs.includes(rs)) { state.masterDb.rackSpecs.push(rs); addedCount++; }
+        if (rf && !state.masterDb.rackFittings.includes(rf)) { state.masterDb.rackFittings.push(rf); addedCount++; }
+      }
+      await saveAndSyncMasterDb();
+      showToast(`นำเข้าข้อมูลราง/ข้อต่อใหม่ ${addedCount} รายการ (ข้ามรายการซ้ำและซิงค์ Cloud แล้ว)`, "success");
+      e.target.value = "";
     });
 
     document.getElementById("btnExportWireDbCsv").addEventListener("click", () => {
