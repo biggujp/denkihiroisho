@@ -632,9 +632,14 @@
               📤 Export CSV
             </button>
           </div>
-          <button id="btnAddCatalogRow" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">
-            + เพิ่มรายการ (ตรวจสอบซ้ำอัตโนมัติ)
-          </button>
+          <div class="flex items-center gap-2">
+            <button id="btnCancelEditCatalogRow" type="button" class="hidden px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">
+              ยกเลิกแก้ไข
+            </button>
+            <button id="btnAddCatalogRow" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">
+              + เพิ่มรายการ (ตรวจสอบซ้ำอัตโนมัติ)
+            </button>
+          </div>
         </div>
       </div>
 
@@ -647,7 +652,7 @@
               <th class="py-2 px-2">仕様1</th>
               <th class="py-2 px-2">仕様2</th>
               <th class="py-2 px-2">仕様3</th>
-              <th class="py-2 px-2 text-right">ลบ</th>
+              <th class="py-2 px-2 text-right">จัดการ</th>
             </tr>
           </thead>
           <tbody id="masterCatalogTableBody" class="divide-y divide-slate-800"></tbody>
@@ -1197,14 +1202,15 @@
 
       const tbody = document.getElementById("masterCatalogTableBody");
       tbody.innerHTML = state.masterDb.catalog.map(c => `
-        <tr class="hover:bg-slate-800/50">
+        <tr class="hover:bg-slate-800/50 ${editingCatalogId === c.id ? "bg-amber-500/15" : ""}">
           <td class="py-1.5 px-2 text-slate-300">${escapeHtml(c.category)}</td>
           <td class="py-1.5 px-2 font-bold text-white">${escapeHtml(c.name)}</td>
           <td class="py-1.5 px-2 text-slate-300">${escapeHtml(c.spec1)}</td>
           <td class="py-1.5 px-2 text-slate-300">${escapeHtml(c.spec2)}</td>
           <td class="py-1.5 px-2 text-slate-300">${escapeHtml(c.spec3)}</td>
-          <td class="py-1.5 px-2 text-right">
-            <button data-delcat="${c.id}" class="text-rose-400 hover:text-rose-300 px-1.5">✕</button>
+          <td class="py-1.5 px-2 text-right whitespace-nowrap space-x-1">
+            <button data-editcat="${c.id}" class="text-amber-400 hover:text-amber-300 px-1.5" title="แก้ไขรายการนี้">✏️</button>
+            <button data-delcat="${c.id}" class="text-rose-400 hover:text-rose-300 px-1.5" title="ลบรายการนี้">✕</button>
           </td>
         </tr>
       `).join("");
@@ -3990,41 +3996,43 @@
       if (state.project.activeSystem === oldName) state.project.activeSystem = newName;
       state.project.items.forEach(it => { if (it.system === oldName) it.system = newName; });
       refreshProjectUI();
-      renderOverlay();
       triggerAutoSave();
+      showToast(`เปลี่ยนชื่อระบบเป็น "${newName}" แล้ว`, "success");
     });
     document.getElementById("manageSystemsList").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-delsysidx]");
-      if (!btn) return;
+      if (!btn || state.project.systems.length <= 1) return;
       const idx = Number(btn.dataset.delsysidx);
       state.project.systems.splice(idx, 1);
+      if (!state.project.systems.includes(state.project.activeSystem)) {
+        state.project.activeSystem = state.project.systems[0];
+      }
       renderManageSystemsModalList();
       refreshProjectUI();
       triggerAutoSave();
     });
 
-    function renderAreaSetupLists() {
-      const renderCol = (arr, listId, key) => {
+    // Site Area Setup (Empty by default)
+    function renderAreaModalLists() {
+      const renderList = (arr, listId, key) => {
         document.getElementById(listId).innerHTML = arr.map((v, i) => `
           <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded border border-slate-800">
             <span class="truncate">${escapeHtml(v)}</span>
-            <button data-delarea="${key}" data-idx="${i}" class="text-rose-400 ml-1">✕</button>
+            <button data-delarea="${key}" data-idx="${i}" class="text-rose-400 hover:text-rose-300 ml-1">✕</button>
           </div>
         `).join("");
       };
-      renderCol(state.project.areas.buildings, "listBuildings", "buildings");
-      renderCol(state.project.areas.floors, "listFloors", "floors");
-      renderCol(state.project.areas.zones, "listZones", "zones");
+      renderList(state.project.areas.buildings, "listBuildings", "buildings");
+      renderList(state.project.areas.floors, "listFloors", "floors");
+      renderList(state.project.areas.zones, "listZones", "zones");
     }
-
     document.getElementById("btnOpenAreaSetup").addEventListener("click", () => {
-      renderAreaSetupLists();
+      renderAreaModalLists();
       document.getElementById("modalAreaSetup").classList.remove("hidden");
     });
     document.getElementById("btnCloseAreaSetup").addEventListener("click", () => {
       document.getElementById("modalAreaSetup").classList.add("hidden");
     });
-
     const bindAddArea = (btnId, inpId, areaKey, activeKey) => {
       document.getElementById(btnId).addEventListener("click", () => {
         const inp = document.getElementById(inpId);
@@ -4035,7 +4043,7 @@
         }
         state.project.activeArea[activeKey] = val;
         inp.value = "";
-        renderAreaSetupLists();
+        renderAreaModalLists();
         refreshProjectUI();
         triggerAutoSave();
       });
@@ -4047,18 +4055,39 @@
     document.getElementById("modalAreaSetup").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-delarea]");
       if (!btn) return;
-      state.project.areas[btn.dataset.delarea].splice(Number(btn.dataset.idx), 1);
-      renderAreaSetupLists();
+      const key = btn.dataset.delarea;
+      state.project.areas[key].splice(Number(btn.dataset.idx), 1);
+      renderAreaModalLists();
       refreshProjectUI();
       triggerAutoSave();
     });
-
     document.getElementById("selectSiteBuilding").addEventListener("change", (e) => { state.project.activeArea.building = e.target.value; });
     document.getElementById("selectSiteFloor").addEventListener("change", (e) => { state.project.activeArea.floor = e.target.value; });
     document.getElementById("selectSiteZone").addEventListener("change", (e) => { state.project.activeArea.zone = e.target.value; });
 
-    document.getElementById("btnOpenMasterCatalog").addEventListener("click", () => document.getElementById("modalMasterCatalog").classList.remove("hidden"));
-    document.getElementById("btnCloseMasterCatalog").addEventListener("click", () => document.getElementById("modalMasterCatalog").classList.add("hidden"));
+    let editingCatalogId = null;
+
+    function resetCatalogEditForm() {
+      editingCatalogId = null;
+      ["catInputCategory", "catInputName", "catInputSpec1", "catInputSpec2", "catInputSpec3"].forEach(id => {
+        document.getElementById(id).value = "";
+      });
+      const submitBtn = document.getElementById("btnAddCatalogRow");
+      submitBtn.textContent = "+ เพิ่มรายการ (ตรวจสอบซ้ำอัตโนมัติ)";
+      submitBtn.className = "px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs";
+      document.getElementById("btnCancelEditCatalogRow").classList.add("hidden");
+      refreshMasterDbUI();
+    }
+
+    document.getElementById("btnOpenMasterCatalog").addEventListener("click", () => {
+      resetCatalogEditForm();
+      document.getElementById("modalMasterCatalog").classList.remove("hidden");
+    });
+    document.getElementById("btnCloseMasterCatalog").addEventListener("click", () => {
+      resetCatalogEditForm();
+      document.getElementById("modalMasterCatalog").classList.add("hidden");
+    });
+    document.getElementById("btnCancelEditCatalogRow").addEventListener("click", resetCatalogEditForm);
     document.getElementById("selectCatalogCategoryFilter").addEventListener("change", refreshMasterDbUI);
 
     document.getElementById("btnAddCatalogRow").addEventListener("click", async () => {
@@ -4072,6 +4101,39 @@
         showToast("กรุณากรอกชื่ออุปกรณ์ (名称)", "warn");
         return;
       }
+
+      if (editingCatalogId) {
+        const dup = state.masterDb.catalog.some(
+          c => c.id !== editingCatalogId && c.category === category && c.name === name && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3
+        );
+        if (dup) {
+          showToast("พบข้อมูลซ้ำกับรายการอื่นในฐานข้อมูลแล้ว", "warn");
+          return;
+        }
+        const target = state.masterDb.catalog.find(c => c.id === editingCatalogId);
+        if (target) {
+          target.category = category;
+          target.name = name;
+          target.spec1 = spec1;
+          target.spec2 = spec2;
+          target.spec3 = spec3;
+
+          // Update already-counted items referencing this catalog entry so Hiroisho summary stays in sync
+          state.project.items.forEach(it => {
+            if (it.kind === "count" && it.equipment && it.equipment.id === editingCatalogId) {
+              it.equipment = { ...target };
+            }
+          });
+          renderPageItemsSidebar();
+          updateSelectedItemInspector();
+          triggerAutoSave();
+        }
+        resetCatalogEditForm();
+        await saveAndSyncMasterDb();
+        showToast("บันทึกการแก้ไขอุปกรณ์และซิงค์ฐานข้อมูลกลางแล้ว", "success");
+        return;
+      }
+
       const dup = state.masterDb.catalog.some(
         c => c.category === category && c.name === name && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3
       );
@@ -4083,16 +4145,33 @@
         id: `cat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         category, name, spec1, spec2, spec3
       });
-      ["catInputCategory", "catInputName", "catInputSpec1", "catInputSpec2", "catInputSpec3"].forEach(id => {
-        document.getElementById(id).value = "";
-      });
+      resetCatalogEditForm();
       await saveAndSyncMasterDb();
       showToast("เพิ่มอุปกรณ์และซิงค์ฐานข้อมูลกลางแล้ว", "success");
     });
 
     document.getElementById("masterCatalogTableBody").addEventListener("click", async (e) => {
+      const editBtn = e.target.closest("[data-editcat]");
+      if (editBtn) {
+        const item = state.masterDb.catalog.find(c => c.id === editBtn.dataset.editcat);
+        if (!item) return;
+        editingCatalogId = item.id;
+        document.getElementById("catInputCategory").value = item.category || "";
+        document.getElementById("catInputName").value = item.name || "";
+        document.getElementById("catInputSpec1").value = item.spec1 || "";
+        document.getElementById("catInputSpec2").value = item.spec2 || "";
+        document.getElementById("catInputSpec3").value = item.spec3 || "";
+        const submitBtn = document.getElementById("btnAddCatalogRow");
+        submitBtn.textContent = "💾 บันทึกการแก้ไข";
+        submitBtn.className = "px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs";
+        document.getElementById("btnCancelEditCatalogRow").classList.remove("hidden");
+        refreshMasterDbUI();
+        document.getElementById("catInputName").focus();
+        return;
+      }
       const btn = e.target.closest("[data-delcat]");
       if (!btn) return;
+      if (editingCatalogId === btn.dataset.delcat) resetCatalogEditForm();
       state.masterDb.catalog = state.masterDb.catalog.filter(c => c.id !== btn.dataset.delcat);
       await saveAndSyncMasterDb();
     });
