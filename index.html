@@ -3846,8 +3846,8 @@
               }
 
               const midPt = it.points[Math.floor(it.points.length / 2)];
-              const hVal = Number(item.horizontalLength || 0);
-              const vVal = Number(item.verticalLength || 0);
+              const hVal = Number(it.horizontalLength || 0);
+              const vVal = Number(it.verticalLength || 0);
               let tagStr = "";
               if (isRack) {
                 const rCnt = Math.max(1, Number(it.rackCount || 1));
