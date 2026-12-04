@@ -3336,12 +3336,12 @@
           const r = rackMap.get(key);
           const hLen = Number(it.horizontalLength || 0);
           if (hLen > 0) {
-            r.horizParts.push(rCnt > 1 ? `${hLen.toFixed(1)}x${rCnt}` : hLen.toFixed(1));
+            r.horizParts.push(rCnt > 1 ? `${hLen.toFixed(1)}*${rCnt}` : hLen.toFixed(1));
             r.totalHoriz += hLen * rCnt;
           }
           const vLen = Number(it.verticalLength || 0);
           if (vLen > 0) {
-            r.vertParts.push(rCnt > 1 ? `${vLen.toFixed(1)}x${rCnt}` : vLen.toFixed(1));
+            r.vertParts.push(rCnt > 1 ? `${vLen.toFixed(1)}*${rCnt}` : vLen.toFixed(1));
             r.totalVert += vLen * rCnt;
             r.vertPoints += 1 * rCnt;
           }
@@ -3377,7 +3377,7 @@
               <td class="py-2 px-2.5">${escapeHtml(c.category)}</td>
               <td class="py-2 px-2.5 font-bold text-white">${escapeHtml(c.name)}</td>
               <td class="py-2 px-2.5 text-slate-300">${escapeHtml([c.spec1, c.spec2, c.spec3].filter(Boolean).join(" / "))}</td>
-              <td class="py-2 px-2.5 text-amber-300">${escapeHtml(c.qtyParts.join("+"))}</td>
+              <td class="py-2 px-2.5 text-amber-300">${c.totalQty}</td>
               <td class="py-2 px-2.5 text-right font-bold text-white">${c.totalQty}</td>
             </tr>
           `).join("");
@@ -3396,8 +3396,8 @@
                 <td class="py-2 px-2.5 text-slate-300">${escapeHtml(w.areaStr || "-")}</td>
                 <td class="py-2 px-2.5 font-bold text-white">${escapeHtml(w.wireType)} ${escapeHtml(w.wireSize)} (${w.wireCount}本)</td>
                 <td class="py-2 px-2.5 text-slate-300">${escapeHtml(w.methodTag)} ${w.conduitCount > 0 ? `/ ${escapeHtml(w.conduitType)} (${w.conduitCount}本)` : ""}</td>
-                <td class="py-2 px-2.5 text-sky-300">${escapeHtml(w.horizParts.join("+") || "0")}</td>
-                <td class="py-2 px-2.5 text-amber-300">${escapeHtml(w.vertParts.join("+") || "0")}</td>
+                <td class="py-2 px-2.5 text-sky-300 font-bold">${w.totalHoriz.toFixed(1)}</td>
+                <td class="py-2 px-2.5 text-amber-300 font-bold">${w.totalVert.toFixed(1)}</td>
                 <td class="py-2 px-2.5 text-right font-bold text-white">${w.vertPoints}</td>
               </tr>
             `;
@@ -3414,13 +3414,22 @@
                 <td class="py-2 px-2.5 text-emerald-400">${escapeHtml(r.system)}</td>
                 <td class="py-2 px-2.5 text-slate-300">${escapeHtml(r.areaStr || "-")}</td>
                 <td class="py-2 px-2.5 font-bold text-orange-300">${escapeHtml(specLabel)}</td>
-                <td class="py-2 px-2.5 text-sky-300">${escapeHtml(r.horizParts.join("+") || "0")} <span class="text-slate-400">(${r.totalHoriz.toFixed(2)}m)</span></td>
-                <td class="py-2 px-2.5 text-amber-300">${escapeHtml(r.vertParts.join("+") || "0")} <span class="text-slate-400">(${r.totalVert.toFixed(2)}m)</span></td>
+                <td class="py-2 px-2.5 text-sky-300 font-bold">${r.totalHoriz.toFixed(1)}</td>
+                <td class="py-2 px-2.5 text-amber-300 font-bold">${r.totalVert.toFixed(1)}</td>
                 <td class="py-2 px-2.5 text-right font-bold text-white">${r.vertPoints}</td>
                 <td class="py-2 px-2.5 text-orange-200">${escapeHtml(fittingSummary)}</td>
               </tr>
             `;
           }).join("");
+    }
+
+    function toExcelFormulaCell(exprStr, fallbackNum = 0) {
+      const clean = String(exprStr || "").replace(/x/gi, "*").trim();
+      if (!clean || clean === "0") return fallbackNum;
+      if (/^[0-9.+*\-\/()\s]+$/.test(clean)) {
+        return { t: "n", f: clean, v: fallbackNum };
+      }
+      return fallbackNum;
     }
 
     document.getElementById("btnExportExcelHiroisho").addEventListener("click", () => {
@@ -3432,9 +3441,10 @@
         ["システム", "棟・階・区分け", "工種/区分", "名称", "仕様1", "仕様2", "仕様3", "数量内訳(式)", "合計数量"]
       ];
       for (const c of counts) {
+        const expr = c.qtyParts.join("+");
         countRows.push([
           c.system, c.areaStr, c.category, c.name, c.spec1, c.spec2, c.spec3,
-          c.qtyParts.join("+"), c.totalQty
+          toExcelFormulaCell(expr, c.totalQty), c.totalQty
         ]);
       }
       const wsCount = XLSX.utils.aoa_to_sheet(countRows);
@@ -3444,11 +3454,13 @@
         ["システム", "区分(1次側/一般)", "回路・区間", "棟・階・区分け", "電線種別", "サイズ", "条数", "配線・配管方法", "管種", "管条数", "実測長(m)内訳", "実測長合計(m)", "立上り(m)内訳", "立上り合計(m)", "立上り箇所(箇所)"]
       ];
       for (const w of wires) {
+        const horizExpr = w.horizParts.join("+");
+        const vertExpr = w.vertParts.join("+");
         wireRows.push([
           w.system, w.sideType, w.circuitName, w.areaStr, w.wireType, w.wireSize, w.wireCount,
           w.methodTag, w.conduitType, w.conduitCount,
-          w.horizParts.join("+") || "0", Number(w.totalHoriz.toFixed(2)),
-          w.vertParts.join("+") || "0", Number(w.totalVert.toFixed(2)),
+          toExcelFormulaCell(horizExpr, Number(w.totalHoriz.toFixed(2))), Number(w.totalHoriz.toFixed(2)),
+          toExcelFormulaCell(vertExpr, Number(w.totalVert.toFixed(2))), Number(w.totalVert.toFixed(2)),
           w.vertPoints
         ]);
       }
@@ -3459,11 +3471,13 @@
         ["システム", "棟・階・区分け", "ﾗｯｸ種別・サイズ", "段数・本数", "水平長(m)内訳", "水平長合計(m)", "垂直長(m)内訳", "垂直長合計(m)", "立上り箇所(箇所)", "ข้อต่อราง (継手・ﾌｨｯﾃｨﾝｸﾞ)"]
       ];
       for (const r of racks) {
-        const fittingSummary = Object.entries(r.fittings).map(([fn, fq]) => `${fn}x${fq}`).join(", ");
+        const fittingSummary = Object.entries(r.fittings).map(([fn, fq]) => `${fn}*${fq}`).join(", ");
+        const horizExpr = r.horizParts.join("+");
+        const vertExpr = r.vertParts.join("+");
         rackRows.push([
           r.system, r.areaStr, r.rackSpec, r.rackCount || 1,
-          r.horizParts.join("+") || "0", Number(r.totalHoriz.toFixed(2)),
-          r.vertParts.join("+") || "0", Number(r.totalVert.toFixed(2)),
+          toExcelFormulaCell(horizExpr, Number(r.totalHoriz.toFixed(2))), Number(r.totalHoriz.toFixed(2)),
+          toExcelFormulaCell(vertExpr, Number(r.totalVert.toFixed(2))), Number(r.totalVert.toFixed(2)),
           r.vertPoints, fittingSummary
         ]);
       }
@@ -3475,6 +3489,82 @@
       showToast("ส่งออกไฟล์ Excel 拾い書 เรียบร้อยแล้ว", "success");
     });
 
+    async function createHighDpiTagPngForPdf(pdfDoc, text, hexColor, fontPt) {
+      const dpr = 4;
+      const fontPx = fontPt * dpr;
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      const fontSpec = `500 ${fontPx}px "ＭＳ ゴシック", "MS Gothic", "Noto Sans JP", "Noto Sans Thai", monospace`;
+      ctx.font = fontSpec;
+      const metrics = ctx.measureText(text);
+      const padX = Math.ceil(2 * dpr);
+      const padY = Math.ceil(2 * dpr);
+      const wPx = Math.max(8, Math.ceil(metrics.width + padX * 2));
+      const hPx = Math.max(8, Math.ceil(fontPx * 1.35 + padY * 2));
+
+      canvas.width = wPx;
+      canvas.height = hPx;
+      ctx.clearRect(0, 0, wPx, hPx);
+      ctx.font = fontSpec;
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = hexToRgba(hexColor, 0.72);
+      ctx.fillText(text, padX, hPx / 2);
+
+      const dataUrl = canvas.toDataURL("image/png");
+      const pngBytes = base64ToUint8Array(dataUrl.split(",")[1]);
+      const pngImage = await pdfDoc.embedPng(pngBytes);
+      return {
+        pngImage,
+        widthPt: wPx / dpr,
+        heightPt: hPx / dpr
+      };
+    }
+
+    function encodePdfUtf16BeHex(str) {
+      let hex = "FEFF";
+      for (let i = 0; i < str.length; i++) {
+        hex += str.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0");
+      }
+      return hex;
+    }
+
+    async function createInteractiveTagFreeTextAnnot(pdfDoc, { text, tx, ty, hexColor, fontPt }) {
+      const { PDFName, PDFNumber, PDFString, PDFHexString } = PDFLib;
+      const rgb = hexToRgb01(hexColor);
+      const { pngImage, widthPt, heightPt } = await createHighDpiTagPngForPdf(pdfDoc, text, hexColor, fontPt);
+
+      const rect = [tx, ty - heightPt / 2, tx + widthPt, ty + heightPt / 2];
+      const formXObject = pdfDoc.context.formXObject(
+        [
+          PDFLib.pushGraphicsState(),
+          PDFLib.translate(0, 0),
+          PDFLib.scale(widthPt, heightPt),
+          PDFLib.drawObject("TagImg"),
+          PDFLib.popGraphicsState()
+        ],
+        {
+          BBox: pdfDoc.context.obj([0, 0, widthPt, heightPt]),
+          Resources: pdfDoc.context.obj({
+            XObject: { TagImg: pngImage.ref }
+          })
+        }
+      );
+      const formRef = pdfDoc.context.register(formXObject);
+
+      const freeText = pdfDoc.context.obj({
+        Type: PDFName.of("Annot"),
+        Subtype: PDFName.of("FreeText"),
+        Rect: rect,
+        F: PDFNumber.of(4),
+        DA: PDFString.of(`/Helv ${fontPt} Tf ${rgb.r.toFixed(2)} ${rgb.g.toFixed(2)} ${rgb.b.toFixed(2)} rg`),
+        CA: PDFNumber.of(0.85),
+        BS: { W: PDFNumber.of(0) },
+        AP: { N: formRef },
+        Contents: PDFHexString.of(encodePdfUtf16BeHex(text))
+      });
+      return pdfDoc.context.register(freeText);
+    }
+
     document.getElementById("btnExportNonFlattenPdf").addEventListener("click", async () => {
       const activePdf = getActivePdf();
       if (!activePdf || !activePdf.base64) {
@@ -3482,7 +3572,7 @@
         return;
       }
       try {
-        const { PDFDocument, PDFName, PDFNumber, PDFString, PDFArray } = PDFLib;
+        const { PDFDocument, PDFName, PDFNumber, PDFHexString, PDFArray } = PDFLib;
         const pdfDoc = await PDFDocument.load(base64ToUint8Array(activePdf.base64));
         const pages = pdfDoc.getPages();
 
@@ -3513,31 +3603,32 @@
               const cx = it.x * pageW;
               const cy = (1 - it.y) * pageH;
               const r = Number(pdfMetrics.pdfCountRadiusPt.toFixed(2));
+              const countDesc = `${it.equipment?.name || "Count"} x${it.qty}`;
               const circleAnnot = pdfDoc.context.obj({
                 Type: PDFName.of("Annot"),
                 Subtype: PDFName.of("Circle"),
                 Rect: [cx - r, cy - r, cx + r, cy + r],
+                F: PDFNumber.of(4),
                 C: colorArr,
                 IC: colorArr,
                 CA: PDFNumber.of(0.5),
                 ca: PDFNumber.of(0.5),
                 BS: { W: PDFNumber.of(Math.max(0.35, penPt * 0.65)), S: PDFName.of("S") },
-                Contents: PDFString.of(`${it.equipment?.name || "Count"} x${it.qty}`)
+                Contents: PDFHexString.of(encodePdfUtf16BeHex(countDesc))
               });
               annotsArray.push(pdfDoc.context.register(circleAnnot));
 
               if ((it.qty || 1) >= 2) {
                 const tx = (it.tagX ?? (it.x + 0.008)) * pageW;
                 const ty = (1 - (it.tagY ?? (it.y - 0.006))) * pageH;
-                const tagAnnot = pdfDoc.context.obj({
-                  Type: PDFName.of("Annot"),
-                  Subtype: PDFName.of("FreeText"),
-                  Rect: [tx, ty - fontPt * 0.75, tx + fontPt * 3.8, ty + fontPt * 0.75],
-                  DA: PDFString.of(`/Helv ${fontPt} Tf ${rgb.r.toFixed(2)} ${rgb.g.toFixed(2)} ${rgb.b.toFixed(2)} rg`),
-                  CA: PDFNumber.of(0.55),
-                  Contents: PDFString.of(`x${it.qty}`)
+                const tagRef = await createInteractiveTagFreeTextAnnot(pdfDoc, {
+                  text: `x${it.qty}`,
+                  tx,
+                  ty,
+                  hexColor: it.color,
+                  fontPt
                 });
-                annotsArray.push(pdfDoc.context.register(tagAnnot));
+                annotsArray.push(tagRef);
               }
             } else if ((it.kind === "wire" || it.kind === "rack") && it.points?.length >= 2) {
               const isRack = it.kind === "rack";
@@ -3550,15 +3641,19 @@
                 minX = Math.min(minX, px); minY = Math.min(minY, py);
                 maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
               }
+              const polyDesc = isRack
+                ? `${it.rackSpec} 水平${it.horizontalLength}m`
+                : `${it.wireType} ${it.wireSize} ${it.horizontalLength}m`;
               const polyAnnot = pdfDoc.context.obj({
                 Type: PDFName.of("Annot"),
                 Subtype: PDFName.of("PolyLine"),
                 Rect: [minX - 4, minY - 4, maxX + 4, maxY + 4],
+                F: PDFNumber.of(4),
                 Vertices: verts,
                 C: colorArr,
                 CA: PDFNumber.of(0.5),
                 BS: { W: PDFNumber.of(isRack ? penPt * 1.5 : penPt), S: PDFName.of("S") },
-                Contents: PDFString.of(isRack ? `${it.rackSpec} 水平${it.horizontalLength}m` : `${it.wireType} ${it.wireSize} ${it.horizontalLength}m`)
+                Contents: PDFHexString.of(encodePdfUtf16BeHex(polyDesc))
               });
               annotsArray.push(pdfDoc.context.register(polyAnnot));
 
@@ -3571,6 +3666,7 @@
                   Type: PDFName.of("Annot"),
                   Subtype: PDFName.of(isRack ? "Square" : "Circle"),
                   Rect: [vx - vr, vy - vr, vx + vr, vy + vr],
+                  F: PDFNumber.of(4),
                   C: colorArr,
                   CA: PDFNumber.of(0.5),
                   BS: { W: PDFNumber.of(penPt), S: PDFName.of("S") }
@@ -3579,32 +3675,44 @@
               }
 
               const midPt = it.points[Math.floor(it.points.length / 2)];
+              const hVal = Number(it.horizontalLength || 0);
+              const vVal = Number(it.verticalLength || 0);
               let tagStr = "";
               if (isRack) {
                 const rCnt = Math.max(1, Number(it.rackCount || 1));
                 const rMult = rCnt > 1 ? ` x${rCnt}` : "";
                 const fitNote = (it.fittingName && (it.fittingQty || 0) > 0) ? ` [${it.fittingName}x${it.fittingQty}]` : "";
-                tagStr = `水平${Number(it.horizontalLength || 0).toFixed(2)}m ${it.rackSpec}${rMult}`;
-                if ((it.verticalLength || 0) > 0) tagStr += ` ${it.verticalDir || "↑"}垂直${Number(it.verticalLength).toFixed(2)}m`;
-                tagStr += fitNote;
+                if (hVal > 0 && vVal > 0) {
+                  tagStr = `水平${hVal.toFixed(2)}m ${it.rackSpec}${rMult} ${it.verticalDir || "↑"}垂直${vVal.toFixed(2)}m${fitNote}`;
+                } else if (vVal > 0) {
+                  tagStr = `${it.verticalDir || "↑"}垂直${vVal.toFixed(2)}m ${it.rackSpec}${rMult}${fitNote}`;
+                } else {
+                  tagStr = `水平${hVal.toFixed(2)}m ${it.rackSpec}${rMult}${fitNote}`;
+                }
               } else {
                 const mTag = formatWireMethodTag(it.wiringMethod, it.conduitMethod);
-                const cPrefix = it.wireSideType === "1次側" ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] ` : (it.circuitName ? `[${it.circuitName}] ` : "");
-                tagStr = `${cPrefix}${Number(it.horizontalLength || 0).toFixed(2)}m ${mTag}`;
-                if ((it.verticalLength || 0) > 0) tagStr += ` ${it.verticalDir || "↑"}${Number(it.verticalLength).toFixed(2)}m`;
+                const cPrefix = it.wireSideType === "1次側"
+                  ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] `
+                  : (it.circuitName ? `[${it.circuitName}] ` : "");
+                if (hVal > 0 && vVal > 0) {
+                  tagStr = `${cPrefix}${hVal.toFixed(2)}m ${mTag} ${it.verticalDir || "↑"}${vVal.toFixed(2)}m`;
+                } else if (vVal > 0) {
+                  tagStr = `${cPrefix}${it.verticalDir || "↑"}${vVal.toFixed(2)}m ${mTag}`;
+                } else {
+                  tagStr = `${cPrefix}${hVal.toFixed(2)}m ${mTag}`;
+                }
               }
 
               const tx = (it.tagX ?? (midPt.x + 0.007)) * pageW;
               const ty = (1 - (it.tagY ?? (midPt.y - 0.008))) * pageH;
-              const freeText = pdfDoc.context.obj({
-                Type: PDFName.of("Annot"),
-                Subtype: PDFName.of("FreeText"),
-                Rect: [tx, ty - fontPt * 0.75, tx + fontPt * 14, ty + fontPt * 0.75],
-                DA: PDFString.of(`/Helv ${fontPt} Tf ${rgb.r.toFixed(2)} ${rgb.g.toFixed(2)} ${rgb.b.toFixed(2)} rg`),
-                CA: PDFNumber.of(0.55),
-                Contents: PDFString.of(tagStr)
+              const tagRef = await createInteractiveTagFreeTextAnnot(pdfDoc, {
+                text: tagStr,
+                tx,
+                ty,
+                hexColor: it.color,
+                fontPt
               });
-              annotsArray.push(pdfDoc.context.register(freeText));
+              annotsArray.push(tagRef);
             }
           }
           page.node.set(PDFName.of("Annots"), annotsArray);
