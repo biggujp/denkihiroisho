@@ -3760,6 +3760,8 @@
     });
     document.getElementById("btnRiserCancel").addEventListener("click", resetRoutingState);
     document.getElementById("btnRiserCommit").addEventListener("click", commitCurrentVerticalRiser);
+
+    let tempNewSystems = [];
     function renderNewSystemsChips() {
       const container = document.getElementById("newProjectSystemsChips");
       if (tempNewSystems.length === 0) {
