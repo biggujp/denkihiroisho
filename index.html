@@ -310,6 +310,11 @@
             <button type="button" data-quickadd="rackSpecs" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-orange-400 font-bold flex items-center justify-center">+</button>
           </div>
         </div>
+        <!-- Rack Multiplier (x จำนวนราง / 段数) -->
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] text-slate-300">จำนวนราง (x 段数 / 本):</span>
+          <input type="number" id="inputRackCount" value="1" min="1" max="99" class="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-orange-400 font-mono" />
+        </div>
         <!-- Rack Direction Mode (水平 / 垂直) -->
         <div>
           <label class="block text-[10px] text-slate-400 mb-0.5">แนวการเดินรางเริ่มต้น</label>
@@ -334,7 +339,7 @@
         </div>
       </div>
 
-      <!-- 5. Selected Item Inspector (Only in Select Mode) -->
+      <!-- 5. Selected Item Inspector (Only in Select Mode + Area Editor) -->
       <div id="selectedItemInspector" class="hidden p-2.5 bg-amber-500/10 border-b border-amber-500/30 space-y-2">
         <div class="flex items-center justify-between">
           <span class="font-bold text-amber-300 text-[11px]">รายการที่เลือกอยู่</span>
@@ -343,6 +348,15 @@
           </button>
         </div>
         <div id="selectedItemDetails" class="text-[11px] text-slate-300 space-y-1"></div>
+        <!-- Edit Site Area (棟 / 階 / 区分け) for Selected Item -->
+        <div id="selectedItemAreaEditor" class="pt-1.5 border-t border-amber-500/25 space-y-1">
+          <div class="text-[10px] font-bold text-emerald-300">แก้ไข อาคาร / ชั้น / พื้นที่ ของรายการนี้:</div>
+          <div class="grid grid-cols-3 gap-1">
+            <select id="editSelBuilding" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white" title="อาคาร/โซน (棟)"></select>
+            <select id="editSelFloor" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white" title="ชั้น (階)"></select>
+            <select id="editSelZone" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white" title="แบ่งพื้นที่ (区分け)"></select>
+          </div>
+        </div>
       </div>
     </aside>
 
@@ -459,6 +473,18 @@
               ลบทั้งหมด
             </button>
           </div>
+        </div>
+        <!-- Bulk Area Update for Checked Items -->
+        <div id="bulkAreaUpdateBar" class="hidden bg-emerald-950/50 p-1.5 rounded-lg border border-emerald-500/35 space-y-1 text-[10px]">
+          <div class="font-bold text-emerald-300">ย้าย อาคาร/ชั้น/พื้นที่ รายการที่ติ๊กเลือก:</div>
+          <div class="grid grid-cols-3 gap-1">
+            <select id="bulkEditBuilding" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white"></select>
+            <select id="bulkEditFloor" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white"></select>
+            <select id="bulkEditZone" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white"></select>
+          </div>
+          <button id="btnApplyBulkAreaUpdate" type="button" class="w-full py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold">
+            ✔ บันทึกพื้นที่ใหม่ให้รายการที่เลือก
+          </button>
         </div>
       </div>
       <div id="pageItemsList" class="flex-1 overflow-y-auto p-2 space-y-1.5 text-xs">
@@ -912,14 +938,14 @@
 
         <!-- Cable Rack (CR) Summary Table -->
         <div class="space-y-2">
-          <h4 class="font-bold text-orange-400 font-gothic">3. ｹｰﾌﾞﾙﾗｯｸ(CR) 拾い — สรุปรางเดินสายไฟ (แยก 水平 แนวราบ / 垂直 แนวดิ่ง / ข้อต่อราง)</h4>
+          <h4 class="font-bold text-orange-400 font-gothic">3. ｹｰﾌﾞﾙﾗｯｸ(CR) 拾い — สรุปรางเดินสายไฟ (แยก 水平 แนวราบ / 垂直 แนวดิ่ง / จำนวนราง / ข้อต่อราง)</h4>
           <div class="overflow-x-auto border border-slate-800 rounded-xl">
             <table class="w-full text-left border-collapse font-gothic">
               <thead>
                 <tr class="bg-slate-950 text-slate-400 border-b border-slate-800">
                   <th class="py-2 px-2.5">ระบบ</th>
                   <th class="py-2 px-2.5">棟/階/区分け</th>
-                  <th class="py-2 px-2.5">ﾗｯｸ種別・サイズ</th>
+                  <th class="py-2 px-2.5">ﾗｯｸ種別・サイズ (段数)</th>
                   <th class="py-2 px-2.5">水平長(m) แนวราบ</th>
                   <th class="py-2 px-2.5">垂直長(m) แนวดิ่ง</th>
                   <th class="py-2 px-2.5 text-right">立上り箇所</th>
@@ -1990,13 +2016,15 @@
           const vVal = Number(item.verticalLength || 0);
           let tagStr = "";
           if (isRack) {
+            const rCnt = Math.max(1, Number(item.rackCount || 1));
+            const rMult = rCnt > 1 ? ` x${rCnt}` : "";
             const fitNote = (item.fittingName && (item.fittingQty || 0) > 0) ? ` [${item.fittingName}x${item.fittingQty}]` : "";
             if (hVal > 0 && vVal > 0) {
-              tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec} ${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m${fitNote}`;
+              tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec}${rMult} ${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m${fitNote}`;
             } else if (vVal > 0) {
-              tagStr = `${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m ${item.rackSpec}${fitNote}`;
+              tagStr = `${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m ${item.rackSpec}${rMult}${fitNote}`;
             } else {
-              tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec}${fitNote}`;
+              tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec}${rMult}${fitNote}`;
             }
           } else {
             const methodTag = formatWireMethodTag(item.wiringMethod, item.conduitMethod);
@@ -2789,6 +2817,7 @@
       const isRack = state.tool === "rack";
 
       if (isRack) {
+        const rackCount = Math.max(1, parseInt(document.getElementById("inputRackCount").value || "1", 10));
         const fittingName = document.getElementById("selectRackFitting").value || "";
         const fittingQty = fittingName ? Math.max(0, parseInt(document.getElementById("inputRackFittingQty").value || "0", 10)) : 0;
         const newRack = {
@@ -2804,6 +2833,7 @@
           verticalLength: wireData.verticalLength || 0,
           verticalDir: wireData.verticalDir || "↑",
           rackSpec: document.getElementById("selectRackSpec").value || "CR-200",
+          rackCount,
           fittingName,
           fittingQty,
           color: state.selectedColor,
@@ -2855,9 +2885,25 @@
     }
 
     // ==================== 11. INSPECTOR, MULTI-SELECT & BULK DELETE ====================
+    function populateAreaEditorSelects(bSelId, fSelId, zSelId, areaObj = {}) {
+      const fill = (arr, selId, emptyLabel, currentVal) => {
+        const sel = document.getElementById(selId);
+        if (!sel) return;
+        const opts = [...arr];
+        if (currentVal && !opts.includes(currentVal)) opts.push(currentVal);
+        sel.innerHTML = `<option value="">${emptyLabel}</option>` +
+          opts.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+        sel.value = currentVal || "";
+      };
+      fill(state.project.areas.buildings, bSelId, "棟 (ว่าง)", areaObj.building || "");
+      fill(state.project.areas.floors, fSelId, "階 (ว่าง)", areaObj.floor || "");
+      fill(state.project.areas.zones, zSelId, "区分け (ว่าง)", areaObj.zone || "");
+    }
+
     function updateSelectedItemInspector() {
       const box = document.getElementById("selectedItemInspector");
       const details = document.getElementById("selectedItemDetails");
+      const areaEditor = document.getElementById("selectedItemAreaEditor");
       const item = state.project.items.find(i => i.id === state.selectedItemId);
       if (!item) {
         box.classList.add("hidden");
@@ -2867,18 +2913,25 @@
       const modifiable = canModifyItem(item);
       document.getElementById("btnDeleteSelectedItem").disabled = !modifiable;
       document.getElementById("btnDeleteSelectedItem").classList.toggle("opacity-40", !modifiable);
+      areaEditor.classList.toggle("hidden", !modifiable);
+      if (modifiable) {
+        populateAreaEditorSelects("editSelBuilding", "editSelFloor", "editSelZone", item.area || {});
+      }
 
+      const areaDisplay = [item.area?.building, item.area?.floor, item.area?.zone].filter(Boolean).join(" / ") || "(ยังไม่ระบุพื้นที่)";
       if (item.kind === "count") {
         details.innerHTML = `
           <div class="font-bold text-white font-gothic">${escapeHtml(item.equipment?.name || "")} (${item.qty} 個)</div>
-          <div>ระบบ: <span class="text-emerald-400">${escapeHtml(item.system)}</span></div>
+          <div>ระบบ: <span class="text-emerald-400">${escapeHtml(item.system)}</span> • พื้นที่: <span class="text-sky-300">${escapeHtml(areaDisplay)}</span></div>
           <div>ผู้บันทึก: ${escapeHtml(item.createdByName || "คุณ")}</div>
           <div class="text-[10px] text-amber-300">ลากป้าย Tag x2/x3 ได้ในโหมดเลือก</div>
         `;
       } else if (item.kind === "rack") {
+        const rCnt = Math.max(1, Number(item.rackCount || 1));
         const fitInfo = item.fittingName && item.fittingQty > 0 ? ` | ข้อต่อ: ${escapeHtml(item.fittingName)} x${item.fittingQty}` : "";
         details.innerHTML = `
-          <div class="font-bold text-orange-300 font-gothic">🪜 ｹｰﾌﾞﾙﾗｯｸ ${escapeHtml(item.rackSpec)}</div>
+          <div class="font-bold text-orange-300 font-gothic">🪜 ｹｰﾌﾞﾙﾗｯｸ ${escapeHtml(item.rackSpec)}${rCnt > 1 ? ` (x${rCnt})` : ""}</div>
+          <div>พื้นที่: <span class="text-sky-300">${escapeHtml(areaDisplay)}</span></div>
           <div>水平(ราบ): <b>${item.horizontalLength}m</b> | 垂直(ดิ่ง): <b>${item.verticalLength || 0}m</b>${fitInfo}</div>
           <div>ผู้บันทึก: ${escapeHtml(item.createdByName || "คุณ")}</div>
         `;
@@ -2889,6 +2942,7 @@
           : "";
         details.innerHTML = `
           <div class="font-bold text-white font-gothic">${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} (${mTag})</div>
+          <div>พื้นที่: <span class="text-sky-300">${escapeHtml(areaDisplay)}</span></div>
           ${sideInfo}
           <div>แนวราบ: <b>${item.horizontalLength}m</b> | แนวดิ่ง: <b>${item.verticalLength || 0}m</b></div>
           <div>ผู้บันทึก: ${escapeHtml(item.createdByName || "คุณ")}</div>
@@ -2896,97 +2950,19 @@
       }
     }
 
-    function deleteSingleSelectedItem() {
-      const item = state.project.items.find(i => i.id === state.selectedItemId);
-      if (!item) return false;
-      if (!canModifyItem(item)) {
-        showToast("คุณไม่มีสิทธิ์ลบรายการของสมาชิกอื่น", "warn");
-        return false;
-      }
-      state.project.items = state.project.items.filter(i => i.id !== item.id);
-      state.checkedItemIds.delete(item.id);
-      state.selectedItemId = null;
-      updateSelectedItemInspector();
-      renderOverlay();
-      renderPageItemsSidebar();
-      triggerAutoSave(null, [item.id]);
-      showToast("ลบรายการเรียบร้อย", "info");
-      return true;
-    }
-
-    document.getElementById("btnDeleteSelectedItem").addEventListener("click", deleteSingleSelectedItem);
-
-    function deleteCheckedItems() {
-      if (state.checkedItemIds.size === 0) {
-        showToast("กรุณาติ๊กเลือกรายการที่ต้องการลบก่อน", "warn");
-        return;
-      }
-      let deleted = 0, skipped = 0;
-      const deletedIds = [];
-      state.project.items = state.project.items.filter(it => {
-        if (!state.checkedItemIds.has(it.id)) return true;
-        if (canModifyItem(it)) {
-          deleted++;
-          deletedIds.push(it.id);
-          if (state.selectedItemId === it.id) state.selectedItemId = null;
-          return false;
-        }
-        skipped++;
-        return true;
-      });
-      state.checkedItemIds.clear();
-      updateSelectedItemInspector();
-      renderOverlay();
-      renderPageItemsSidebar();
-      triggerAutoSave(null, deletedIds);
-      showToast(
-        skipped > 0
-          ? `ลบแล้ว ${deleted} รายการ (ข้าม ${skipped} รายการของสมาชิกอื่น)`
-          : `ลบรายการที่เลือกจำนวน ${deleted} รายการเรียบร้อย`,
-        skipped > 0 ? "warn" : "info"
-      );
-    }
-
-    document.getElementById("btnDeleteCheckedItems").addEventListener("click", deleteCheckedItems);
-
-    document.getElementById("btnDeleteAllPageItems").addEventListener("click", () => {
-      const pdf = getActivePdf();
-      if (!pdf) return;
-      const pageItems = state.project.items.filter(
-        it => it.pdfId === pdf.id && it.page === state.project.activePage
-      );
-      if (pageItems.length === 0) return;
-
-      openConfirmOrPasswordModal({
-        title: "ยืนยันการลบรายการทั้งหมดในหน้านี้",
-        desc: `ต้องการลบรายการถอดแบบทั้งหมดในหน้า ${state.project.activePage} (${pageItems.length} รายการ) ใช่หรือไม่?`,
-        requirePassword: false,
-        onConfirm: () => {
-          let deleted = 0, skipped = 0;
-          const deletedIds = [];
-          state.project.items = state.project.items.filter(it => {
-            if (it.pdfId !== pdf.id || it.page !== state.project.activePage) return true;
-            if (canModifyItem(it)) {
-              deleted++;
-              deletedIds.push(it.id);
-              state.checkedItemIds.delete(it.id);
-              if (state.selectedItemId === it.id) state.selectedItemId = null;
-              return false;
-            }
-            skipped++;
-            return true;
-          });
-          updateSelectedItemInspector();
-          renderOverlay();
-          renderPageItemsSidebar();
-          triggerAutoSave(null, deletedIds);
-          showToast(
-            skipped > 0
-              ? `ลบแล้ว ${deleted} รายการ (ข้าม ${skipped} รายการของสมาชิกอื่น)`
-              : `ลบรายการทั้งหมดในหน้านี้ (${deleted} รายการ) เรียบร้อย`,
-            skipped > 0 ? "warn" : "info"
-          );
-        }
+    ["editSelBuilding", "editSelFloor", "editSelZone"].forEach(selId => {
+      document.getElementById(selId).addEventListener("change", () => {
+        const item = state.project.items.find(i => i.id === state.selectedItemId);
+        if (!item || !canModifyItem(item)) return;
+        item.area = {
+          building: document.getElementById("editSelBuilding").value,
+          floor: document.getElementById("editSelFloor").value,
+          zone: document.getElementById("editSelZone").value
+        };
+        updateSelectedItemInspector();
+        renderPageItemsSidebar();
+        triggerAutoSave(item);
+        showToast("อัปเดต อาคาร/ชั้น/พื้นที่ เรียบร้อยแล้ว", "success");
       });
     });
 
@@ -3072,6 +3048,16 @@
       document.getElementById("checkedItemsCount").textContent = String(checkedInPage);
       document.getElementById("chkSelectAllPageItems").checked = pageItems.length > 0 && checkedInPage === pageItems.length;
 
+      const bulkBar = document.getElementById("bulkAreaUpdateBar");
+      if (checkedInPage > 0) {
+        if (bulkBar.classList.contains("hidden")) {
+          populateAreaEditorSelects("bulkEditBuilding", "bulkEditFloor", "bulkEditZone", state.project.activeArea || {});
+        }
+        bulkBar.classList.remove("hidden");
+      } else {
+        bulkBar.classList.add("hidden");
+      }
+
       if (pageItems.length === 0) {
         container.innerHTML = `<div class="text-center text-slate-500 py-6 text-[11px]">ยังไม่มีรายการถอดแบบในหน้านี้</div>`;
         return;
@@ -3081,12 +3067,15 @@
         const isChecked = state.checkedItemIds.has(it.id);
         const isSel = state.selectedItemId === it.id;
         const canDel = canModifyItem(it);
+        const areaTag = [it.area?.building, it.area?.floor, it.area?.zone].filter(Boolean).join("/");
         let title = "";
         if (it.kind === "count") {
           title = `${it.equipment?.name || "อุปกรณ์"} (x${it.qty})`;
         } else if (it.kind === "rack") {
+          const rCnt = Math.max(1, Number(it.rackCount || 1));
+          const rMult = rCnt > 1 ? ` x${rCnt}` : "";
           const fitTxt = it.fittingName && it.fittingQty > 0 ? ` + ${it.fittingName}x${it.fittingQty}` : "";
-          title = `🪜 ${it.rackSpec} (水平${it.horizontalLength}m${it.verticalLength ? ` / 垂直${it.verticalLength}m` : ""}${fitTxt})`;
+          title = `🪜 ${it.rackSpec}${rMult} (水平${it.horizontalLength}m${it.verticalLength ? ` / 垂直${it.verticalLength}m` : ""}${fitTxt})`;
         } else {
           const cPrefix = it.wireSideType === "1次側" ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] ` : (it.circuitName ? `[${it.circuitName}] ` : "");
           title = `${cPrefix}${it.wireType} ${it.wireSize} (${it.horizontalLength}m${it.verticalLength ? ` + ${it.verticalDir}${it.verticalLength}m` : ""})`;
@@ -3099,7 +3088,7 @@
                 <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${hexToRgba(it.color, 0.7)}"></span>
                 <span class="font-bold text-slate-200 truncate font-gothic">${escapeHtml(title)}</span>
               </div>
-              <div class="text-[10px] text-slate-400 truncate">${escapeHtml(it.system)} • ${escapeHtml(it.createdByName || "คุณ")}</div>
+              <div class="text-[10px] text-slate-400 truncate">${escapeHtml(it.system)}${areaTag ? ` • <span class="text-sky-300">${escapeHtml(areaTag)}</span>` : ""} • ${escapeHtml(it.createdByName || "คุณ")}</div>
             </div>
             ${canDel ? `<button data-delrowitem="${it.id}" class="p-1 rounded hover:bg-rose-900/60 text-rose-400 shrink-0" title="ลบรายการนี้">🗑️</button>` : ""}
           </div>
@@ -3107,18 +3096,25 @@
       }).join("");
     }
 
-    document.getElementById("chkSelectAllPageItems").addEventListener("change", (e) => {
-      const pdf = getActivePdf();
-      if (!pdf) return;
-      const pageItems = state.project.items.filter(
-        it => it.pdfId === pdf.id && it.page === state.project.activePage
-      );
-      if (e.target.checked) {
-        pageItems.forEach(it => state.checkedItemIds.add(it.id));
-      } else {
-        pageItems.forEach(it => state.checkedItemIds.delete(it.id));
+    document.getElementById("btnApplyBulkAreaUpdate").addEventListener("click", () => {
+      if (state.checkedItemIds.size === 0) return;
+      const newArea = {
+        building: document.getElementById("bulkEditBuilding").value,
+        floor: document.getElementById("bulkEditFloor").value,
+        zone: document.getElementById("bulkEditZone").value
+      };
+      let updatedCount = 0;
+      for (const it of state.project.items) {
+        if (state.checkedItemIds.has(it.id) && canModifyItem(it)) {
+          it.area = { ...newArea };
+          updatedCount++;
+          if (state.roomId && fbDb && state.user) syncSingleItemToRoom(it);
+        }
       }
+      updateSelectedItemInspector();
       renderPageItemsSidebar();
+      saveProjectToLocalHistory();
+      showToast(`อัปเดตพื้นที่ใหม่ให้ ${updatedCount} รายการเรียบร้อยแล้ว`, "success");
     });
 
     document.getElementById("pageItemsList").addEventListener("click", (e) => {
@@ -3226,12 +3222,14 @@
             w.vertPoints += 1;
           }
         } else if (it.kind === "rack") {
-          const key = `${it.system}|${areaStr}|${it.rackSpec || "CR-200"}`;
+          const rCnt = Math.max(1, Number(it.rackCount || 1));
+          const key = `${it.system}|${areaStr}|${it.rackSpec || "CR-200"}|${rCnt}`;
           if (!rackMap.has(key)) {
             rackMap.set(key, {
               system: it.system,
               areaStr,
               rackSpec: it.rackSpec || "CR-200",
+              rackCount: rCnt,
               horizParts: [],
               totalHoriz: 0,
               vertParts: [],
@@ -3243,17 +3241,17 @@
           const r = rackMap.get(key);
           const hLen = Number(it.horizontalLength || 0);
           if (hLen > 0) {
-            r.horizParts.push(hLen.toFixed(1));
-            r.totalHoriz += hLen;
+            r.horizParts.push(rCnt > 1 ? `${hLen.toFixed(1)}x${rCnt}` : hLen.toFixed(1));
+            r.totalHoriz += hLen * rCnt;
           }
           const vLen = Number(it.verticalLength || 0);
           if (vLen > 0) {
-            r.vertParts.push(vLen.toFixed(1));
-            r.totalVert += vLen;
-            r.vertPoints += 1;
+            r.vertParts.push(rCnt > 1 ? `${vLen.toFixed(1)}x${rCnt}` : vLen.toFixed(1));
+            r.totalVert += vLen * rCnt;
+            r.vertPoints += 1 * rCnt;
           }
           if (it.fittingName && (it.fittingQty || 0) > 0) {
-            r.fittings[it.fittingName] = (r.fittings[it.fittingName] || 0) + Number(it.fittingQty);
+            r.fittings[it.fittingName] = (r.fittings[it.fittingName] || 0) + (Number(it.fittingQty) * rCnt);
           }
         }
       }
@@ -3315,11 +3313,12 @@
         ? `<tr><td colspan="7" class="py-4 text-center text-slate-500">ไม่มีรายการ ｹｰﾌﾞﾙﾗｯｸ (CR)</td></tr>`
         : racks.map(r => {
             const fittingSummary = Object.entries(r.fittings).map(([fn, fq]) => `${fn}×${fq}`).join(", ") || "-";
+            const specLabel = r.rackCount > 1 ? `${r.rackSpec} (x${r.rackCount})` : r.rackSpec;
             return `
               <tr class="hover:bg-slate-800/40">
                 <td class="py-2 px-2.5 text-emerald-400">${escapeHtml(r.system)}</td>
                 <td class="py-2 px-2.5 text-slate-300">${escapeHtml(r.areaStr || "-")}</td>
-                <td class="py-2 px-2.5 font-bold text-orange-300">${escapeHtml(r.rackSpec)}</td>
+                <td class="py-2 px-2.5 font-bold text-orange-300">${escapeHtml(specLabel)}</td>
                 <td class="py-2 px-2.5 text-sky-300">${escapeHtml(r.horizParts.join("+") || "0")} <span class="text-slate-400">(${r.totalHoriz.toFixed(2)}m)</span></td>
                 <td class="py-2 px-2.5 text-amber-300">${escapeHtml(r.vertParts.join("+") || "0")} <span class="text-slate-400">(${r.totalVert.toFixed(2)}m)</span></td>
                 <td class="py-2 px-2.5 text-right font-bold text-white">${r.vertPoints}</td>
@@ -3362,12 +3361,12 @@
       XLSX.utils.book_append_sheet(wb, wsWire, "ｹｰﾌﾞﾙ(拾い)");
 
       const rackRows = [
-        ["システム", "棟・階・区分け", "ﾗｯｸ種別・サイズ", "水平長(m)内訳", "水平長合計(m)", "垂直長(m)内訳", "垂直長合計(m)", "立上り箇所(箇所)", "ข้อต่อราง (継手・ﾌｨｯﾃｨﾝｸﾞ)"]
+        ["システム", "棟・階・区分け", "ﾗｯｸ種別・サイズ", "段数・本数", "水平長(m)内訳", "水平長合計(m)", "垂直長(m)内訳", "垂直長合計(m)", "立上り箇所(箇所)", "ข้อต่อราง (継手・ﾌｨｯﾃｨﾝｸﾞ)"]
       ];
       for (const r of racks) {
         const fittingSummary = Object.entries(r.fittings).map(([fn, fq]) => `${fn}x${fq}`).join(", ");
         rackRows.push([
-          r.system, r.areaStr, r.rackSpec,
+          r.system, r.areaStr, r.rackSpec, r.rackCount || 1,
           r.horizParts.join("+") || "0", Number(r.totalHoriz.toFixed(2)),
           r.vertParts.join("+") || "0", Number(r.totalVert.toFixed(2)),
           r.vertPoints, fittingSummary
@@ -3487,8 +3486,10 @@
               const midPt = it.points[Math.floor(it.points.length / 2)];
               let tagStr = "";
               if (isRack) {
+                const rCnt = Math.max(1, Number(it.rackCount || 1));
+                const rMult = rCnt > 1 ? ` x${rCnt}` : "";
                 const fitNote = (it.fittingName && (it.fittingQty || 0) > 0) ? ` [${it.fittingName}x${it.fittingQty}]` : "";
-                tagStr = `水平${Number(it.horizontalLength || 0).toFixed(2)}m ${it.rackSpec}`;
+                tagStr = `水平${Number(it.horizontalLength || 0).toFixed(2)}m ${it.rackSpec}${rMult}`;
                 if ((it.verticalLength || 0) > 0) tagStr += ` ${it.verticalDir || "↑"}垂直${Number(it.verticalLength).toFixed(2)}m`;
                 tagStr += fitNote;
               } else {
@@ -3852,9 +3853,12 @@
     });
 
     // ==================== 14C. GOOGLE DRIVE CLOUD SAVED PROJECTS ====================
+    const DEFAULT_GDRIVE_CLIENT_ID = "797549581309-r114d80ps7ja0kecsq1vejc6p6esoe69.apps.googleusercontent.com";
+    const DEFAULT_GDRIVE_FOLDER_ID = "1OPc5GK2wM3lK3TaRuvfdUzqnBlOxIZhT";
+
     const gdriveState = {
-      clientId: localStorage.getItem("hiroisho_gdrive_client_id") || "",
-      folderId: localStorage.getItem("hiroisho_gdrive_folder_id") || "",
+      clientId: localStorage.getItem("hiroisho_gdrive_client_id") || DEFAULT_GDRIVE_CLIENT_ID,
+      folderId: localStorage.getItem("hiroisho_gdrive_folder_id") || DEFAULT_GDRIVE_FOLDER_ID,
       accessToken: null,
       tokenClient: null,
       files: []
