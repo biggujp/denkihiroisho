@@ -58,11 +58,14 @@
       <button data-tool="select" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-amber-500 text-slate-950" title="คีย์ลัด: 1">
         <span>🖐</span><span class="hidden md:inline">เลือก/เลื่อน</span>
       </button>
+      <button data-tool="count" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 2 (นับอุปกรณ์)">
+        <span>📍</span><span class="hidden md:inline">นับอุปกรณ์</span>
+      </button>
       <button data-tool="wire" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 3 (เดินสายแนวราบ)">
         <span>〰️</span><span class="hidden md:inline">เดินสายแนวราบ</span>
       </button>
-      <button data-tool="riser" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 4 (ลากเส้นแนวดิ่ง ↑/↓)">
-        <span>↕️</span><span class="hidden md:inline">เดินสายแนวดิ่ง</span>
+      <button data-tool="riser" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 4 (เดินสายแนวดิ่ง ↑/↓)">
+        <span>↕️</span><span class="hidden md:inline">แนวดิ่ง ↑/↓</span>
       </button>
       <button id="btnOrthoLock" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700" title="ล็อกเส้นตรงตั้งฉาก 0°/90° (คีย์ลัด: O หรือกด Shift ค้าง)">
         <span>📐</span><span class="hidden lg:inline">Ortho: ปิด</span>
@@ -82,60 +85,64 @@
         <i data-lucide="users" class="w-3.5 h-3.5"></i>
         <span id="collabBadgeText" class="hidden sm:inline">แชร์ห้อง</span>
       </button>
-      <button id="btnSaveProjectJson" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sky-400" title="บันทึกไฟล์โปรเจกต์ (.hiroisho.json)">
-        <i data-lucide="save" class="w-4 h-4"></i>
+      <button id="btnSaveProjectJson" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold flex items-center gap-1" title="บันทึกโปรเจกต์ (.hiroisho.json)">
+        <i data-lucide="save" class="w-3.5 h-3.5"></i>
+        <span class="hidden md:inline">บันทึก</span>
       </button>
-      <button id="btnToggleRightSidebar" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200" title="เปิด/ซ่อนรายการในหน้านี้">
+      <button id="btnToggleRightSidebar" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 shrink-0" title="พับ/เปิดรายการด้านขวา">
         <i data-lucide="panel-right" class="w-4 h-4"></i>
       </button>
     </div>
   </header>
 
-  <!-- ==================== MAIN BODY (CANVAS >= 80% AREA) ==================== -->
-  <div class="flex-1 flex min-h-0 relative overflow-hidden">
+  <!-- ==================== MAIN WORKSPACE (LEFT SIDEBAR + 80%+ CANVAS + RIGHT SIDEBAR) ==================== -->
+  <div class="flex-1 flex min-h-0 overflow-hidden relative">
 
-    <!-- LEFT COLLAPSIBLE SIDEBAR (Compact ~240px, collapsible so Canvas >= 80%+) -->
-    <aside id="leftSidebar" class="w-60 sm:w-64 bg-slate-950/95 border-r border-slate-800 flex flex-col shrink-0 z-20 overflow-y-auto text-xs">
-      <!-- 1. PDF Files & Revision Management -->
+    <!-- LEFT COLLAPSIBLE SIDEBAR (Compact Controls so PDF Canvas occupies >= 80%) -->
+    <aside id="leftSidebar" class="w-64 sm:w-72 bg-slate-950/95 border-r border-slate-800 flex flex-col shrink-0 z-20 overflow-y-auto text-xs">
+
+      <!-- 1. PDF Files, Revision & Per-Page Scale -->
       <div class="p-2.5 border-b border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-1">
           <span class="font-bold text-slate-200 flex items-center gap-1">
-            <i data-lucide="file-text" class="w-3.5 h-3.5 text-rose-400"></i> แบบแปลน PDF
+            <i data-lucide="file-text" class="w-3.5 h-3.5 text-amber-400"></i> แบบแปลน PDF
           </span>
           <div class="flex items-center gap-1">
-            <label class="cursor-pointer px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold text-[11px]">
-              + เพิ่ม PDF
+            <label class="cursor-pointer px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px]" title="เพิ่มไฟล์ PDF">
+              + เพิ่มไฟล์
               <input type="file" id="inputPdfFiles" accept="application/pdf" multiple class="hidden" />
             </label>
-            <label class="cursor-pointer px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold text-[11px]" title="อัปเดตแบบแก้ไข (คงรายการนับ/เดินสายเดิม)">
-              Rev.↑
+            <label class="cursor-pointer px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold text-[11px]" title="อัปเดตแบบแก้ไข (Revision) โดยคงรายการถอดแบบเดิมไว้ครบถ้วน">
+              Rev↑
               <input type="file" id="inputRevisionPdf" accept="application/pdf" class="hidden" />
             </label>
           </div>
         </div>
-        <div class="flex gap-1 items-center">
-          <select id="selectActivePdf" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none"></select>
-        </div>
+
+        <select id="selectActivePdf" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">
+          <option value="">-- ยังไม่มีไฟล์ PDF --</option>
+        </select>
+
         <!-- Page Navigation & Per-Page Scale -->
-        <div class="flex items-center justify-between gap-1 bg-slate-900 p-1.5 rounded-lg border border-slate-800">
-          <div class="flex items-center gap-1">
-            <button id="btnPrevPage" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">◀</button>
-            <span id="pageIndicatorText" class="font-mono text-[11px] text-slate-300">0/0</span>
-            <button id="btnNextPage" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">▶</button>
+        <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1 py-0.5">
+            <button id="btnPrevPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold">◀</button>
+            <span id="pageIndicatorText" class="font-mono text-[11px] text-slate-200 px-1">0/0</span>
+            <button id="btnNextPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold">▶</button>
           </div>
+
           <div class="flex items-center gap-1">
-            <span class="text-[10px] text-slate-400">สเกล:</span>
-            <select id="selectPageScale" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-[11px] font-mono text-amber-400 focus:outline-none">
+            <select id="selectPageScale" class="bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-amber-300 font-bold" title="มาตราส่วนแยกอิสระรายหน้า">
               <option value="50">1:50</option>
               <option value="100" selected>1:100</option>
               <option value="150">1:150</option>
               <option value="200">1:200</option>
               <option value="250">1:250</option>
               <option value="300">1:300</option>
-              <option value="custom">กำหนดเอง</option>
+              <option value="custom">กำหนดเอง...</option>
             </select>
-            <button id="btnCalibrate2Pt" class="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[10px] font-semibold" title="วัดระยะอ้างอิง 2 จุดบนแบบแปลน">
-              2จุด
+            <button id="btnCalibrate2Pt" type="button" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-bold" title="วัดระยะอ้างอิง 2 จุด">
+              📏2จุด
             </button>
           </div>
         </div>
@@ -299,8 +306,8 @@
         <canvas id="overlayRenderCanvas" class="absolute top-0 left-0 pointer-events-none"></canvas>
       </div>
 
-      <!-- Context-Anchored Floating Wire & Vertical Riser Bar (Appears near Last Clicked Point) -->
-      <div id="wireTouchFloatingBar" class="hidden absolute top-4 left-4 z-30 bg-slate-950/95 backdrop-blur-md border border-sky-500/60 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2 min-w-[245px] max-w-[92vw]">
+      <!-- Context-Anchored Floating Wire & Vertical Riser Bar -->
+      <div id="wireTouchFloatingBar" class="hidden absolute top-4 left-4 z-30 bg-slate-950/95 backdrop-blur-md border border-sky-500/60 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2 min-w-[260px] max-w-[92vw]">
         <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
           <span id="wireFloatingModeTitle" class="text-[11px] font-bold text-sky-300 flex items-center gap-1">
             <span>〰️</span> เดินสายแนวราบ
@@ -308,35 +315,53 @@
           <span id="liveWireLengthBadge" class="text-xs font-mono font-bold text-amber-400 bg-slate-900 px-2 py-0.5 rounded-lg border border-slate-800">0.00m</span>
         </div>
 
-        <!-- Horizontal Step Controls -->
-        <div id="wireHorizontalControls" class="grid grid-cols-2 gap-1.5">
-          <button id="btnWireUndoPoint" type="button" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1" title="คีย์ลัด: Backspace">
-            <span>↩</span><span>ถอย 1 จุด</span>
-          </button>
-          <button id="btnWireFinishHorizontal" type="button" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1" title="คีย์ลัด: Enter หรือ คลิกขวา">
-            <span>✔</span><span>จบเส้นราบ</span>
-          </button>
+        <!-- Step 1: Horizontal Polyline Controls (Shown ONLY during horizontal routing) -->
+        <div id="wireHorizontalControls" class="space-y-1.5">
+          <div class="grid grid-cols-3 gap-1">
+            <button id="btnWireUndoPoint" type="button" class="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold flex items-center justify-center gap-1" title="คีย์ลัด: Backspace">
+              <span>↩</span><span>ถอยจุด</span>
+            </button>
+            <button id="btnWireCancelAll" type="button" class="px-2 py-1.5 rounded-xl bg-rose-900/60 hover:bg-rose-800 text-rose-200 text-[11px] font-semibold flex items-center justify-center gap-1" title="คีย์ลัด: Esc">
+              <span>✕</span><span>ยกเลิก</span>
+            </button>
+            <button id="btnWireFinishHorizontal" type="button" class="px-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center justify-center gap-1" title="บันทึกเฉพาะแนวราบ (คีย์ลัด: Enter / คลิกขวา)">
+              <span>✔</span><span>จบแนวราบ</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800/80">
+            <button id="btnWireSwitchToRiserUp" type="button" class="px-2 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center justify-center gap-1">
+              <span>↑</span><span>จบราบ + ดิ่งขึ้น</span>
+            </button>
+            <button id="btnWireSwitchToRiserDown" type="button" class="px-2 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center justify-center gap-1">
+              <span>↓</span><span>จบราบ + ดิ่งลง</span>
+            </button>
+          </div>
         </div>
 
-        <!-- Dedicated Vertical Riser / Drop Stretch Controls -->
-        <div id="verticalRiserControls" class="bg-slate-900/95 border border-sky-500/35 rounded-xl p-2 space-y-1.5">
-          <div class="flex items-center justify-between gap-1.5">
-            <span class="text-[10px] text-slate-300">ความยาวแนวดิ่ง (m):</span>
-            <input type="number" id="quickVerticalPresetInput" value="3.0" step="0.1" min="0.1" class="w-16 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-amber-400 text-center focus:border-sky-400 focus:outline-none" />
-          </div>
-          <div class="grid grid-cols-3 gap-1">
-            <button id="btnWireQuickUp" type="button" class="px-2 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center justify-center gap-0.5" title="ลากเส้นแนวดิ่งขึ้น (↑ 立上)">
-              <span>↑</span><span>ดิ่งขึ้น</span>
+        <!-- Step 2: Pure Vertical Riser / Drop Controls (Shown ONLY when setting vertical riser) -->
+        <div id="verticalRiserControls" class="hidden bg-slate-900/95 border border-sky-500/40 rounded-xl p-2 space-y-2">
+          <div class="grid grid-cols-2 gap-1">
+            <button id="btnRiserDirUp" type="button" class="px-2 py-1.5 rounded-lg bg-sky-600 text-white text-[11px] font-bold flex items-center justify-center gap-1">
+              <span>↑</span><span>ดิ่งขึ้น (立上)</span>
             </button>
-            <button id="btnWireQuickDown" type="button" class="px-2 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center justify-center gap-0.5" title="ลากเส้นแนวดิ่งลง (↓ 立下)">
-              <span>↓</span><span>ดิ่งลง</span>
-            </button>
-            <button id="btnWireFinishVertical" type="button" class="px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center justify-center" title="บันทึกเส้นแนวดิ่งตามค่าที่กำหนด">
-              ✔ บันทึก
+            <button id="btnRiserDirDown" type="button" class="px-2 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold flex items-center justify-center gap-1">
+              <span>↓</span><span>ดิ่งลง (立下)</span>
             </button>
           </div>
-          <div id="verticalDragHintText" class="hidden text-[10px] text-amber-300 font-semibold text-center bg-amber-500/10 border border-amber-500/30 rounded-lg py-1 px-1.5">
-            ลากเมาส์/ปากกาเพื่อยืดเส้นแนวดิ่ง แล้วปล่อยเพื่อบันทึก (หรือคลิกจุดปลาย)
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-300">ระยะแนวดิ่ง (m):</span>
+            <input type="number" id="quickVerticalPresetInput" value="3.0" step="0.1" min="0.1" class="w-20 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold text-amber-400 text-center focus:border-sky-400 focus:outline-none" />
+          </div>
+          <div class="text-[10px] text-amber-300/90 text-center bg-amber-500/10 border border-amber-500/25 rounded-lg py-1 px-1.5">
+            ลากเมาส์/ปากกาขึ้น-ลงเพื่อยืดระยะ หรือพิมพ์ตัวเลขด้านบนแล้วกดบันทึก
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btnRiserCancel" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">
+              ยกเลิก
+            </button>
+            <button id="btnRiserCommit" type="button" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold">
+              ✔ บันทึกแนวดิ่ง
+            </button>
           </div>
         </div>
       </div>
@@ -913,23 +938,19 @@
       checkedItemIds: new Set(),
       draggingTagItemId: null,
       dragTagOffset: { x: 0, y: 0 },
-      // Wire & Standalone Vertical Riser Drawing State
+      // Clean Separated Horizontal & Vertical Routing State Machine
+      // routingPhase: 'idle' | 'horizontal' | 'vertical'
+      routingPhase: "idle",
       activeWirePoints: [],
-      riserStartNorm: null,
+      lockedHorizontalMeters: 0,
+      riserAnchorNorm: null,
+      riserCurrentNorm: null,
+      riserDir: "↑", // '↑' | '↓'
+      riserMeters: 3.0,
+      isDraggingRiser: false,
       mousePosNorm: null,
       pointerDownNorm: null,
       isDraggingSegment: false,
-      verticalStretch: {
-        active: false,
-        dir: "↑", // '↑' | '↓'
-        anchorNorm: null,
-        currentNorm: null,
-        lengthMeters: 0,
-        wirePoints: [],
-        horizontalLength: 0
-      },
-      pendingVerticalWire: null,
-      selectedVerticalDir: "↑",
       // Project & Multi-System State
       project: {
         id: `proj_${Date.now()}`,
@@ -1642,7 +1663,7 @@
             const vDir = item.verticalDir || "↑";
             const endPxX = endPt.x * W;
             const endPxY = endPt.y * H;
-            const stemPxLen = Math.min(44, Math.max(14, Number(item.verticalLength) * 6.5 * metrics.scaleFactor));
+            const stemPxLen = Math.min(48, Math.max(16, Number(item.verticalLength) * 6.5 * metrics.scaleFactor));
             const stemEndY = vDir === "↑" ? endPxY - stemPxLen : endPxY + stemPxLen;
 
             ctx.save();
@@ -1665,9 +1686,15 @@
 
           const midPt = item.points[Math.floor(item.points.length / 2)];
           const methodTag = formatWireMethodTag(item.wiringMethod, item.conduitMethod);
-          let tagStr = `${Number(item.horizontalLength || 0).toFixed(2)}m ${methodTag}`;
-          if ((item.verticalLength || 0) > 0) {
-            tagStr += ` ${item.verticalDir || "↑"}${Number(item.verticalLength).toFixed(2)}m`;
+          const hVal = Number(item.horizontalLength || 0);
+          const vVal = Number(item.verticalLength || 0);
+          let tagStr = "";
+          if (hVal > 0 && vVal > 0) {
+            tagStr = `${hVal.toFixed(2)}m ${methodTag} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
+          } else if (vVal > 0) {
+            tagStr = `${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${methodTag}`;
+          } else {
+            tagStr = `${hVal.toFixed(2)}m ${methodTag}`;
           }
           const tx = (item.tagX ?? (midPt.x + 0.007)) * W;
           const ty = (item.tagY ?? (midPt.y - 0.008)) * H;
@@ -1675,11 +1702,12 @@
         }
       }
 
-      if (state.tool === "wire" && state.activeWirePoints.length > 0 && !state.verticalStretch.active) {
+      // Phase 1 Preview: Horizontal Wire Polyline (ONLY when routingPhase === 'horizontal')
+      if (state.routingPhase === "horizontal" && state.activeWirePoints.length > 0) {
         const wm = document.getElementById("selectWiringMethod").value;
         const cm = document.getElementById("selectConduitMethod").value;
         const cad = getCadLinePattern(wm, cm, scaleDenom, invZoom);
-        const previewColor = hexToRgba(state.selectedColor, 0.55);
+        const previewColor = hexToRgba(state.selectedColor, 0.65);
 
         ctx.save();
         ctx.beginPath();
@@ -1701,52 +1729,59 @@
           ? [...state.activeWirePoints, getOrthoSnappedPoint(state.activeWirePoints[state.activeWirePoints.length - 1], state.mousePosNorm)]
           : state.activeWirePoints;
         const liveM = calcPolylineHorizontalMeters(previewPts);
-        document.getElementById("liveWireLengthBadge").textContent = `${liveM.toFixed(2)}m`;
+        document.getElementById("liveWireLengthBadge").textContent = `ราบ ${liveM.toFixed(2)}m`;
       }
 
-      // Live Interactive Vertical Stretch Preview (when user clicks ↑ลากขึ้น or ↓ลากลง and stretches)
-      if (state.verticalStretch.active && state.verticalStretch.anchorNorm) {
-        const vs = state.verticalStretch;
-        const previewColor = hexToRgba(state.selectedColor, 0.7);
-        const ax = vs.anchorNorm.x * W;
-        const ay = vs.anchorNorm.y * H;
-        const curY = (vs.currentNorm ? vs.currentNorm.y : vs.anchorNorm.y) * H;
-        const rawDeltaY = vs.dir === "↑" ? Math.min(0, curY - ay) : Math.max(0, curY - ay);
-        const targetY = ay + rawDeltaY;
+      // Phase 2 Preview: Pure Vertical Riser / Drop Stretch (ONLY when routingPhase === 'vertical')
+      if (state.routingPhase === "vertical" && state.riserAnchorNorm) {
+        const previewColor = hexToRgba(state.selectedColor, 0.75);
+        const ax = state.riserAnchorNorm.x * W;
+        const ay = state.riserAnchorNorm.y * H;
 
-        ctx.save();
-        if (vs.wirePoints && vs.wirePoints.length >= 2) {
+        // Draw locked horizontal wire if attached
+        if (state.activeWirePoints.length >= 2) {
+          const wm = document.getElementById("selectWiringMethod").value;
+          const cm = document.getElementById("selectConduitMethod").value;
+          const cad = getCadLinePattern(wm, cm, scaleDenom, invZoom);
+          ctx.save();
           ctx.beginPath();
+          ctx.setLineDash(cad.dash);
           ctx.lineWidth = wireWidth;
-          ctx.strokeStyle = hexToRgba(state.selectedColor, 0.5);
-          vs.wirePoints.forEach((pt, idx) => {
+          ctx.strokeStyle = hexToRgba(state.selectedColor, 0.55);
+          state.activeWirePoints.forEach((pt, idx) => {
             if (idx === 0) ctx.moveTo(pt.x * W, pt.y * H);
             else ctx.lineTo(pt.x * W, pt.y * H);
           });
           ctx.stroke();
+          ctx.restore();
         }
 
-        // Hollow circle at riser/drop point
+        // Visual stem strictly pointing UP or DOWN according to state.riserDir
+        const visualStemPx = Math.min(80, Math.max(24, state.riserMeters * 9 * metrics.scaleFactor));
+        const targetY = state.riserDir === "↑" ? ay - visualStemPx : ay + visualStemPx;
+
+        ctx.save();
+        // Hollow circle at riser origin
         ctx.beginPath();
         ctx.arc(ax, ay, verticalRadius, 0, Math.PI * 2);
         ctx.lineWidth = wireWidth;
         ctx.strokeStyle = previewColor;
         ctx.stroke();
 
-        // Stretched vertical line
+        // Vertical stem line
         ctx.beginPath();
-        ctx.setLineDash([6 * invZoom, 3 * invZoom]);
-        ctx.lineWidth = wireWidth * 1.3;
+        ctx.setLineDash([5 * invZoom, 3 * invZoom]);
+        ctx.lineWidth = wireWidth * 1.25;
         ctx.strokeStyle = previewColor;
         ctx.moveTo(ax, ay);
         ctx.lineTo(ax, targetY);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const vMeters = vs.lengthMeters > 0 ? vs.lengthMeters : parseFloat(document.getElementById("quickVerticalPresetInput")?.value || "3.0");
-        drawCleanTagText(ctx, `${vs.dir}${Number(vMeters).toFixed(2)}m`, ax + 8 * invZoom, targetY, previewColor, true, tagFontPx, invZoom);
+        const hPrefix = state.lockedHorizontalMeters > 0 ? `ราบ ${state.lockedHorizontalMeters.toFixed(2)}m + ` : "";
+        drawCleanTagText(ctx, `${state.riserDir}${state.riserMeters.toFixed(2)}m`, ax + 8 * invZoom, targetY, previewColor, true, tagFontPx, invZoom);
         ctx.restore();
-        document.getElementById("liveWireLengthBadge").textContent = `แนวดิ่ง ${vs.dir}${Number(vMeters).toFixed(2)}m`;
+        document.getElementById("liveWireLengthBadge").textContent = `${hPrefix}ดิ่ง ${state.riserDir}${state.riserMeters.toFixed(2)}m`;
       }
 
       if (state.calibrating2Pt && state.calibPoints.length > 0) {
@@ -1886,6 +1921,22 @@
     let lastPanCenter = null;
     let lastTapTime = 0;
     let lastTapPos = null;
+    let lastStylusActivityTime = 0;
+
+    function isTouchBlockedByPalmGuard(e) {
+      if (e.pointerType !== "touch") return false;
+      // If user explicitly turned on Palm Rejection, block 1-finger touch actions
+      // while still allowing 2-finger Pinch-to-Zoom / Pan.
+      if (state.palmRejection) {
+        return activePointers.size < 2;
+      }
+      // Smart auto-palm-rejection: if Apple Pencil / S Pen was used within the last 1.2s,
+      // ignore stray single-palm touches so resting your hand never drops points or pans.
+      if (Date.now() - lastStylusActivityTime < 1200 && activePointers.size < 2) {
+        return true;
+      }
+      return false;
+    }
 
     function positionWireFloatingBarNearPoint(normPt) {
       if (!wireFloatingBarEl || !normPt) return;
@@ -1920,87 +1971,76 @@
 
     function hideWireFloatingBar() {
       wireFloatingBarEl.classList.add("hidden");
-      document.getElementById("verticalDragHintText")?.classList.add("hidden");
-      document.getElementById("wireHorizontalControls")?.classList.remove("hidden");
+      document.getElementById("wireHorizontalControls").classList.remove("hidden");
+      document.getElementById("verticalRiserControls").classList.add("hidden");
       document.getElementById("wireFloatingModeTitle").innerHTML = `<span>〰️</span> เดินสายแนวราบ`;
     }
 
-    function openRiserBarAtPoint(normPt, dir = null) {
-      if (dir) state.selectedVerticalDir = dir;
-      const presetVal = Math.max(0.1, parseFloat(document.getElementById("quickVerticalPresetInput")?.value || "3.0"));
-      document.getElementById("wireFloatingModeTitle").innerHTML = `<span>↕️</span> เดินสายแนวดิ่ง (${state.selectedVerticalDir === "↑" ? "↑ 立上" : "↓ 立下"})`;
-      document.getElementById("wireHorizontalControls")?.classList.add("hidden");
-      document.getElementById("verticalDragHintText")?.classList.remove("hidden");
-      wireFloatingBarEl.classList.remove("hidden");
-      positionWireFloatingBarNearPoint(normPt);
-      document.getElementById("liveWireLengthBadge").textContent = `แนวดิ่ง ${state.selectedVerticalDir}${presetVal.toFixed(2)}m`;
-    }
-
-    function startInteractiveVerticalStretch(dir) {
-      const presetVal = Math.max(0.1, parseFloat(document.getElementById("quickVerticalPresetInput")?.value || "3.0"));
-
-      // Case A: Stretching vertical riser attached to the end of a horizontal wire
-      if (state.activeWirePoints.length >= 2) {
-        const horizLen = calcPolylineHorizontalMeters(state.activeWirePoints);
-        const lastPt = { ...state.activeWirePoints[state.activeWirePoints.length - 1] };
-        state.verticalStretch = {
-          active: true,
-          dir,
-          anchorNorm: lastPt,
-          currentNorm: { ...lastPt },
-          lengthMeters: presetVal,
-          wirePoints: [...state.activeWirePoints],
-          horizontalLength: horizLen
-        };
-        state.selectedVerticalDir = dir;
-        openRiserBarAtPoint(lastPt, dir);
-        renderOverlay();
-        showToast(`ลากเมาส์หรือปากกาเพื่อยืดเส้นแนวดิ่ง${dir === "↑" ? "ขึ้น" : "ลง"} แล้วปล่อยเพื่อบันทึก`, "info");
-        return;
-      }
-
-      // Case B: Standalone vertical riser/drop tool ('riser') at current anchor point
-      const anchor = state.riserStartNorm || state.mousePosNorm;
-      if (!anchor) {
-        showToast("คลิกหรือลากบนแบบแปลนเพื่อกำหนดจุดเริ่มต้นแนวดิ่ง", "warn");
-        return;
-      }
-      state.riserStartNorm = { ...anchor };
-      state.verticalStretch = {
-        active: true,
-        dir,
-        anchorNorm: { ...anchor },
-        currentNorm: { ...anchor },
-        lengthMeters: presetVal,
-        wirePoints: [],
-        horizontalLength: 0
-      };
-      state.selectedVerticalDir = dir;
-      openRiserBarAtPoint(anchor, dir);
+    function resetRoutingState() {
+      state.routingPhase = "idle";
+      state.activeWirePoints = [];
+      state.lockedHorizontalMeters = 0;
+      state.riserAnchorNorm = null;
+      state.riserCurrentNorm = null;
+      state.isDraggingRiser = false;
+      state.pointerDownNorm = null;
+      state.isDraggingSegment = false;
+      hideWireFloatingBar();
       renderOverlay();
-      showToast(`ลากเมาส์หรือปากกาเพื่อยืดเส้นแนวดิ่ง${dir === "↑" ? "ขึ้น" : "ลง"} แล้วปล่อยเพื่อบันทึก`, "info");
     }
 
-    function finalizeVerticalStretch(overrideMeters = null) {
-      const vs = state.verticalStretch;
-      if (!vs.active) return;
-      const finalLen = overrideMeters !== null
-        ? Math.max(0.1, Number(overrideMeters))
-        : Math.max(0.1, Number(vs.lengthMeters || parseFloat(document.getElementById("quickVerticalPresetInput")?.value || "3.0")));
+    function syncRiserDirectionButtons() {
+      const isUp = state.riserDir === "↑";
+      document.getElementById("btnRiserDirUp").className = isUp
+        ? "px-2 py-1.5 rounded-lg bg-sky-600 text-white text-[11px] font-bold flex items-center justify-center gap-1"
+        : "px-2 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold flex items-center justify-center gap-1";
+      document.getElementById("btnRiserDirDown").className = !isUp
+        ? "px-2 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold flex items-center justify-center gap-1"
+        : "px-2 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold flex items-center justify-center gap-1";
+      document.getElementById("wireFloatingModeTitle").innerHTML =
+        `<span>↕️</span> เดินสายแนวดิ่ง (${isUp ? "↑ 立上" : "↓ 立下"})`;
+    }
 
-      state.verticalStretch.active = false;
-      const anchor = vs.anchorNorm || state.riserStartNorm || { x: 0.5, y: 0.5 };
-      const points = (vs.wirePoints && vs.wirePoints.length >= 2)
-        ? vs.wirePoints
+    function enterVerticalRiserPhase(anchorNorm, dir = "↑", attachedWirePoints = []) {
+      const presetInput = document.getElementById("quickVerticalPresetInput");
+      const currentVal = Math.max(0.1, parseFloat(presetInput?.value || "3.0") || 3.0);
+
+      state.routingPhase = "vertical";
+      state.activeWirePoints = attachedWirePoints.length >= 2 ? [...attachedWirePoints] : [];
+      state.lockedHorizontalMeters = state.activeWirePoints.length >= 2
+        ? calcPolylineHorizontalMeters(state.activeWirePoints)
+        : 0;
+      state.riserAnchorNorm = { ...anchorNorm };
+      state.riserCurrentNorm = { ...anchorNorm };
+      state.riserDir = dir;
+      state.riserMeters = currentVal;
+      state.isDraggingRiser = false;
+
+      if (presetInput) presetInput.value = currentVal.toFixed(1);
+      document.getElementById("wireHorizontalControls").classList.add("hidden");
+      document.getElementById("verticalRiserControls").classList.remove("hidden");
+      syncRiserDirectionButtons();
+      wireFloatingBarEl.classList.remove("hidden");
+      positionWireFloatingBarNearPoint(anchorNorm);
+      renderOverlay();
+    }
+
+    function commitCurrentVerticalRiser() {
+      if (state.routingPhase !== "vertical" || !state.riserAnchorNorm) return;
+      const presetInput = document.getElementById("quickVerticalPresetInput");
+      const finalMeters = Math.max(0.1, parseFloat(presetInput?.value || String(state.riserMeters)) || 3.0);
+      const anchor = { ...state.riserAnchorNorm };
+      const points = state.activeWirePoints.length >= 2
+        ? [...state.activeWirePoints]
         : [anchor, { x: anchor.x, y: anchor.y }];
 
-      state.riserStartNorm = null;
       commitWireItem({
         points,
-        horizontalLength: vs.horizontalLength || 0,
-        verticalLength: Number(finalLen.toFixed(2)),
-        verticalDir: vs.dir || state.selectedVerticalDir || "↑"
+        horizontalLength: state.lockedHorizontalMeters,
+        verticalLength: Number(finalMeters.toFixed(2)),
+        verticalDir: state.riserDir
       });
+      resetRoutingState();
     }
 
     function getOrthoSnappedPoint(anchorPt, targetPt) {
@@ -2019,35 +2059,47 @@
 
     workspaceEl.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      if (state.verticalStretch.active) {
-        finalizeVerticalStretch();
+      if (state.routingPhase === "vertical") {
+        commitCurrentVerticalRiser();
         return;
       }
-      if (state.tool === "wire" && state.activeWirePoints.length > 0) {
+      if (state.routingPhase === "horizontal") {
         if (state.activeWirePoints.length >= 2) {
-          finishWireRouting(false);
+          finishHorizontalWireOnly();
         } else {
-          state.activeWirePoints = [];
-          hideWireFloatingBar();
-          renderOverlay();
+          resetRoutingState();
         }
       }
     });
 
     workspaceEl.addEventListener("pointerdown", (e) => {
-      if (state.palmRejection && e.pointerType === "touch") return;
-      if (e.button === 2) return;
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
-
-      if (activePointers.size === 2) {
-        const pts = [...activePointers.values()];
-        initialPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        initialPinchZoom = state.zoom;
-        lastPanCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-        return;
+      if (e.pointerType === "pen") {
+        lastStylusActivityTime = Date.now();
+      }
+      if (e.pointerType === "touch") {
+        // Track touch pointers so 2-finger pinch/pan works even when 1-finger palm rejection is active
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+        if (activePointers.size === 2) {
+          const pts = [...activePointers.values()];
+          initialPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          initialPinchZoom = state.zoom;
+          lastPanCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+          state.pointerDownNorm = null;
+          state.isDraggingSegment = false;
+          state.isDraggingRiser = false;
+          return;
+        }
+        if (isTouchBlockedByPalmGuard(e)) {
+          return;
+        }
+      } else {
+        if (e.button === 2) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       }
 
-      if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+      try { workspaceEl.setPointerCapture(e.pointerId); } catch (_) {}
+
+      if (e.button === 1 || (e.button === 0 && e.shiftKey && state.routingPhase === "idle")) {
         lastPanCenter = { x: e.clientX, y: e.clientY };
         return;
       }
@@ -2055,24 +2107,6 @@
       const pdf = getActivePdf();
       if (!pdf) return;
       const norm = getNormalizedCoords(e.clientX, e.clientY);
-
-      // If currently in interactive vertical stretch mode, start stretching from the riser point
-      if (state.verticalStretch.active && state.verticalStretch.anchorNorm) {
-        state.verticalStretch.currentNorm = norm;
-        const clickedMeters = Math.abs(calcRealMetersBetweenNorm(state.verticalStretch.anchorNorm, {
-          x: state.verticalStretch.anchorNorm.x,
-          y: norm.y
-        }));
-        if (clickedMeters >= 0.05) {
-          state.verticalStretch.lengthMeters = Number(clickedMeters.toFixed(2));
-          const presetEl = document.getElementById("quickVerticalPresetInput");
-          if (presetEl) presetEl.value = String(state.verticalStretch.lengthMeters);
-        }
-        state.pointerDownNorm = norm;
-        state.isDraggingSegment = false;
-        renderOverlay();
-        return;
-      }
 
       if (state.calibrating2Pt) {
         state.calibPoints.push(norm);
@@ -2180,43 +2214,55 @@
         return;
       }
 
-      if (state.tool === "riser") {
+      // VERTICAL PHASE (Triggered by 'riser' tool OR by clicking 'จบราบ + ดิ่งขึ้น/ดิ่งลง')
+      if (state.routingPhase === "vertical") {
         state.pointerDownNorm = norm;
-        state.isDraggingSegment = false;
-        state.riserStartNorm = norm;
-        const presetVal = Math.max(0.1, parseFloat(document.getElementById("quickVerticalPresetInput")?.value || "3.0"));
-        const dy = calcRealMetersBetweenNorm(norm, { x: norm.x, y: norm.y });
-        const dir = dy < 0 ? "↑" : (dy > 0 ? "↓" : state.selectedVerticalDir);
-        state.verticalStretch = {
-          active: true,
-          dir,
-          anchorNorm: { ...norm },
-          currentNorm: { ...norm },
-          lengthMeters: presetVal,
-          wirePoints: [],
-          horizontalLength: 0
-        };
-        openRiserBarAtPoint(norm, dir);
+        state.isDraggingRiser = true;
+        state.riserCurrentNorm = norm;
+        const dyMeters = calcRealMetersBetweenNorm(state.riserAnchorNorm, {
+          x: state.riserAnchorNorm.x,
+          y: norm.y
+        });
+        if (Math.abs(dyMeters) >= 0.05) {
+          state.riserMeters = Number(Math.abs(dyMeters).toFixed(2));
+          document.getElementById("quickVerticalPresetInput").value = state.riserMeters.toFixed(1);
+        }
         renderOverlay();
         return;
       }
 
+      // DEDICATED VERTICAL TOOL ('riser'): Place anchor on blueprint & enter vertical phase
+      if (state.tool === "riser") {
+        state.pointerDownNorm = norm;
+        enterVerticalRiserPhase(norm, state.riserDir, []);
+        state.isDraggingRiser = true;
+        return;
+      }
+
+      // HORIZONTAL WIRE TOOL ('wire'): Strictly adds horizontal vertices ONLY
       if (state.tool === "wire") {
         const now = Date.now();
-        const isDoubleTap = lastTapPos && (now - lastTapTime < 350) && Math.hypot(e.clientX - lastTapPos.x, e.clientY - lastTapPos.y) < 25;
+        const tapSlopPx = e.pointerType === "pen" || e.pointerType === "touch" ? 32 : 22;
+        const isDoubleTap = lastTapPos && (now - lastTapTime < 380) && Math.hypot(e.clientX - lastTapPos.x, e.clientY - lastTapPos.y) < tapSlopPx;
         lastTapTime = now;
         lastTapPos = { x: e.clientX, y: e.clientY };
 
-        if (isDoubleTap && state.activeWirePoints.length >= 2) {
-          finishWireRouting(false);
+        if (isDoubleTap && state.routingPhase === "horizontal" && state.activeWirePoints.length >= 2) {
+          finishHorizontalWireOnly();
           return;
         }
 
         state.pointerDownNorm = norm;
+        state.pointerDownClient = { x: e.clientX, y: e.clientY };
         state.isDraggingSegment = false;
 
-        if (state.activeWirePoints.length === 0) {
-          state.activeWirePoints.push(norm);
+        if (state.routingPhase !== "horizontal" || state.activeWirePoints.length === 0) {
+          state.routingPhase = "horizontal";
+          state.activeWirePoints = [norm];
+          state.lockedHorizontalMeters = 0;
+          document.getElementById("wireHorizontalControls").classList.remove("hidden");
+          document.getElementById("verticalRiserControls").classList.add("hidden");
+          document.getElementById("wireFloatingModeTitle").innerHTML = `<span>〰️</span> เดินสายแนวราบ`;
           wireFloatingBarEl.classList.remove("hidden");
           positionWireFloatingBarNearPoint(norm);
           renderOverlay();
@@ -2233,7 +2279,9 @@
     });
 
     workspaceEl.addEventListener("pointermove", (e) => {
-      if (state.palmRejection && e.pointerType === "touch") return;
+      if (e.pointerType === "pen") {
+        lastStylusActivityTime = Date.now();
+      }
       if (activePointers.has(e.pointerId)) {
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       }
@@ -2260,37 +2308,38 @@
         return;
       }
 
+      if (isTouchBlockedByPalmGuard(e)) return;
+
       const norm = getNormalizedCoords(e.clientX, e.clientY);
       state.mousePosNorm = norm;
 
-      if (state.verticalStretch.active && state.verticalStretch.anchorNorm) {
-        state.verticalStretch.currentNorm = norm;
-        if (state.pointerDownNorm && Math.hypot(norm.x - state.pointerDownNorm.x, norm.y - state.pointerDownNorm.y) > 0.003) {
-          state.isDraggingSegment = true;
-        }
-        const deltaMeters = calcRealMetersBetweenNorm(state.verticalStretch.anchorNorm, {
-          x: state.verticalStretch.anchorNorm.x,
-          y: norm.y
-        });
-        if (state.tool === "riser" && (!state.verticalStretch.wirePoints || state.verticalStretch.wirePoints.length === 0)) {
-          if (Math.abs(deltaMeters) >= 0.02) {
-            state.verticalStretch.dir = deltaMeters < 0 ? "↑" : "↓";
-            state.selectedVerticalDir = state.verticalStretch.dir;
-            document.getElementById("wireFloatingModeTitle").innerHTML = `<span>↕️</span> เดินสายแนวดิ่ง (${state.selectedVerticalDir === "↑" ? "↑ 立上" : "↓ 立下"})`;
+      // Vertical Riser Stretching (NEVER touches activeWirePoints or horizontalLength)
+      if (state.routingPhase === "vertical" && state.riserAnchorNorm) {
+        if (state.isDraggingRiser && (e.buttons > 0 || e.pointerType === "touch")) {
+          state.riserCurrentNorm = norm;
+          const dy = norm.y - state.riserAnchorNorm.y;
+          if (Math.abs(dy) > 0.004) {
+            // Dragging UP on screen (dy < 0) sets ↑, dragging DOWN (dy > 0) sets ↓
+            state.riserDir = dy < 0 ? "↑" : "↓";
+            syncRiserDirectionButtons();
           }
+          const stretchedMeters = Math.abs(calcRealMetersBetweenNorm(state.riserAnchorNorm, {
+            x: state.riserAnchorNorm.x,
+            y: norm.y
+          }));
+          if (stretchedMeters >= 0.05) {
+            state.riserMeters = Number(stretchedMeters.toFixed(2));
+            document.getElementById("quickVerticalPresetInput").value = state.riserMeters.toFixed(1);
+          }
+          renderOverlay();
         }
-        const rawMeters = Math.abs(deltaMeters);
-        if (rawMeters >= 0.05) {
-          state.verticalStretch.lengthMeters = Number(rawMeters.toFixed(2));
-          const presetEl = document.getElementById("quickVerticalPresetInput");
-          if (presetEl) presetEl.value = String(state.verticalStretch.lengthMeters);
-        }
-        renderOverlay();
         return;
       }
 
-      if (state.tool === "wire" && state.pointerDownNorm && activePointers.size === 1) {
-        if (Math.hypot(norm.x - state.pointerDownNorm.x, norm.y - state.pointerDownNorm.y) > 0.004) {
+      // Horizontal Drag-to-Segment Support (use screen pixel threshold to avoid stylus tap micro-slide)
+      if (state.routingPhase === "horizontal" && state.pointerDownClient && activePointers.size === 1 && (e.buttons > 0 || e.pointerType === "touch")) {
+        const dragThresholdPx = (e.pointerType === "pen" || e.pointerType === "touch") ? 14 : 6;
+        if (Math.hypot(e.clientX - state.pointerDownClient.x, e.clientY - state.pointerDownClient.y) > dragThresholdPx) {
           state.isDraggingSegment = true;
         }
       }
@@ -2313,27 +2362,33 @@
         return;
       }
 
-      if ((state.tool === "wire" && state.activeWirePoints.length > 0) || (state.tool === "riser" && state.riserStartNorm) || (state.calibrating2Pt && state.calibPoints.length === 1)) {
+      if ((state.routingPhase === "horizontal" && state.activeWirePoints.length > 0) || (state.calibrating2Pt && state.calibPoints.length === 1)) {
         renderOverlay();
       }
     });
 
     workspaceEl.addEventListener("pointerup", (e) => {
       activePointers.delete(e.pointerId);
+      try { workspaceEl.releasePointerCapture(e.pointerId); } catch (_) {}
 
-      if (state.verticalStretch.active) {
-        if (state.isDraggingSegment) {
-          finalizeVerticalStretch();
-        } else if (state.pointerDownNorm) {
-          // Single click/tap on canvas while stretching sets the vertical height and commits immediately
-          finalizeVerticalStretch(state.verticalStretch.lengthMeters);
+      if (state.routingPhase === "vertical") {
+        if (state.isDraggingRiser && state.pointerDownNorm) {
+          const movedDist = Math.hypot(
+            (state.riserCurrentNorm?.x ?? state.pointerDownNorm.x) - state.pointerDownNorm.x,
+            (state.riserCurrentNorm?.y ?? state.pointerDownNorm.y) - state.pointerDownNorm.y
+          );
+          state.isDraggingRiser = false;
+          state.pointerDownNorm = null;
+          // If user dragged to stretch a height, commit immediately on release;
+          // if they just clicked once to place the anchor, keep the floating bar open so they can adjust ↑/↓ or meter value and click ✔ บันทึกแนวดิ่ง
+          if (movedDist > 0.008) {
+            commitCurrentVerticalRiser();
+          }
         }
-        state.isDraggingSegment = false;
-        state.pointerDownNorm = null;
         return;
       }
 
-      if (state.tool === "wire" && state.isDraggingSegment && state.activeWirePoints.length >= 1) {
+      if (state.routingPhase === "horizontal" && state.isDraggingSegment && state.activeWirePoints.length >= 1) {
         const anchor = state.activeWirePoints[state.activeWirePoints.length - 1];
         const norm = getNormalizedCoords(e.clientX, e.clientY);
         const endPt = getOrthoSnappedPoint(anchor, norm);
@@ -2344,6 +2399,7 @@
         }
       }
       state.pointerDownNorm = null;
+      state.pointerDownClient = null;
       state.isDraggingSegment = false;
 
       if (state.draggingTagItemId) {
@@ -2359,9 +2415,12 @@
 
     workspaceEl.addEventListener("pointercancel", (e) => {
       activePointers.delete(e.pointerId);
+      try { workspaceEl.releasePointerCapture(e.pointerId); } catch (_) {}
       state.draggingTagItemId = null;
       state.pointerDownNorm = null;
+      state.pointerDownClient = null;
       state.isDraggingSegment = false;
+      state.isDraggingRiser = false;
       lastPanCenter = null;
     });
 
@@ -2379,34 +2438,19 @@
     }, { passive: false });
 
     // ==================== 10. WIRE ROUTING COMPLETION & VERTICAL RISER ====================
-    function finishWireRouting(askVertical = false) {
-      if (state.tool === "riser" || state.verticalStretch.active) {
-        const presetVal = Math.max(0.1, parseFloat(document.getElementById("quickVerticalPresetInput")?.value || "3.0"));
-        finalizeVerticalStretch(presetVal);
-        return;
-      }
+    function finishHorizontalWireOnly() {
       if (state.activeWirePoints.length < 2) {
-        state.activeWirePoints = [];
-        hideWireFloatingBar();
-        renderOverlay();
+        resetRoutingState();
         return;
       }
       const horizLen = calcPolylineHorizontalMeters(state.activeWirePoints);
-      const wireData = {
+      commitWireItem({
         points: [...state.activeWirePoints],
         horizontalLength: horizLen,
         verticalLength: 0,
         verticalDir: "↑"
-      };
-
-      if (askVertical) {
-        state.pendingVerticalWire = wireData;
-        const presetVal = document.getElementById("quickVerticalPresetInput")?.value || "3.0";
-        document.getElementById("inputVerticalLength").value = presetVal;
-        document.getElementById("modalVerticalRiser").classList.remove("hidden");
-      } else {
-        commitWireItem(wireData);
-      }
+      });
+      resetRoutingState();
     }
 
     function commitWireItem(wireData) {
@@ -2439,8 +2483,6 @@
       };
 
       state.project.items.push(newWire);
-      state.activeWirePoints = [];
-      hideWireFloatingBar();
       renderOverlay();
       renderPageItemsSidebar();
       triggerAutoSave(newWire);
@@ -2585,22 +2627,28 @@
       if (e.key === "4") { document.querySelector('[data-tool="riser"]')?.click(); return; }
       if (e.key.toLowerCase() === "o") { document.getElementById("btnOrthoLock")?.click(); return; }
 
-      if (state.tool === "wire" && state.activeWirePoints.length > 0) {
+      if (state.routingPhase === "vertical") {
         if (e.key === "Enter") {
           e.preventDefault();
-          finishWireRouting(false);
-          return;
-        }
-        if (e.key === " " || e.key.toLowerCase() === "v") {
-          e.preventDefault();
-          finishWireRouting(true);
+          commitCurrentVerticalRiser();
           return;
         }
         if (e.key === "Escape") {
           e.preventDefault();
-          state.activeWirePoints = [];
-          hideWireFloatingBar();
-          renderOverlay();
+          resetRoutingState();
+          return;
+        }
+      }
+
+      if (state.routingPhase === "horizontal" && state.activeWirePoints.length > 0) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          finishHorizontalWireOnly();
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          resetRoutingState();
           return;
         }
         if (e.key === "Backspace") {
@@ -3370,10 +3418,7 @@
     document.querySelectorAll(".tool-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         state.tool = btn.dataset.tool;
-        state.activeWirePoints = [];
-        state.riserStartNorm = null;
-        state.verticalStretch.active = false;
-        hideWireFloatingBar();
+        resetRoutingState();
 
         document.querySelectorAll(".tool-btn").forEach(b => {
           const active = b.dataset.tool === state.tool;
@@ -3632,9 +3677,9 @@
       if (getActivePdf()) {
         renderOverlay();
         if (wireFloatingBarEl && !wireFloatingBarEl.classList.contains("hidden")) {
-          const anchor = state.verticalStretch.active
-            ? state.verticalStretch.anchorNorm
-            : (state.activeWirePoints[state.activeWirePoints.length - 1] || state.riserStartNorm);
+          const anchor = state.routingPhase === "vertical"
+            ? state.riserAnchorNorm
+            : state.activeWirePoints[state.activeWirePoints.length - 1];
           if (anchor) positionWireFloatingBarNearPoint(anchor);
         }
       }
@@ -3643,68 +3688,68 @@
     // Wiring method auto-conduit count
     document.getElementById("selectWiringMethod").addEventListener("change", updateConduitAutoDefaults);
 
-    // Wire Touch Floating Bar
+    // Horizontal Wire Controls
     document.getElementById("btnWireUndoPoint").addEventListener("click", () => {
-      if (state.verticalStretch.active) {
-        state.verticalStretch.active = false;
-        hideWireFloatingBar();
-        wireFloatingBarEl.classList.remove("hidden");
-        positionWireFloatingBarNearPoint(state.activeWirePoints[state.activeWirePoints.length - 1]);
-        renderOverlay();
-        return;
-      }
+      if (state.routingPhase !== "horizontal") return;
       state.activeWirePoints.pop();
       if (state.activeWirePoints.length === 0) {
-        hideWireFloatingBar();
+        resetRoutingState();
       } else {
         positionWireFloatingBarNearPoint(state.activeWirePoints[state.activeWirePoints.length - 1]);
+        renderOverlay();
       }
+    });
+    document.getElementById("btnWireCancelAll").addEventListener("click", resetRoutingState);
+    document.getElementById("btnWireFinishHorizontal").addEventListener("click", finishHorizontalWireOnly);
+
+    // Transition from Horizontal Wire -> Locked Horizontal + Vertical Riser
+    document.getElementById("btnWireSwitchToRiserUp").addEventListener("click", () => {
+      if (state.activeWirePoints.length < 2) {
+        showToast("กรุณาคลิกจุดเดินสายแนวราบอย่างน้อย 2 จุดก่อนต่อแนวดิ่ง", "warn");
+        return;
+      }
+      const lastPt = state.activeWirePoints[state.activeWirePoints.length - 1];
+      enterVerticalRiserPhase(lastPt, "↑", state.activeWirePoints);
+    });
+
+    document.getElementById("btnWireSwitchToRiserDown").addEventListener("click", () => {
+      if (state.activeWirePoints.length < 2) {
+        showToast("กรุณาคลิกจุดเดินสายแนวราบอย่างน้อย 2 จุดก่อนต่อแนวดิ่ง", "warn");
+        return;
+      }
+      const lastPt = state.activeWirePoints[state.activeWirePoints.length - 1];
+      enterVerticalRiserPhase(lastPt, "↓", state.activeWirePoints);
+    });
+
+    // Vertical Riser Controls (↑ / ↓ toggle, numeric input, cancel, commit)
+    document.getElementById("btnRiserDirUp").addEventListener("click", () => {
+      state.riserDir = "↑";
+      syncRiserDirectionButtons();
       renderOverlay();
     });
-    document.getElementById("btnWireFinishHorizontal").addEventListener("click", () => finishWireRouting(false));
-    document.getElementById("btnWireFinishVertical").addEventListener("click", () => {
-      if (state.verticalStretch.active) {
-        const presetVal = parseFloat(document.getElementById("quickVerticalPresetInput")?.value);
-        finalizeVerticalStretch(!isNaN(presetVal) && presetVal > 0 ? presetVal : null);
-      } else {
-        finishWireRouting(true);
+    document.getElementById("btnRiserDirDown").addEventListener("click", () => {
+      state.riserDir = "↓";
+      syncRiserDirectionButtons();
+      renderOverlay();
+    });
+    document.getElementById("quickVerticalPresetInput").addEventListener("input", (e) => {
+      const val = parseFloat(e.target.value);
+      if (!isNaN(val) && val > 0) {
+        state.riserMeters = Number(val.toFixed(2));
+        renderOverlay();
       }
     });
-    document.getElementById("btnWireQuickUp").addEventListener("click", () => startInteractiveVerticalStretch("↑"));
-    document.getElementById("btnWireQuickDown").addEventListener("click", () => startInteractiveVerticalStretch("↓"));
-
-    // Vertical Riser Modal
-    document.querySelectorAll(".vdir-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.selectedVerticalDir = btn.dataset.vdir;
-        document.querySelectorAll(".vdir-btn").forEach(b => {
-          const active = b.dataset.vdir === state.selectedVerticalDir;
-          b.className = active
-            ? "vdir-btn py-2 rounded-xl bg-sky-600 text-white font-bold text-xs"
-            : "vdir-btn py-2 rounded-xl bg-slate-800 text-slate-300 font-bold text-xs";
-        });
-      });
-    });
-    document.getElementById("btnCancelVertical").addEventListener("click", () => {
-      document.getElementById("modalVerticalRiser").classList.add("hidden");
-      if (state.pendingVerticalWire) {
-        commitWireItem(state.pendingVerticalWire);
-        state.pendingVerticalWire = null;
+    document.getElementById("quickVerticalPresetInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitCurrentVerticalRiser();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        resetRoutingState();
       }
     });
-    document.getElementById("btnConfirmVertical").addEventListener("click", () => {
-      document.getElementById("modalVerticalRiser").classList.add("hidden");
-      if (state.pendingVerticalWire) {
-        const vLen = Math.max(0.1, parseFloat(document.getElementById("inputVerticalLength").value || "3.0"));
-        state.pendingVerticalWire.verticalLength = vLen;
-        state.pendingVerticalWire.verticalDir = state.selectedVerticalDir;
-        commitWireItem(state.pendingVerticalWire);
-        state.pendingVerticalWire = null;
-      }
-    });
-
-    // Startup / Project Modal Events
-    let tempNewSystems = [];
+    document.getElementById("btnRiserCancel").addEventListener("click", resetRoutingState);
+    document.getElementById("btnRiserCommit").addEventListener("click", commitCurrentVerticalRiser);
     function renderNewSystemsChips() {
       const container = document.getElementById("newProjectSystemsChips");
       if (tempNewSystems.length === 0) {
@@ -3776,6 +3821,28 @@
     });
     document.getElementById("btnCloseProjectModal").addEventListener("click", () => {
       document.getElementById("modalProjects").classList.add("hidden");
+    });
+
+    document.getElementById("btnOpenHiroisho").addEventListener("click", () => {
+      renderHiroishoModalTables();
+      document.getElementById("modalHiroisho").classList.remove("hidden");
+    });
+    document.getElementById("btnCloseHiroisho").addEventListener("click", () => {
+      document.getElementById("modalHiroisho").classList.add("hidden");
+    });
+    document.getElementById("selectHiroishoSystemFilter").addEventListener("change", renderHiroishoModalTables);
+
+    document.getElementById("btnOpenCollab").addEventListener("click", () => {
+      updateCollabRoomUI();
+      document.getElementById("modalCollab").classList.remove("hidden");
+    });
+    document.getElementById("btnCloseCollab").addEventListener("click", () => {
+      document.getElementById("modalCollab").classList.add("hidden");
+    });
+    document.getElementById("btnJoinRoom").addEventListener("click", () => {
+      const uName = document.getElementById("collabUserNameInput").value;
+      const code = document.getElementById("joinRoomCodeInput").value;
+      joinRoomByCode(code, uName);
     });
 
     document.getElementById("btnStartupJoinRoom").addEventListener("click", () => {
