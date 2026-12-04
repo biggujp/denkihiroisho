@@ -1016,10 +1016,11 @@
     import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
-      collection, onSnapshot, query
+      initializeFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
+      collection, onSnapshot, query, setLogLevel
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
+    setLogLevel("error");
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
     // ==================== 1. GLOBAL STATE ====================
@@ -1219,7 +1220,10 @@
         }
         fbApp = initializeApp(cfg);
         fbAuth = getAuth(fbApp);
-        fbDb = getFirestore(fbApp);
+        fbDb = initializeFirestore(fbApp, {
+          experimentalForceLongPolling: true,
+          useFetchStreams: false
+        });
 
         onAuthStateChanged(fbAuth, (user) => {
           if (user) {
@@ -1314,6 +1318,8 @@
           localStorage.setItem("hiroisho_master_db", JSON.stringify(state.masterDb));
           refreshMasterDbUI();
         }
+      }, (err) => {
+        console.warn("Global master DB offline/retry:", err?.code || err);
       });
     }
 
@@ -1378,15 +1384,77 @@
     }
 
     // ==================== 4. PROJECT & MULTI-SYSTEM MANAGEMENT ====================
-    function getSavedProjectsList() {
-      try {
-        return JSON.parse(localStorage.getItem("hiroisho_saved_projects") || "[]");
-      } catch {
-        return [];
-      }
+    // IndexedDB Storage Helper for Saved Projects (supports large PDFs beyond 5MB localStorage limit)
+    const IDB_NAME = "HiroishoProjectsDB";
+    const IDB_STORE = "projects";
+
+    function openProjectsIDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE, { keyPath: "id" });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
     }
 
-    function saveProjectToLocalHistory() {
+    async function getSavedProjectsList() {
+      let idbProjects = [];
+      try {
+        const db = await openProjectsIDB();
+        idbProjects = await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (e) {
+        console.warn("IndexedDB read fallback:", e);
+      }
+
+      // Migrate any legacy projects from localStorage if present
+      try {
+        const legacy = JSON.parse(localStorage.getItem("hiroisho_saved_projects") || "[]");
+        if (Array.isArray(legacy) && legacy.length > 0) {
+          const existingIds = new Set(idbProjects.map(p => p.id));
+          for (const lp of legacy) {
+            if (!existingIds.has(lp.id)) {
+              idbProjects.push(lp);
+              await putProjectToIDB(lp);
+            }
+          }
+          localStorage.removeItem("hiroisho_saved_projects");
+        }
+      } catch (e) { /* ignore */ }
+
+      return idbProjects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    }
+
+    async function putProjectToIDB(projObj) {
+      const db = await openProjectsIDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(projObj);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function deleteProjectFromIDB(projId) {
+      const db = await openProjectsIDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete(projId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function saveProjectToLocalHistory() {
       state.project.updatedAt = Date.now();
       const serializableProject = {
         ...state.project,
@@ -1399,16 +1467,13 @@
           scales: p.scales || { 1: 100 }
         }))
       };
-      const all = getSavedProjectsList();
-      const idx = all.findIndex(p => p.id === serializableProject.id);
-      if (idx >= 0) all[idx] = serializableProject;
-      else all.unshift(serializableProject);
       try {
-        localStorage.setItem("hiroisho_saved_projects", JSON.stringify(all.slice(0, 15)));
+        await putProjectToIDB(serializableProject);
       } catch (e) {
-        console.warn("LocalStorage quota warning:", e);
+        console.error("Failed to save project to IndexedDB:", e);
+        showToast("เกิดข้อผิดพลาดในการบันทึกโปรเจกต์ลงเครื่อง", "error");
       }
-      renderSavedProjectsTable();
+      await renderSavedProjectsTable();
     }
 
     function triggerAutoSave(changedItem = null, deletedItemIds = []) {
@@ -1424,8 +1489,8 @@
       }
     }
 
-    function renderSavedProjectsTable() {
-      const list = getSavedProjectsList();
+    async function renderSavedProjectsTable() {
+      const list = await getSavedProjectsList();
       const tbody = document.getElementById("savedProjectsTableBody");
       if (list.length === 0) {
         tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">ยังไม่มีโครงการที่บันทึกไว้</td></tr>`;
@@ -1587,7 +1652,7 @@
       }
       refreshProjectUI();
       await renderCurrentPdfPage();
-      saveProjectToLocalHistory();
+      await saveProjectToLocalHistory();
       if (state.roomId && state.isHost) {
         for (const p of newlyAddedPdfs) await uploadPdfChunksToRoom(state.roomId, p);
         await syncRoomMetadata();
@@ -4198,7 +4263,7 @@
       activePdf.revision = (activePdf.revision || 1) + 1;
       refreshProjectUI();
       await renderCurrentPdfPage();
-      saveProjectToLocalHistory();
+      await saveProjectToLocalHistory();
       if (state.roomId && state.isHost) await uploadPdfChunksToRoom(state.roomId, activePdf);
       showToast(`อัปเดตแบบแก้ไข [Rev.${activePdf.revision}] สำเร็จ โดยคงรายการนับและเดินสายเดิมครบถ้วน`, "success");
       e.target.value = "";
@@ -4299,12 +4364,12 @@
       });
       tempNewSystems = [];
       renderNewSystemsChips();
-      saveProjectToLocalHistory();
+      await saveProjectToLocalHistory();
       showToast(`สร้างโครงการ "${name}" เรียบร้อย`, "success");
     });
 
-    document.getElementById("btnOpenProjects").addEventListener("click", () => {
-      renderSavedProjectsTable();
+    document.getElementById("btnOpenProjects").addEventListener("click", async () => {
+      await renderSavedProjectsTable();
       document.getElementById("modalProjects").classList.remove("hidden");
     });
     document.getElementById("btnCloseProjectModal").addEventListener("click", () => {
@@ -4313,31 +4378,32 @@
     document.getElementById("savedProjectsTableBody").addEventListener("click", async (e) => {
       const openBtn = e.target.closest("[data-openproj]");
       if (openBtn) {
-        const proj = getSavedProjectsList().find(p => p.id === openBtn.dataset.openproj);
+        const list = await getSavedProjectsList();
+        const proj = list.find(p => p.id === openBtn.dataset.openproj);
         if (proj) await loadProjectIntoWorkspace(proj);
         return;
       }
       const delBtn = e.target.closest("[data-delproj]");
       if (delBtn) {
-        const proj = getSavedProjectsList().find(p => p.id === delBtn.dataset.delproj);
+        const list = await getSavedProjectsList();
+        const proj = list.find(p => p.id === delBtn.dataset.delproj);
         if (!proj) return;
         openConfirmOrPasswordModal({
           title: proj.password ? "โครงการนี้ถูกล็อกด้วยรหัสผ่าน" : "ยืนยันการลบโครงการ",
           desc: `ต้องการลบโครงการ "${proj.name}" ออกจากรายการที่บันทึกไว้ใช่หรือไม่?`,
           requirePassword: Boolean(proj.password),
           expectedPassword: proj.password || "",
-          onConfirm: () => {
-            const remaining = getSavedProjectsList().filter(p => p.id !== proj.id);
-            localStorage.setItem("hiroisho_saved_projects", JSON.stringify(remaining));
-            renderSavedProjectsTable();
+          onConfirm: async () => {
+            await deleteProjectFromIDB(proj.id);
+            await renderSavedProjectsTable();
             showToast(`ลบโครงการ "${proj.name}" เรียบร้อย`, "info");
           }
         });
       }
     });
 
-    document.getElementById("btnSaveProjectJson").addEventListener("click", () => {
-      saveProjectToLocalHistory();
+    document.getElementById("btnSaveProjectJson").addEventListener("click", async () => {
+      await saveProjectToLocalHistory();
       const exportData = {
         ...state.project,
         pdfs: state.project.pdfs.map(p => ({
@@ -4351,7 +4417,7 @@
       a.download = `${state.project.name}.hiroisho.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast("บันทึกไฟล์ .hiroisho.json เรียบร้อย", "success");
+      showToast("บันทึกโปรเจกต์ลงเครื่องและดาวน์โหลด .hiroisho.json เรียบร้อย", "success");
     });
 
     document.getElementById("inputImportProjectJson").addEventListener("change", async (e) => {
@@ -4360,7 +4426,7 @@
       try {
         const parsed = JSON.parse(await file.text());
         await loadProjectIntoWorkspace(parsed);
-        saveProjectToLocalHistory();
+        await saveProjectToLocalHistory();
         showToast("นำเข้าไฟล์โครงการสำเร็จ", "success");
       } catch (err) {
         showToast("ไฟล์ .hiroisho.json ไม่ถูกต้อง", "error");
@@ -4709,7 +4775,7 @@
       renderFavoriteColorsUI();
       updateConduitAutoDefaults();
       loadLocalMasterDb();
-      renderSavedProjectsTable();
+      await renderSavedProjectsTable();
       refreshProjectUI();
 
       document.getElementById("startupJoinUserNameInput").value = state.userName;
