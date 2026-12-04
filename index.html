@@ -9,6 +9,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -87,6 +88,10 @@
       <button id="btnOpenCollab" class="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1">
         <i data-lucide="users" class="w-3.5 h-3.5"></i>
         <span id="collabBadgeText" class="hidden sm:inline">แชร์ห้อง</span>
+      </button>
+      <button id="btnSaveGoogleDriveHeader" class="hidden px-2.5 py-1 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1" title="บันทึกโปรเจกต์ปัจจุบันขึ้น Google Drive">
+        <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i>
+        <span class="hidden md:inline">เซฟ Drive</span>
       </button>
       <button id="btnSaveProjectJson" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold flex items-center gap-1" title="บันทึกโปรเจกต์ (.hiroisho.json)">
         <i data-lucide="save" class="w-3.5 h-3.5"></i>
@@ -535,6 +540,78 @@
             <button id="btnCreateProjectSubmit" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-lg transition">
               เริ่มทำงานโครงการใหม่ →
             </button>
+          </div>
+        </div>
+
+        <!-- Google Drive Cloud Saved Projects Section -->
+        <div class="p-4 rounded-xl bg-sky-950/30 border border-sky-500/40 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-sky-300 flex items-center gap-1.5">
+                <i data-lucide="cloud" class="w-4 h-4"></i> โครงการบน Google Drive (Cloud Saved Projects)
+              </h3>
+              <p class="text-[11px] text-slate-400">เก็บไฟล์ PDF & รายการถอดแบบบน Google Drive (ฟรี 15GB+) แชร์โฟลเดอร์ให้ทีมเปิดทำต่อได้จากทุกเครื่อง</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="btnToggleGDriveConfig" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium">
+                ⚙️ ตั้งค่า Client ID
+              </button>
+              <button id="btnConnectGoogleDrive" type="button" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="log-in" class="w-3.5 h-3.5"></i> <span id="gdriveConnectBtnText">เชื่อมต่อ Google Drive</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Google Drive Client ID & Shared Folder ID Config -->
+          <div id="gdriveConfigPanel" class="hidden p-3 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-xs">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Google OAuth Client ID *</label>
+                <input type="text" id="inputGDriveClientId" placeholder="xxxx-xxxx.apps.googleusercontent.com" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-sky-300 font-mono focus:border-sky-400 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Google Drive Folder ID (เว้นว่างได้ หรือใส่ ID โฟลเดอร์แชร์ของทีม)</label>
+                <input type="text" id="inputGDriveFolderId" placeholder="เช่น 1A2B3C4D5E6F7G8H9I0J" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-emerald-300 font-mono focus:border-emerald-400 focus:outline-none" />
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span class="text-[11px] text-slate-400">Authorized Origin: <code class="text-amber-300" id="currentOriginHint"></code></span>
+              <button id="btnSaveGDriveConfig" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">
+                บันทึกการตั้งค่า Drive
+              </button>
+            </div>
+          </div>
+
+          <!-- Connected Toolbar & Projects Table -->
+          <div id="gdriveConnectedArea" class="hidden space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/70 px-3 py-2 rounded-lg border border-slate-800 text-xs">
+              <span id="gdriveStatusLabel" class="text-emerald-400 font-semibold">🟢 เชื่อมต่อ Google Drive แล้ว</span>
+              <div class="flex items-center gap-1.5">
+                <button id="btnRefreshGDriveProjects" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">
+                  🔄 รีเฟรชรายการ
+                </button>
+                <button id="btnSaveCurrentToGDrive" type="button" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">
+                  ☁️ อัปโหลดโครงการปัจจุบันลง Drive
+                </button>
+              </div>
+            </div>
+            <div class="overflow-x-auto border border-slate-800 rounded-xl">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-950 text-slate-400 border-b border-slate-800">
+                    <th class="py-2 px-3">ชื่อไฟล์โครงการบน Drive</th>
+                    <th class="py-2 px-3 text-center">ขนาดไฟล์</th>
+                    <th class="py-2 px-3">แก้ไขล่าสุด</th>
+                    <th class="py-2 px-3 text-right">จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody id="gdriveProjectsTableBody" class="divide-y divide-slate-800 bg-slate-900/50">
+                  <tr>
+                    <td colspan="4" class="py-4 text-center text-slate-500">กด "รีเฟรชรายการ" เพื่อโหลดโครงการจาก Google Drive</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 
@@ -1084,6 +1161,7 @@
       // Project & Multi-System State
       project: {
         id: `proj_${Date.now()}`,
+        driveFileId: null,
         name: "โครงการใหม่",
         password: "",
         systems: ["強電", "弱電"],
@@ -1518,6 +1596,7 @@
     async function loadProjectIntoWorkspace(projData) {
       state.project = {
         id: projData.id || `proj_${Date.now()}`,
+        driveFileId: projData.driveFileId || null,
         name: projData.name || "โครงการ",
         password: projData.password || "",
         systems: Array.isArray(projData.systems) && projData.systems.length ? projData.systems : ["強電"],
@@ -3546,27 +3625,30 @@
       btn.textContent = "⏳ กำลังสร้างห้อง...";
 
       try {
-        state.userName = document.getElementById("collabUserNameInput").value.trim() || state.userName;
-        localStorage.setItem("hiroisho_username", state.userName);
+        const nameInput = document.getElementById("collabUserNameInput").value.trim();
+        if (nameInput) {
+          state.userName = nameInput;
+          localStorage.setItem("hiroisho_username", state.userName);
+        }
 
-        const code = Math.random().toString(36).substring(2, 7).toUpperCase();
+        const code = Math.random().toString(36).substring(2, 8).toUpperCase();
         const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code);
-
         await setDoc(roomRef, {
-          status: "open",
           hostUid: state.user.uid,
+          status: "active",
           projectName: state.project.name,
           systems: state.project.systems,
           areas: state.project.areas,
-          createdAt: Date.now(),
           members: {
-            [state.user.uid]: { uid: state.user.uid, name: state.userName, role: "host", joinedAt: Date.now() }
-          }
+            [state.user.uid]: { name: state.userName, role: "Host", online: true }
+          },
+          updatedAt: Date.now()
         });
 
+        state.loadedPdfIdsInRoom = new Set();
         for (const pdf of state.project.pdfs) {
           await uploadPdfChunksToRoom(code, pdf);
-          state.loadedPdfIdsInRoom.add(`${pdf.id}_rev${pdf.revision || 1}`);
+          state.loadedPdfIdsInRoom.add(pdf.id);
         }
         for (const item of state.project.items) {
           const itemRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code, "items", item.id);
@@ -3577,76 +3659,56 @@
         state.isHost = true;
         listenToCollabRoom(code);
         updateCollabRoomUI();
-        showToast(`เปิดห้องแชร์รหัส ${code} สำเร็จ`, "success");
+        showToast(`เปิดห้องแชร์งานสำเร็จ (รหัส: ${code})`, "success");
       } catch (err) {
         console.error("Create room error:", err);
-        showToast(`สร้างห้องไม่สำเร็จ: ${err.message || err.code}`, "error");
+        showToast(`สร้างห้องไม่สำเร็จ: ${err.message || err.code || "ตรวจสอบสิทธิ์ Firestore"}`, "error");
       } finally {
         btn.disabled = false;
         btn.textContent = origText;
       }
     });
 
-    async function joinRoomByCode(roomCode, displayNameInput = null) {
+    async function joinRoomByCode(codeRaw, customUserName = "") {
+      const code = (codeRaw || "").trim().toUpperCase();
+      if (!code) {
+        showToast("กรุณากรอกรหัสห้อง (Room ID) ก่อนเข้าร่วม", "warn");
+        return;
+      }
       if (!fbDb || !state.user) {
-        state.pendingRoomJoinCode = (roomCode || "").trim().toUpperCase();
+        state.pendingRoomJoinCode = code;
         showToast("กำลังเชื่อมต่อ Firebase จะเข้าร่วมห้องให้อัตโนมัติ...", "info");
-        return false;
+        return;
       }
-      const cleanCode = (roomCode || "").trim().toUpperCase();
-      if (!cleanCode) {
-        showToast("กรุณากรอกรหัสห้อง (Room ID)", "warn");
-        return false;
-      }
-      if (displayNameInput && displayNameInput.trim()) {
-        state.userName = displayNameInput.trim();
+      const trimmedName = (customUserName || "").trim();
+      if (trimmedName) {
+        state.userName = trimmedName;
         localStorage.setItem("hiroisho_username", state.userName);
+        document.getElementById("collabUserNameInput").value = state.userName;
+        document.getElementById("startupJoinUserNameInput").value = state.userName;
       }
 
       try {
-        const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", cleanCode);
+        const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code);
         const snap = await getDoc(roomRef);
-        if (!snap.exists() || snap.data().status !== "open") {
-          showToast("ไม่พบห้องแชร์นี้ หรือห้องถูกปิดไปแล้ว", "error");
-          return false;
+        if (!snap.exists() || snap.data().status === "closed") {
+          showToast("ไม่พบห้องนี้ หรือ Host ได้ปิดห้องแชร์ไปแล้ว", "error");
+          return;
         }
-
-        const roomData = snap.data();
-        state.roomId = cleanCode;
-        state.isHost = roomData.hostUid === state.user.uid;
-        state.loadedPdfIdsInRoom.clear();
-
-        if (!state.isHost) {
-          state.project.pdfs = [];
-          state.project.activePdfId = null;
-          state.project.activePage = 1;
-          state.project.items = [];
-          state.project.name = roomData.projectName || "งานร่วมกัน";
-          state.project.systems = Array.isArray(roomData.systems) && roomData.systems.length ? roomData.systems : ["強電"];
-          state.project.activeSystem = state.project.systems[0];
-          state.project.areas = roomData.areas || { buildings: [], floors: [], zones: [] };
-          state.project.activeArea = { building: "", floor: "", zone: "" };
-          refreshProjectUI();
-        }
-
         await updateDoc(roomRef, {
-          [`members.${state.user.uid}`]: {
-            uid: state.user.uid,
-            name: state.userName,
-            role: state.isHost ? "host" : "member",
-            joinedAt: Date.now()
-          }
+          [`members.${state.user.uid}`]: { name: state.userName, role: "Guest", online: true }
         });
-
-        listenToCollabRoom(cleanCode);
+        state.roomId = code;
+        state.isHost = snap.data().hostUid === state.user.uid;
+        state.loadedPdfIdsInRoom = new Set();
+        state.project.items = [];
+        listenToCollabRoom(code);
         updateCollabRoomUI();
         document.getElementById("modalProjects").classList.add("hidden");
-        showToast(`เข้าร่วมห้อง ${cleanCode} สำเร็จ`, "success");
-        return true;
+        showToast(`เข้าร่วมห้อง ${code} สำเร็จ กำลังซิงค์แบบแปลน...`, "success");
       } catch (err) {
         console.error("Join room error:", err);
         showToast(`เข้าร่วมห้องไม่สำเร็จ: ${err.message || err.code}`, "error");
-        return false;
       }
     }
 
@@ -3657,98 +3719,87 @@
 
       const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code);
       state.roomUnsubscribe = onSnapshot(roomRef, (snap) => {
-        if (!snap.exists() || snap.data().status === "closed") {
-          if (!state.isHost) {
-            showToast("ห้องแชร์ถูกปิดแล้วโดย Host", "warn");
-            leaveLocalRoomCleanup();
-          }
-          return;
-        }
+        if (!snap.exists()) return;
         const data = snap.data();
-        const members = data.members || {};
 
-        if (!state.isHost && state.user && !members[state.user.uid]) {
-          showToast("คุณถูก Host นำออกจากห้องแชร์แล้ว", "error");
+        if (data.status === "closed") {
           leaveLocalRoomCleanup();
+          showToast("Host ได้ปิดห้องแชร์งานนี้แล้ว", "warn");
+          return;
+        }
+        if (state.user && data.members && !data.members[state.user.uid]) {
+          leaveLocalRoomCleanup();
+          showToast("คุณถูกนำออกจากห้องแชร์งานโดย Host", "warn");
           return;
         }
 
-        renderCollabMembers(members);
-
-        if (data.projectName) state.project.name = data.projectName;
-        if (Array.isArray(data.systems)) state.project.systems = data.systems;
+        if (data.projectName && !state.isHost) state.project.name = data.projectName;
+        if (Array.isArray(data.systems) && data.systems.length > 0) state.project.systems = data.systems;
         if (data.areas) state.project.areas = data.areas;
+
         refreshProjectUI();
+        renderCollabMembers(data.members || {}, data.hostUid);
       }, (err) => {
-        console.warn("Room snapshot error:", err);
+        console.warn("Room metadata listener error:", err);
       });
 
-      const pdfsColRef = collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code, "pdfs");
-      state.roomPdfsUnsubscribe = onSnapshot(query(pdfsColRef), async (querySnap) => {
-        let changed = false;
-        let scaleUpdated = false;
-        for (const docSnap of querySnap.docs) {
+      const pdfsCol = query(collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code, "pdfs"));
+      state.roomPdfsUnsubscribe = onSnapshot(pdfsCol, async (snapshot) => {
+        let addedAny = false;
+        for (const docSnap of snapshot.docs) {
           const pdfMeta = docSnap.data();
-          const revKey = `${pdfMeta.id}_rev${pdfMeta.revision || 1}`;
-          if (!state.loadedPdfIdsInRoom.has(revKey)) {
-            state.loadedPdfIdsInRoom.add(revKey);
-            const fullPdf = await downloadPdfFromRoom(code, pdfMeta);
-            const existingIdx = state.project.pdfs.findIndex(p => p.id === fullPdf.id);
-            if (existingIdx >= 0) state.project.pdfs[existingIdx] = fullPdf;
-            else state.project.pdfs.push(fullPdf);
-            changed = true;
-          } else {
-            const localPdf = state.project.pdfs.find(p => p.id === pdfMeta.id);
-            if (localPdf && pdfMeta.scales) {
-              localPdf.scales = pdfMeta.scales;
-              scaleUpdated = true;
+          if (state.loadedPdfIdsInRoom.has(pdfMeta.id)) {
+            const existing = state.project.pdfs.find(p => p.id === pdfMeta.id);
+            if (existing && pdfMeta.scales) {
+              existing.scales = pdfMeta.scales;
+              if (existing.id === state.project.activePdfId) {
+                syncScaleDropdownUI(getCurrentPageScale());
+                renderOverlay();
+              }
             }
+            continue;
           }
+          state.loadedPdfIdsInRoom.add(pdfMeta.id);
+          const downloadedPdf = await downloadPdfFromRoom(code, pdfMeta);
+          const idx = state.project.pdfs.findIndex(p => p.id === downloadedPdf.id);
+          if (idx >= 0) state.project.pdfs[idx] = downloadedPdf;
+          else state.project.pdfs.push(downloadedPdf);
+          if (!state.project.activePdfId) state.project.activePdfId = downloadedPdf.id;
+          addedAny = true;
         }
-        if (changed) {
-          if (!state.project.activePdfId && state.project.pdfs[0]) {
-            state.project.activePdfId = state.project.pdfs[0].id;
-            state.project.activePage = 1;
-          }
+        if (addedAny) {
           refreshProjectUI();
           await renderCurrentPdfPage();
-        } else if (scaleUpdated) {
-          syncScaleDropdownUI(getCurrentPageScale());
-          renderOverlay();
         }
       }, (err) => {
-        console.warn("Room PDFs snapshot error:", err);
+        console.warn("Room PDFs listener error:", err);
       });
 
-      const itemsColRef = collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code, "items");
-      state.roomItemsUnsubscribe = onSnapshot(query(itemsColRef), (querySnap) => {
+      const itemsCol = query(collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code, "items"));
+      state.roomItemsUnsubscribe = onSnapshot(itemsCol, (snapshot) => {
         const remoteItems = [];
-        querySnap.forEach(d => remoteItems.push(d.data()));
+        snapshot.forEach(docSnap => remoteItems.push(docSnap.data()));
         state.project.items = remoteItems;
-        updateSelectedItemInspector();
         renderOverlay();
         renderPageItemsSidebar();
       }, (err) => {
-        console.warn("Room items snapshot error:", err);
+        console.warn("Room items listener error:", err);
       });
     }
 
-    function renderCollabMembers(membersObj) {
+    function renderCollabMembers(membersObj, hostUid) {
       const container = document.getElementById("collabMembersList");
-      const list = Object.values(membersObj || {});
-      container.innerHTML = list.map(m => {
-        const isSelf = state.user && m.uid === state.user.uid;
-        const canKick = state.isHost && !isSelf;
+      const entries = Object.entries(membersObj);
+      container.innerHTML = entries.map(([uid, info]) => {
+        const isRowHost = uid === hostUid;
         return `
-          <div class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800">
+          <div class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
             <div class="flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-              <span class="font-bold text-white">${escapeHtml(m.name)}</span>
-              <span class="px-1.5 py-0.5 rounded text-[10px] ${m.role === "host" ? "bg-amber-500/20 text-amber-300" : "bg-slate-800 text-slate-400"}">
-                ${m.role === "host" ? "Host" : "ผู้ร่วมงาน"}
-              </span>
+              <span class="font-semibold text-white">${escapeHtml(info.name)}</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] ${isRowHost ? "bg-amber-500/20 text-amber-300" : "bg-slate-800 text-slate-400"}">${isRowHost ? "Host" : "Guest"}</span>
             </div>
-            ${canKick ? `<button data-kickuid="${m.uid}" class="px-2 py-0.5 rounded bg-rose-600/80 hover:bg-rose-600 text-white text-[10px] font-semibold">นำออก</button>` : ""}
+            ${state.isHost && !isRowHost ? `<button data-kickuid="${uid}" class="px-2 py-0.5 rounded bg-rose-600/80 hover:bg-rose-600 text-white text-[11px]">นำออก</button>` : ""}
           </div>
         `;
       }).join("");
@@ -3758,9 +3809,13 @@
       const inRoom = Boolean(state.roomId);
       document.getElementById("collabJoinOrCreatePanel").classList.toggle("hidden", inRoom);
       document.getElementById("collabActiveRoomPanel").classList.toggle("hidden", !inRoom);
-      document.getElementById("activeRoomCodeDisplay").textContent = state.roomId || "------";
-      document.getElementById("collabBadgeText").textContent = inRoom ? `ห้อง: ${state.roomId}` : "แชร์ห้อง";
-      document.getElementById("btnCloseOrLeaveRoom").textContent = state.isHost ? "ปิดห้องแชร์" : "ออกจากห้อง";
+      if (inRoom) {
+        document.getElementById("activeRoomCodeDisplay").textContent = state.roomId;
+        document.getElementById("collabBadgeText").textContent = `ห้อง: ${state.roomId}`;
+        document.getElementById("btnCloseOrLeaveRoom").textContent = state.isHost ? "ปิดห้องแชร์" : "ออกจากห้อง";
+      } else {
+        document.getElementById("collabBadgeText").textContent = "แชร์ห้อง";
+      }
     }
 
     function leaveLocalRoomCleanup() {
@@ -3770,22 +3825,21 @@
       state.roomUnsubscribe = null;
       state.roomItemsUnsubscribe = null;
       state.roomPdfsUnsubscribe = null;
-      state.loadedPdfIdsInRoom.clear();
       state.roomId = null;
       state.isHost = false;
+      state.loadedPdfIdsInRoom.clear();
       updateCollabRoomUI();
     }
 
-    // ==================== 14. UI EVENT BINDINGS & MODALS ====================
+    // ==================== 14. UI EVENT LISTENERS ====================
     function renderFavoriteColorsUI() {
       const container = document.getElementById("favoriteColorsContainer");
       container.innerHTML = state.favoriteColors.map(hex => {
         const active = hex.toLowerCase() === state.selectedColor.toLowerCase();
         return `
           <button type="button" data-pickcolor="${hex}"
-            style="background-color: ${hexToRgba(hex, 0.65)}"
-            class="w-6 h-6 rounded-full border-2 transition ${active ? "border-white scale-110 ring-2 ring-amber-400" : "border-slate-700 hover:scale-105"}">
-          </button>
+            class="w-6 h-6 rounded-full border-2 transition ${active ? "border-white scale-110 shadow-md" : "border-slate-700 opacity-85 hover:opacity-100"}"
+            style="background:${hexToRgba(hex, 0.72)}" title="${hex}"></button>
         `;
       }).join("");
     }
@@ -3794,6 +3848,253 @@
       const btn = e.target.closest("[data-pickcolor]");
       if (!btn) return;
       state.selectedColor = btn.dataset.pickcolor;
+      renderFavoriteColorsUI();
+    });
+
+    // ==================== 14C. GOOGLE DRIVE CLOUD SAVED PROJECTS ====================
+    const gdriveState = {
+      clientId: localStorage.getItem("hiroisho_gdrive_client_id") || "",
+      folderId: localStorage.getItem("hiroisho_gdrive_folder_id") || "",
+      accessToken: null,
+      tokenClient: null,
+      files: []
+    };
+
+    function initGoogleDriveUI() {
+      const originHint = document.getElementById("currentOriginHint");
+      if (originHint) originHint.textContent = window.location.origin;
+      document.getElementById("inputGDriveClientId").value = gdriveState.clientId;
+      document.getElementById("inputGDriveFolderId").value = gdriveState.folderId;
+      if (!gdriveState.clientId) {
+        document.getElementById("gdriveConfigPanel").classList.remove("hidden");
+      }
+    }
+
+    function requestGoogleDriveToken(onSuccess) {
+      if (!gdriveState.clientId) {
+        document.getElementById("gdriveConfigPanel").classList.remove("hidden");
+        showToast("กรุณากรอก Google OAuth Client ID และกดบันทึกก่อนเชื่อมต่อ", "warn");
+        return;
+      }
+      if (!window.google?.accounts?.oauth2) {
+        showToast("กำลังโหลด Google Identity Services กรุณาลองใหม่อีกครั้ง", "warn");
+        return;
+      }
+      if (!gdriveState.tokenClient) {
+        gdriveState.tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: gdriveState.clientId,
+          scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly",
+          callback: (tokenResponse) => {
+            if (tokenResponse.error) {
+              showToast(`เชื่อมต่อ Google Drive ไม่สำเร็จ: ${tokenResponse.error}`, "error");
+              return;
+            }
+            gdriveState.accessToken = tokenResponse.access_token;
+            document.getElementById("gdriveConnectedArea").classList.remove("hidden");
+            document.getElementById("btnSaveGoogleDriveHeader").classList.remove("hidden");
+            document.getElementById("gdriveConnectBtnText").textContent = "เปลี่ยนบัญชี Drive";
+            showToast("เชื่อมต่อ Google Drive สำเร็จ", "success");
+            if (typeof onSuccess === "function") onSuccess();
+            else listGoogleDriveProjects();
+          }
+        });
+      }
+      gdriveState.tokenClient.requestAccessToken({ prompt: gdriveState.accessToken ? "" : "consent" });
+    }
+
+    async function gdriveFetch(url, options = {}) {
+      if (!gdriveState.accessToken) throw new Error("ยังไม่ได้เชื่อมต่อ Google Drive");
+      const headers = new Headers(options.headers || {});
+      headers.set("Authorization", `Bearer ${gdriveState.accessToken}`);
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) {
+        gdriveState.accessToken = null;
+        throw new Error("เซสชัน Google Drive หมดอายุ กรุณากดเชื่อมต่อใหม่");
+      }
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Drive API (${res.status}): ${errText}`);
+      }
+      return res;
+    }
+
+    async function listGoogleDriveProjects() {
+      if (!gdriveState.accessToken) return;
+      const tbody = document.getElementById("gdriveProjectsTableBody");
+      tbody.innerHTML = `<tr><td colspan="4" class="py-4 text-center text-sky-300">⏳ กำลังโหลดรายการโครงการจาก Google Drive...</td></tr>`;
+      try {
+        let q = "name contains '.hiroisho.json' and trashed = false";
+        if (gdriveState.folderId) {
+          q += ` and '${gdriveState.folderId.replace(/'/g, "\\'")}' in parents`;
+        }
+        const params = new URLSearchParams({
+          q,
+          fields: "files(id, name, size, modifiedTime)",
+          orderBy: "modifiedTime desc",
+          pageSize: "50",
+          supportsAllDrives: "true",
+          includeItemsFromAllDrives: "true"
+        });
+        const res = await gdriveFetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`);
+        const data = await res.json();
+        gdriveState.files = data.files || [];
+
+        if (gdriveState.files.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="4" class="py-4 text-center text-slate-500">ไม่พบไฟล์โครงการ (.hiroisho.json) ในโฟลเดอร์นี้</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = gdriveState.files.map(f => {
+          const dt = f.modifiedTime ? new Date(f.modifiedTime).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "-";
+          const sizeMb = f.size ? `${(Number(f.size) / (1024 * 1024)).toFixed(2)} MB` : "-";
+          const cleanTitle = f.name.replace(/\.hiroisho\.json$/i, "");
+          return `
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-2 px-3 font-bold text-white">☁️ ${escapeHtml(cleanTitle)}</td>
+              <td class="py-2 px-3 text-center font-mono text-slate-300">${sizeMb}</td>
+              <td class="py-2 px-3 text-slate-400">${dt}</td>
+              <td class="py-2 px-3 text-right space-x-1">
+                <button data-opengdrive="${f.id}" class="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold">เปิดทำต่อ</button>
+                <button data-delgdrive="${f.id}" data-fname="${escapeHtml(cleanTitle)}" class="px-2 py-1 rounded bg-rose-600/80 hover:bg-rose-600 text-white">ลบ</button>
+              </td>
+            </tr>
+          `;
+        }).join("");
+      } catch (err) {
+        console.error("List Google Drive error:", err);
+        tbody.innerHTML = `<tr><td colspan="4" class="py-4 text-center text-rose-400">${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function saveCurrentProjectToGoogleDrive() {
+      if (!gdriveState.accessToken) {
+        requestGoogleDriveToken(() => saveCurrentProjectToGoogleDrive());
+        return;
+      }
+      const btns = [document.getElementById("btnSaveCurrentToGDrive"), document.getElementById("btnSaveGoogleDriveHeader")];
+      btns.forEach(b => { if (b) b.disabled = true; });
+      showToast("⏳ กำลังบันทึกโครงการและไฟล์ PDF ขึ้น Google Drive...", "info");
+
+      try {
+        state.project.updatedAt = Date.now();
+        const fileName = `${state.project.name}.hiroisho.json`;
+        const exportPayload = {
+          ...state.project,
+          pdfs: state.project.pdfs.map(p => ({
+            id: p.id, name: p.name, revision: p.revision || 1, base64: p.base64, numPages: p.numPages, scales: p.scales || { 1: 100 }
+          }))
+        };
+        const jsonContent = JSON.stringify(exportPayload);
+
+        let targetFileId = state.project.driveFileId;
+        if (!targetFileId) {
+          const matched = gdriveState.files.find(f => f.name === fileName);
+          if (matched) targetFileId = matched.id;
+        }
+
+        const metadata = { name: fileName, mimeType: "application/json" };
+        if (!targetFileId && gdriveState.folderId) {
+          metadata.parents = [gdriveState.folderId];
+        }
+
+        const boundary = "hiroisho_multipart_boundary_" + Date.now();
+        const multipartBody =
+          `--${boundary}\r\n` +
+          `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+          `${JSON.stringify(metadata)}\r\n` +
+          `--${boundary}\r\n` +
+          `Content-Type: application/json\r\n\r\n` +
+          `${jsonContent}\r\n` +
+          `--${boundary}--`;
+
+        const uploadUrl = targetFileId
+          ? `https://www.googleapis.com/upload/drive/v3/files/${targetFileId}?uploadType=multipart&supportsAllDrives=true`
+          : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true`;
+
+        const res = await gdriveFetch(uploadUrl, {
+          method: targetFileId ? "PATCH" : "POST",
+          headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+          body: multipartBody
+        });
+        const savedMeta = await res.json();
+        if (savedMeta.id) {
+          state.project.driveFileId = savedMeta.id;
+        }
+        await saveProjectToLocalHistory();
+        await listGoogleDriveProjects();
+        showToast(`บันทึก "${state.project.name}" ขึ้น Google Drive สำเร็จ`, "success");
+      } catch (err) {
+        console.error("Save to Google Drive error:", err);
+        showToast(`บันทึก Google Drive ไม่สำเร็จ: ${err.message}`, "error");
+      } finally {
+        btns.forEach(b => { if (b) b.disabled = false; });
+      }
+    }
+
+    document.getElementById("btnToggleGDriveConfig").addEventListener("click", () => {
+      document.getElementById("gdriveConfigPanel").classList.toggle("hidden");
+    });
+
+    document.getElementById("btnSaveGDriveConfig").addEventListener("click", () => {
+      const cid = document.getElementById("inputGDriveClientId").value.trim();
+      const fid = document.getElementById("inputGDriveFolderId").value.trim();
+      gdriveState.clientId = cid;
+      gdriveState.folderId = fid;
+      gdriveState.tokenClient = null;
+      localStorage.setItem("hiroisho_gdrive_client_id", cid);
+      localStorage.setItem("hiroisho_gdrive_folder_id", fid);
+      document.getElementById("gdriveConfigPanel").classList.add("hidden");
+      showToast("บันทึกการตั้งค่า Google Drive เรียบร้อย", "success");
+    });
+
+    document.getElementById("btnConnectGoogleDrive").addEventListener("click", () => requestGoogleDriveToken());
+    document.getElementById("btnRefreshGDriveProjects").addEventListener("click", () => listGoogleDriveProjects());
+    document.getElementById("btnSaveCurrentToGDrive").addEventListener("click", () => saveCurrentProjectToGoogleDrive());
+    document.getElementById("btnSaveGoogleDriveHeader").addEventListener("click", () => saveCurrentProjectToGoogleDrive());
+
+    document.getElementById("gdriveProjectsTableBody").addEventListener("click", async (e) => {
+      const openBtn = e.target.closest("[data-opengdrive]");
+      if (openBtn) {
+        const fileId = openBtn.dataset.opengdrive;
+        showToast("⏳ กำลังดาวน์โหลดโครงการและไฟล์ PDF จาก Google Drive...", "info");
+        try {
+          const res = await gdriveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`);
+          const projData = await res.json();
+          projData.driveFileId = fileId;
+          await loadProjectIntoWorkspace(projData);
+          await saveProjectToLocalHistory();
+          showToast(`เปิดโครงการ "${projData.name}" จาก Google Drive สำเร็จ`, "success");
+        } catch (err) {
+          showToast(`เปิดไฟล์จาก Google Drive ไม่สำเร็จ: ${err.message}`, "error");
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest("[data-delgdrive]");
+      if (delBtn) {
+        const fileId = delBtn.dataset.delgdrive;
+        const fname = delBtn.dataset.fname || "โครงการ";
+        openConfirmOrPasswordModal({
+          title: "ยืนยันการลบไฟล์บน Google Drive",
+          desc: `ต้องการลบโครงการ "${fname}" ออกจาก Google Drive ใช่หรือไม่?`,
+          requirePassword: false,
+          onConfirm: async () => {
+            try {
+              await gdriveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?supportsAllDrives=true`, { method: "DELETE" });
+              if (state.project.driveFileId === fileId) state.project.driveFileId = null;
+              await listGoogleDriveProjects();
+              showToast(`ลบ "${fname}" ออกจาก Google Drive แล้ว`, "info");
+            } catch (err) {
+              showToast(`ลบไฟล์ไม่สำเร็จ: ${err.message}`, "error");
+            }
+          }
+        });
+      }
+    });
+
+    // ==================== 15. INITIALIZATION ====================
+    window.addEventListener("DOMContentLoaded", async () => {
+      lucide.createIcons();
+      initGoogleDriveUI();
       renderFavoriteColorsUI();
     });
 
