@@ -729,7 +729,7 @@
 
   <!-- 6. SITE AREAS MODAL (Building / Floor / Zone - No Default Values) -->
   <div id="modalAreaSetup" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl p-5 space-y-4 shadow-2xl">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl p-5 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between">
         <div>
           <h3 class="text-sm font-bold text-white">ตั้งค่าพื้นที่ อาคาร และชั้น (เริ่มต้นเป็นค่าว่างทั้งหมด)</h3>
@@ -739,33 +739,33 @@
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         <!-- Buildings -->
-        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2">
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2 min-w-0">
           <div class="text-xs font-bold text-amber-400">อาคาร/โซน (棟)</div>
-          <div class="flex gap-1">
-            <input type="text" id="inputNewBuilding" placeholder="พิมพ์ชื่ออาคาร..." class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white" />
-            <button id="btnAddBuilding" class="px-2.5 py-1 bg-amber-500 text-slate-950 font-bold rounded-lg text-xs">+</button>
+          <div class="flex items-center gap-1.5 w-full">
+            <input type="text" id="inputNewBuilding" placeholder="พิมพ์ชื่ออาคาร..." class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:border-amber-500 focus:outline-none" />
+            <button id="btnAddBuilding" type="button" class="shrink-0 w-8 h-8 flex items-center justify-center bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-sm transition">+</button>
           </div>
-          <div id="listBuildings" class="space-y-1 max-h-40 overflow-y-auto text-xs"></div>
+          <div id="listBuildings" class="space-y-1 max-h-44 overflow-y-auto text-xs"></div>
         </div>
         <!-- Floors -->
-        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2">
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2 min-w-0">
           <div class="text-xs font-bold text-emerald-400">ชั้น (階)</div>
-          <div class="flex gap-1">
-            <input type="text" id="inputNewFloor" placeholder="พิมพ์ชั้น เช่น 1F, 2F..." class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white" />
-            <button id="btnAddFloor" class="px-2.5 py-1 bg-emerald-500 text-slate-950 font-bold rounded-lg text-xs">+</button>
+          <div class="flex items-center gap-1.5 w-full">
+            <input type="text" id="inputNewFloor" placeholder="พิมพ์ชั้น เช่น 1F, 2F..." class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none" />
+            <button id="btnAddFloor" type="button" class="shrink-0 w-8 h-8 flex items-center justify-center bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-lg text-sm transition">+</button>
           </div>
-          <div id="listFloors" class="space-y-1 max-h-40 overflow-y-auto text-xs"></div>
+          <div id="listFloors" class="space-y-1 max-h-44 overflow-y-auto text-xs"></div>
         </div>
         <!-- Zones -->
-        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2">
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2 min-w-0">
           <div class="text-xs font-bold text-sky-400">แบ่งพื้นที่ (区分け)</div>
-          <div class="flex gap-1">
-            <input type="text" id="inputNewZone" placeholder="พิมพ์โซนพื้นที่..." class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white" />
-            <button id="btnAddZone" class="px-2.5 py-1 bg-sky-500 text-slate-950 font-bold rounded-lg text-xs">+</button>
+          <div class="flex items-center gap-1.5 w-full">
+            <input type="text" id="inputNewZone" placeholder="พิมพ์โซนพื้นที่..." class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:border-sky-500 focus:outline-none" />
+            <button id="btnAddZone" type="button" class="shrink-0 w-8 h-8 flex items-center justify-center bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold rounded-lg text-sm transition">+</button>
           </div>
-          <div id="listZones" class="space-y-1 max-h-40 overflow-y-auto text-xs"></div>
+          <div id="listZones" class="space-y-1 max-h-44 overflow-y-auto text-xs"></div>
         </div>
       </div>
     </div>
