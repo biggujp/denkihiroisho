@@ -1212,7 +1212,7 @@
         } else if (deletedItemIds.length > 0) {
           deleteItemsFromRoom(deletedItemIds);
         } else {
-          syncRoomMetadataIfHost();
+          syncRoomMetadata();
         }
       }
     }
@@ -1386,7 +1386,7 @@
       saveProjectToLocalHistory();
       if (state.roomId && state.isHost) {
         for (const p of newlyAddedPdfs) await uploadPdfChunksToRoom(state.roomId, p);
-        await syncRoomMetadataIfHost();
+        await syncRoomMetadata();
       }
       showToast(`โหลดไฟล์ PDF สำเร็จ (${fileList.length} ไฟล์)`, "success");
     }
@@ -1426,7 +1426,6 @@
 
       state.basePdfWidth = viewport.width;
       state.basePdfHeight = viewport.height;
-      // Store PDF point dimensions (72 DPI) for accurate real-world distance calculation
       pdf.pagePtWidth = viewport.width / renderScale;
       pdf.pagePtHeight = viewport.height / renderScale;
 
@@ -1453,6 +1452,7 @@
       const layer = document.getElementById("canvasTransformLayer");
       layer.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
       document.getElementById("zoomLevelText").textContent = `${Math.round(state.zoom * 100)}%`;
+      renderOverlay();
     }
 
     // ==================== 6. DISTANCE & CAD LINE TYPE ENGINE ====================
@@ -1464,7 +1464,6 @@
       const dxPt = (p2.x - p1.x) * ptW;
       const dyPt = (p2.y - p1.y) * ptH;
       const distPt = Math.hypot(dxPt, dyPt);
-      // 1 PDF point = 1/72 inch = 0.3527778 mm
       const paperMm = distPt * (25.4 / 72);
       const scaleDenom = getCurrentPageScale();
       return (paperMm * scaleDenom) / 1000;
@@ -1478,20 +1477,20 @@
       return Number(total.toFixed(2));
     }
 
-    function getCadLinePattern(wiringMethod, conduitMethod, scaleDenom = 100) {
+    function getCadLinePattern(wiringMethod, conduitMethod, scaleDenom = 100, invZoom = 1) {
       const wm = wiringMethod || "ｺ";
       const cm = conduitMethod || "ｲ";
       const combo = `${wm}､${cm}`;
-      const k = Math.max(0.6, 100 / (scaleDenom || 100));
+      const k = Math.max(0.45, (100 / (scaleDenom || 100)) * Math.min(1.2, invZoom));
 
       if (wm === "ｺ" || wm === "ﾗ") {
-        return { name: "dashdot", dash: [18 * k, 6 * k, 3 * k, 6 * k] };
+        return { name: "dashdot", dash: [12 * k, 4 * k, 2 * k, 4 * k] };
       }
       if (combo === "ｶ､ﾛ" || combo === "ｶ､ﾛﾄ" || combo === "PF､ﾛ") {
-        return { name: "dashed.5x", dash: [10 * k, 6 * k] };
+        return { name: "dashed.5x", dash: [7 * k, 4 * k] };
       }
       if (wm === "ﾄﾞ" || combo === "PF､ﾄﾞ") {
-        return { name: "PHANTOMx2", dash: [24 * k, 6 * k, 3 * k, 6 * k, 3 * k, 6 * k] };
+        return { name: "PHANTOMx2", dash: [16 * k, 4 * k, 2 * k, 4 * k, 2 * k, 4 * k] };
       }
       return { name: "continuous", dash: [] };
     }
@@ -1513,7 +1512,7 @@
       }
     }
 
-    // ==================== 7. CANVAS OVERLAY RENDERING (ALL-TRANSLUCENT) ====================
+    // ==================== 7. CANVAS OVERLAY RENDERING (COMPACT & PRECISION-SCALED) ====================
     function renderOverlay() {
       const canvas = document.getElementById("overlayRenderCanvas");
       const ctx = canvas.getContext("2d");
@@ -1524,6 +1523,12 @@
       const W = canvas.width;
       const H = canvas.height;
       const scaleDenom = getCurrentPageScale();
+
+      // Keep markers and lines compact so adjacent symbols on blueprints never overlap
+      const invZoom = Math.min(1.4, Math.max(0.45, 1 / (state.zoom || 1)));
+      const countRadius = Math.max(4.5, 6.5 * invZoom);
+      const wireWidth = Math.max(1.6, 2.2 * invZoom);
+      const verticalRadius = Math.max(4.0, 5.5 * invZoom);
 
       const pageItems = state.project.items.filter(
         it => it.pdfId === pdf.id && it.page === state.project.activePage
@@ -1536,31 +1541,30 @@
         if (item.kind === "count") {
           const cx = item.x * W;
           const cy = item.y * H;
-          const r = 13;
 
           ctx.save();
           ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.arc(cx, cy, countRadius, 0, Math.PI * 2);
           ctx.fillStyle = translucentColor;
           ctx.fill();
-          ctx.lineWidth = isSelected ? 3 : 1.5;
+          ctx.lineWidth = isSelected ? 2 * invZoom : 1 * invZoom;
           ctx.strokeStyle = isSelected ? "#facc15" : translucentColor;
           ctx.stroke();
           ctx.restore();
 
           // Show tag ONLY when qty >= 2 as x2, x3...
           if ((item.qty || 1) >= 2) {
-            const tx = (item.tagX ?? (item.x + 0.015)) * W;
-            const ty = (item.tagY ?? (item.y - 0.01)) * H;
-            drawCleanTagText(ctx, `x${item.qty}`, tx, ty, translucentColor, isSelected);
+            const tx = (item.tagX ?? (item.x + 0.009)) * W;
+            const ty = (item.tagY ?? (item.y - 0.007)) * H;
+            drawCleanTagText(ctx, `x${item.qty}`, tx, ty, translucentColor, isSelected, invZoom);
           }
         } else if (item.kind === "wire" && Array.isArray(item.points) && item.points.length >= 2) {
-          const cad = getCadLinePattern(item.wiringMethod, item.conduitMethod, scaleDenom);
+          const cad = getCadLinePattern(item.wiringMethod, item.conduitMethod, scaleDenom, invZoom);
 
           ctx.save();
           ctx.beginPath();
           ctx.setLineDash(cad.dash);
-          ctx.lineWidth = isSelected ? 5.5 : 4;
+          ctx.lineWidth = isSelected ? wireWidth * 1.45 : wireWidth;
           ctx.lineCap = "round";
           ctx.lineJoin = "round";
           ctx.strokeStyle = translucentColor;
@@ -1572,7 +1576,7 @@
 
           if (isSelected) {
             ctx.setLineDash([]);
-            ctx.lineWidth = 1.5;
+            ctx.lineWidth = 1 * invZoom;
             ctx.strokeStyle = "#facc15";
             ctx.stroke();
           }
@@ -1583,8 +1587,8 @@
           if ((item.verticalLength || 0) > 0) {
             ctx.save();
             ctx.beginPath();
-            ctx.arc(endPt.x * W, endPt.y * H, 10, 0, Math.PI * 2);
-            ctx.lineWidth = 3;
+            ctx.arc(endPt.x * W, endPt.y * H, verticalRadius, 0, Math.PI * 2);
+            ctx.lineWidth = Math.max(1.5, 2.0 * invZoom);
             ctx.strokeStyle = translucentColor;
             ctx.stroke();
             ctx.restore();
@@ -1597,9 +1601,9 @@
           if ((item.verticalLength || 0) > 0) {
             tagStr += ` ${item.verticalDir || "↑"}${Number(item.verticalLength).toFixed(2)}m`;
           }
-          const tx = (item.tagX ?? (midPt.x + 0.01)) * W;
-          const ty = (item.tagY ?? (midPt.y - 0.012)) * H;
-          drawCleanTagText(ctx, tagStr, tx, ty, translucentColor, isSelected);
+          const tx = (item.tagX ?? (midPt.x + 0.008)) * W;
+          const ty = (item.tagY ?? (midPt.y - 0.009)) * H;
+          drawCleanTagText(ctx, tagStr, tx, ty, translucentColor, isSelected, invZoom);
         }
       }
 
@@ -1607,13 +1611,13 @@
       if (state.tool === "wire" && state.activeWirePoints.length > 0) {
         const wm = document.getElementById("selectWiringMethod").value;
         const cm = document.getElementById("selectConduitMethod").value;
-        const cad = getCadLinePattern(wm, cm, scaleDenom);
+        const cad = getCadLinePattern(wm, cm, scaleDenom, invZoom);
         const previewColor = hexToRgba(state.selectedColor, 0.55);
 
         ctx.save();
         ctx.beginPath();
         ctx.setLineDash(cad.dash);
-        ctx.lineWidth = 4;
+        ctx.lineWidth = wireWidth;
         ctx.strokeStyle = previewColor;
         state.activeWirePoints.forEach((pt, idx) => {
           if (idx === 0) ctx.moveTo(pt.x * W, pt.y * H);
@@ -1638,13 +1642,13 @@
         ctx.fillStyle = "#f59e0b";
         state.calibPoints.forEach(p => {
           ctx.beginPath();
-          ctx.arc(p.x * W, p.y * H, 8, 0, Math.PI * 2);
+          ctx.arc(p.x * W, p.y * H, 5 * invZoom, 0, Math.PI * 2);
           ctx.fill();
         });
         if (state.calibPoints.length === 1 && state.mousePosNorm) {
           ctx.beginPath();
-          ctx.setLineDash([8, 6]);
-          ctx.lineWidth = 2.5;
+          ctx.setLineDash([6 * invZoom, 4 * invZoom]);
+          ctx.lineWidth = 1.8 * invZoom;
           ctx.strokeStyle = "#f59e0b";
           ctx.moveTo(state.calibPoints[0].x * W, state.calibPoints[0].y * H);
           ctx.lineTo(state.mousePosNorm.x * W, state.mousePosNorm.y * H);
@@ -1654,16 +1658,19 @@
       }
     }
 
-    function drawCleanTagText(ctx, text, x, y, rgbaColor, isSelected) {
+    function drawCleanTagText(ctx, text, x, y, rgbaColor, isSelected, invZoom = 1) {
+      const fontSize = Math.max(11, Math.round(14 * invZoom));
       ctx.save();
-      ctx.font = 'bold 20px "ＭＳ ゴシック", "MS Gothic", monospace';
+      ctx.font = `bold ${fontSize}px "ＭＳ ゴシック", "MS Gothic", monospace`;
       ctx.textBaseline = "middle";
       if (isSelected) {
         const w = ctx.measureText(text).width;
+        const pad = 3 * invZoom;
+        const halfH = fontSize * 0.65;
         ctx.strokeStyle = "#facc15";
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 3]);
-        ctx.strokeRect(x - 4, y - 13, w + 8, 26);
+        ctx.lineWidth = 1.2 * invZoom;
+        ctx.setLineDash([3 * invZoom, 2 * invZoom]);
+        ctx.strokeRect(x - pad, y - halfH, w + pad * 2, halfH * 2);
         ctx.setLineDash([]);
       }
       ctx.fillStyle = rgbaColor;
@@ -1671,7 +1678,7 @@
       ctx.restore();
     }
 
-    // ==================== 8. HIT DETECTION & ROLE PERMISSIONS ====================
+    // ==================== 8. HIT DETECTION (SCREEN-PIXEL ACCURATE) & ROLE PERMISSIONS ====================
     function canModifyItem(item) {
       if (!item) return false;
       if (!state.roomId) return true; // Solo / Offline mode: full access
@@ -1689,51 +1696,75 @@
       };
     }
 
-    function distPointToSegment(p, a, b) {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
+    function distPointToSegmentPx(px, py, ax, ay, bx, by) {
+      const dx = bx - ax;
+      const dy = by - ay;
       const l2 = dx * dx + dy * dy;
-      if (l2 === 0) return Math.hypot(p.x - a.x, p.y - a.y);
-      let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2;
+      if (l2 === 0) return Math.hypot(px - ax, py - ay);
+      let t = ((px - ax) * dx + (py - ay) * dy) / l2;
       t = Math.max(0, Math.min(1, t));
-      return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+      return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
     }
 
     function findItemHit(normPt, checkTagFirst = false) {
       const pdf = getActivePdf();
-      if (!pdf) return null;
+      const overlay = document.getElementById("overlayRenderCanvas");
+      if (!pdf || !overlay) return null;
+      const rect = overlay.getBoundingClientRect();
+      const dispW = rect.width || 1;
+      const dispH = rect.height || 1;
+      const clickPxX = normPt.x * dispW;
+      const clickPxY = normPt.y * dispH;
+
       const pageItems = state.project.items.filter(
         it => it.pdfId === pdf.id && it.page === state.project.activePage
       );
 
+      // Tag hit check (only used in select mode)
       if (checkTagFirst) {
         for (let i = pageItems.length - 1; i >= 0; i--) {
           const it = pageItems[i];
           if (it.kind === "count" && (it.qty || 1) < 2) continue;
-          const basePt = it.kind === "count" ? { x: it.x + 0.015, y: it.y - 0.01 } : it.points[Math.floor(it.points.length / 2)];
-          const tx = it.tagX ?? basePt.x;
-          const ty = it.tagY ?? basePt.y;
-          if (Math.abs(normPt.x - tx) < 0.06 && Math.abs(normPt.y - ty) < 0.025) {
+          const basePt = it.kind === "count"
+            ? { x: it.x + 0.009, y: it.y - 0.007 }
+            : it.points[Math.floor(it.points.length / 2)];
+          const txPx = (it.tagX ?? basePt.x) * dispW;
+          const tyPx = (it.tagY ?? basePt.y) * dispH;
+          if (clickPxX >= txPx - 6 && clickPxX <= txPx + 54 && Math.abs(clickPxY - tyPx) <= 10) {
             return { item: it, hitType: "tag" };
           }
         }
       }
 
+      // Tight screen-pixel radius (7px for count dots, 6px for wires) so adjacent symbols never collide!
+      const COUNT_HIT_PX = 7;
+      const WIRE_HIT_PX = 6;
+      let bestHit = null;
+      let bestDist = Infinity;
+
       for (let i = pageItems.length - 1; i >= 0; i--) {
         const it = pageItems[i];
         if (it.kind === "count") {
-          if (Math.hypot(normPt.x - it.x, normPt.y - it.y) < 0.02) {
-            return { item: it, hitType: "marker" };
+          const dPx = Math.hypot(clickPxX - it.x * dispW, clickPxY - it.y * dispH);
+          if (dPx <= COUNT_HIT_PX && dPx < bestDist) {
+            bestDist = dPx;
+            bestHit = { item: it, hitType: "marker" };
           }
         } else if (it.kind === "wire" && it.points?.length >= 2) {
           for (let j = 1; j < it.points.length; j++) {
-            if (distPointToSegment(normPt, it.points[j - 1], it.points[j]) < 0.015) {
-              return { item: it, hitType: "marker" };
+            const dPx = distPointToSegmentPx(
+              clickPxX, clickPxY,
+              it.points[j - 1].x * dispW, it.points[j - 1].y * dispH,
+              it.points[j].x * dispW, it.points[j].y * dispH
+            );
+            if (dPx <= WIRE_HIT_PX && dPx < bestDist) {
+              bestDist = dPx;
+              bestHit = { item: it, hitType: "marker" };
             }
           }
         }
       }
-      return null;
+      return bestHit;
     }
 
     // ==================== 9. POINTER, TOUCH, STYLUS & GESTURE HANDLERS ====================
@@ -1811,7 +1842,7 @@
               return;
             }
             const basePt = hit.item.kind === "count"
-              ? { x: hit.item.x + 0.015, y: hit.item.y - 0.01 }
+              ? { x: hit.item.x + 0.009, y: hit.item.y - 0.007 }
               : hit.item.points[Math.floor(hit.item.points.length / 2)];
             state.draggingTagItemId = hit.item.id;
             state.dragTagOffset = {
@@ -1830,13 +1861,13 @@
         return;
       }
 
-      // MODE 2: EQUIPMENT COUNT (Tag dragging locked)
+      // MODE 2: EQUIPMENT COUNT (Tag dragging locked; tight 7px hit check so adjacent symbols can be counted freely)
       if (state.tool === "count") {
         const hit = findItemHit(norm, false);
         const perClick = Math.max(1, parseInt(document.getElementById("inputCountPerClick").value || "1", 10));
         if (hit && hit.item.kind === "count") {
           if (!canModifyItem(hit.item)) {
-            showToast("ไม่สามารถเพิ่มจำนวนบนจุดนับของสมาชิกอื่นได้", "warn");
+            showToast("ไม่สามารถเพิ่มจำนวนบนจุดนับของสมาชิกอื่นได้ (คลิกข้างๆ เพื่อสร้างจุดใหม่)", "warn");
             return;
           }
           hit.item.qty += perClick;
@@ -1859,8 +1890,8 @@
           page: state.project.activePage,
           x: norm.x,
           y: norm.y,
-          tagX: norm.x + 0.016,
-          tagY: norm.y - 0.01,
+          tagX: norm.x + 0.009,
+          tagY: norm.y - 0.007,
           qty: perClick,
           color: state.selectedColor,
           area: { ...state.project.activeArea },
@@ -2016,8 +2047,8 @@
         pdfId: pdf.id,
         page: state.project.activePage,
         points: wireData.points,
-        tagX: midPt.x + 0.01,
-        tagY: midPt.y - 0.015,
+        tagX: midPt.x + 0.008,
+        tagY: midPt.y - 0.009,
         horizontalLength: wireData.horizontalLength,
         verticalLength: wireData.verticalLength || 0,
         verticalDir: wireData.verticalDir || "↑",
@@ -2463,7 +2494,7 @@
             if (it.kind === "count") {
               const cx = it.x * pageW;
               const cy = (1 - it.y) * pageH;
-              const r = 7;
+              const r = 4.5;
               const circleAnnot = pdfDoc.context.obj({
                 Type: PDFName.of("Annot"),
                 Subtype: PDFName.of("Circle"),
@@ -2472,19 +2503,19 @@
                 IC: colorArr,
                 CA: PDFNumber.of(0.5),
                 ca: PDFNumber.of(0.5),
-                BS: { W: PDFNumber.of(1.5), S: PDFName.of("S") },
+                BS: { W: PDFNumber.of(1.0), S: PDFName.of("S") },
                 Contents: PDFString.of(`${it.equipment?.name || "Count"} x${it.qty}`)
               });
               annotsArray.push(pdfDoc.context.register(circleAnnot));
 
               if ((it.qty || 1) >= 2) {
-                const tx = (it.tagX ?? (it.x + 0.015)) * pageW;
-                const ty = (1 - (it.tagY ?? (it.y - 0.01))) * pageH;
+                const tx = (it.tagX ?? (it.x + 0.009)) * pageW;
+                const ty = (1 - (it.tagY ?? (it.y - 0.007))) * pageH;
                 const tagAnnot = pdfDoc.context.obj({
                   Type: PDFName.of("Annot"),
                   Subtype: PDFName.of("FreeText"),
-                  Rect: [tx, ty - 8, tx + 42, ty + 10],
-                  DA: PDFString.of(`/Helv 11 Tf ${rgb.r.toFixed(2)} ${rgb.g.toFixed(2)} ${rgb.b.toFixed(2)} rg`),
+                  Rect: [tx, ty - 7, tx + 34, ty + 8],
+                  DA: PDFString.of(`/Helv 9 Tf ${rgb.r.toFixed(2)} ${rgb.g.toFixed(2)} ${rgb.b.toFixed(2)} rg`),
                   CA: PDFNumber.of(0.55),
                   Contents: PDFString.of(`x${it.qty}`)
                 });
@@ -2503,11 +2534,11 @@
               const polyAnnot = pdfDoc.context.obj({
                 Type: PDFName.of("Annot"),
                 Subtype: PDFName.of("PolyLine"),
-                Rect: [minX - 6, minY - 6, maxX + 6, maxY + 6],
+                Rect: [minX - 4, minY - 4, maxX + 4, maxY + 4],
                 Vertices: verts,
                 C: colorArr,
                 CA: PDFNumber.of(0.5),
-                BS: { W: PDFNumber.of(2), S: PDFName.of("S") },
+                BS: { W: PDFNumber.of(1.2), S: PDFName.of("S") },
                 Contents: PDFString.of(`${it.wireType} ${it.wireSize} ${it.horizontalLength}m`)
               });
               annotsArray.push(pdfDoc.context.register(polyAnnot));
@@ -2519,10 +2550,10 @@
                 const vCircle = pdfDoc.context.obj({
                   Type: PDFName.of("Annot"),
                   Subtype: PDFName.of("Circle"),
-                  Rect: [vx - 5, vy - 5, vx + 5, vy + 5],
+                  Rect: [vx - 3.5, vy - 3.5, vx + 3.5, vy + 3.5],
                   C: colorArr,
                   CA: PDFNumber.of(0.5),
-                  BS: { W: PDFNumber.of(1.5), S: PDFName.of("S") }
+                  BS: { W: PDFNumber.of(1.0), S: PDFName.of("S") }
                 });
                 annotsArray.push(pdfDoc.context.register(vCircle));
               }
@@ -2532,13 +2563,13 @@
               let tagStr = `${Number(it.horizontalLength || 0).toFixed(2)}m ${mTag}`;
               if ((it.verticalLength || 0) > 0) tagStr += ` ${it.verticalDir || "↑"}${Number(it.verticalLength).toFixed(2)}m`;
 
-              const tx = (it.tagX ?? (midPt.x + 0.01)) * pageW;
-              const ty = (1 - (it.tagY ?? (midPt.y - 0.012))) * pageH;
+              const tx = (it.tagX ?? (midPt.x + 0.008)) * pageW;
+              const ty = (1 - (it.tagY ?? (midPt.y - 0.009))) * pageH;
               const freeText = pdfDoc.context.obj({
                 Type: PDFName.of("Annot"),
                 Subtype: PDFName.of("FreeText"),
-                Rect: [tx, ty - 8, tx + 130, ty + 10],
-                DA: PDFString.of(`/Helv 10 Tf ${rgb.r.toFixed(2)} ${rgb.g.toFixed(2)} ${rgb.b.toFixed(2)} rg`),
+                Rect: [tx, ty - 7, tx + 115, ty + 8],
+                DA: PDFString.of(`/Helv 9 Tf ${rgb.r.toFixed(2)} ${rgb.g.toFixed(2)} ${rgb.b.toFixed(2)} rg`),
                 CA: PDFNumber.of(0.55),
                 Contents: PDFString.of(tagStr)
               });
@@ -2564,7 +2595,7 @@
     });
 
     // ==================== 13. REALTIME COLLABORATION (HOST & GUEST, CHUNKED PDF + SUBCOLLECTION ITEMS) ====================
-    const PDF_CHUNK_SIZE = 650000; // ~650KB per Firestore doc (safely below 1 MiB limit)
+    const PDF_CHUNK_SIZE = 650000;
 
     async function uploadPdfChunksToRoom(roomCode, pdf) {
       if (!fbDb || !pdf || !pdf.base64) return;
@@ -2632,16 +2663,17 @@
       }
     }
 
-    async function syncRoomMetadataIfHost() {
-      if (!fbDb || !state.roomId || !state.isHost) return;
+    async function syncRoomMetadata() {
+      if (!fbDb || !state.roomId) return;
       try {
         const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", state.roomId);
-        await updateDoc(roomRef, {
-          projectName: state.project.name,
+        const payload = {
           systems: state.project.systems,
           areas: state.project.areas,
           updatedAt: Date.now()
-        });
+        };
+        if (state.isHost) payload.projectName = state.project.name;
+        await updateDoc(roomRef, payload);
       } catch (e) {
         console.warn("Metadata sync failed:", e);
       }
@@ -2723,9 +2755,24 @@
           return false;
         }
 
+        const roomData = snap.data();
         state.roomId = cleanCode;
-        state.isHost = snap.data().hostUid === state.user.uid;
+        state.isHost = roomData.hostUid === state.user.uid;
         state.loadedPdfIdsInRoom.clear();
+
+        // Reset local project state cleanly for Guest before loading room PDFs & items
+        if (!state.isHost) {
+          state.project.pdfs = [];
+          state.project.activePdfId = null;
+          state.project.activePage = 1;
+          state.project.items = [];
+          state.project.name = roomData.projectName || "งานร่วมกัน";
+          state.project.systems = Array.isArray(roomData.systems) && roomData.systems.length ? roomData.systems : ["強電"];
+          state.project.activeSystem = state.project.systems[0];
+          state.project.areas = roomData.areas || { buildings: [], floors: [], zones: [] };
+          state.project.activeArea = { building: "", floor: "", zone: "" };
+          refreshProjectUI();
+        }
 
         await updateDoc(roomRef, {
           [`members.${state.user.uid}`]: {
@@ -2784,6 +2831,7 @@
       const pdfsColRef = collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code, "pdfs");
       state.roomPdfsUnsubscribe = onSnapshot(query(pdfsColRef), async (querySnap) => {
         let changed = false;
+        let scaleUpdated = false;
         for (const docSnap of querySnap.docs) {
           const pdfMeta = docSnap.data();
           const revKey = `${pdfMeta.id}_rev${pdfMeta.revision || 1}`;
@@ -2796,7 +2844,10 @@
             changed = true;
           } else {
             const localPdf = state.project.pdfs.find(p => p.id === pdfMeta.id);
-            if (localPdf && pdfMeta.scales) localPdf.scales = pdfMeta.scales;
+            if (localPdf && pdfMeta.scales) {
+              localPdf.scales = pdfMeta.scales;
+              scaleUpdated = true;
+            }
           }
         }
         if (changed) {
@@ -2806,10 +2857,13 @@
           }
           refreshProjectUI();
           await renderCurrentPdfPage();
+        } else if (scaleUpdated) {
+          syncScaleDropdownUI(getCurrentPageScale());
+          renderOverlay();
         }
       });
 
-      // 3. Listen to Realtime Takeoff Items Subcollection (Prevents Overwrites!)
+      // 3. Listen to Realtime Takeoff Items Subcollection
       const itemsColRef = collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code, "items");
       state.roomItemsUnsubscribe = onSnapshot(query(itemsColRef), (querySnap) => {
         const remoteItems = [];
@@ -2981,7 +3035,7 @@
       saveProjectToLocalHistory();
       if (state.roomId && state.isHost) {
         await uploadPdfChunksToRoom(state.roomId, activePdf);
-        await syncRoomMetadataIfHost();
+        await syncRoomMetadata();
       }
       showToast(`อัปเดตเป็น [Rev.${activePdf.revision}] แล้ว (คงรายการถอดแบบเดิมทั้งหมด)`, "success");
       e.target.value = "";
@@ -3690,3 +3744,9 @@
   </script>
 </body>
 </html>
+```
+
+แก้ไขให้เรียบร้อยแล้วครับ โดยปรับปรุง 3 ส่วนหลักใน `index.html`:
+- **รัศมีจุดนับ เส้นสายไฟ และจุดแนวดิ่งกะทัดรัดตามระดับซูม (`invZoom`):** ลดขนาดวงกลมจุดนับ ความหนาเส้นแนวนอน และวงกลมจุดแนวดิ่งให้เล็กลงพอดีกับสัญลักษณ์บนแบบแปลน (ทั้งบนหน้าจอและตอน Export PDF)
+- **ปรับรัศมีการตรวจจับการคลิก (Screen-Pixel Hit Detection) ให้แม่นยำ (`7px` / `6px`):** เปลี่ยนจากการคำนวณแบบสัดส่วนหน้ากระดาษ (ซึ่งกว้างเกินไปเมื่อแบบแปลนใหญ่) มาคำนวณเป็นระยะพิกเซลจริงบนหน้าจอ ทำให้สามารถคลิกนับอุปกรณ์ที่วางติดกันบนแบบแปลนได้โดยไม่ไปทับหรือชนจุดข้างเคียง
+- **ซิงค์พื้นที่หน้างาน (`areas`) และระบบงาน (`systems`) ระหว่างเข้าร่วมทำงาน:** เมื่อผู้ร่วมงานเพิ่มหรืออัปเดตพื้นที่หน้างานหรือระบบงาน ระบบจะซิงค์ข้อมูลไปยังห้องแชร์ร่วมกับ Host ทันที
