@@ -67,6 +67,9 @@
       <button data-tool="riser" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 4 (เดินสายแนวดิ่ง ↑/↓)">
         <span>↕️</span><span class="hidden md:inline">แนวดิ่ง ↑/↓</span>
       </button>
+      <button data-tool="rack" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 5 (ถอดปริมาณ ｹｰﾌﾞﾙﾗｯｸ / CR)">
+        <span>🪜</span><span class="hidden md:inline">ราง CR</span>
+      </button>
       <button id="btnOrthoLock" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700" title="ล็อกเส้นตรงตั้งฉาก 0°/90° (คีย์ลัด: O หรือกด Shift ค้าง)">
         <span>📐</span><span class="hidden lg:inline">Ortho: ปิด</span>
       </button>
@@ -213,6 +216,19 @@
             ฐานข้อมูลสาย/ท่อ
           </button>
         </div>
+        <!-- 1次側 / 回路 Separation -->
+        <div class="p-2 rounded-lg bg-slate-900/90 border border-amber-500/30 space-y-1.5">
+          <div class="flex items-center justify-between gap-1">
+            <label class="text-[10px] font-bold text-amber-300">区分 (1次側 / 回路)</label>
+            <select id="selectWireSideType" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-amber-300 font-bold font-gothic">
+              <option value="一般">一般 (ทั่วไป/2次側)</option>
+              <option value="1次側">1次側 (幹線・回路)</option>
+            </select>
+          </div>
+          <div>
+            <input type="text" id="inputWireCircuitName" placeholder="ระบุวงจร เช่น 1T-1 ～ 2T-1 หรือ 回路1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic focus:border-amber-400 focus:outline-none" />
+          </div>
+        </div>
         <!-- Wire Type + Quick Add -->
         <div>
           <label class="block text-[10px] text-slate-400 mb-0.5">ชนิดสาย (電線種別)</label>
@@ -269,6 +285,46 @@
               <select id="selectConduitType" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs text-white font-gothic"></select>
               <button type="button" data-quickadd="conduitTypes" class="shrink-0 w-6 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 font-bold flex items-center justify-center">+</button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4C. Cable Rack (ｹｰﾌﾞﾙﾗｯｸ / CR) Takeoff Settings -->
+      <div id="panelRackSettings" class="hidden p-2.5 border-b border-slate-800 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-orange-400">🪜 ถอดปริมาณ ｹｰﾌﾞﾙﾗｯｸ (CR)</span>
+          <button id="btnOpenRackMasterDb" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-orange-300 text-[11px] font-semibold">
+            ฐานข้อมูลราง/ข้อต่อ
+          </button>
+        </div>
+        <!-- Rack Spec / Width + Quick Add -->
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">ชนิด / ขนาดราง (ﾗｯｸ種別・幅)</label>
+          <div class="flex gap-1 items-center">
+            <select id="selectRackSpec" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
+            <button type="button" data-quickadd="rackSpecs" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-orange-400 font-bold flex items-center justify-center">+</button>
+          </div>
+        </div>
+        <!-- Rack Direction Mode (水平 / 垂直) -->
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">แนวการเดินรางเริ่มต้น</label>
+          <div class="grid grid-cols-2 gap-1">
+            <button type="button" id="btnRackModeHoriz" class="py-1 px-2 rounded-lg bg-orange-600 text-white text-[11px] font-bold">― 水平 (แนวราบ)</button>
+            <button type="button" id="btnRackModeVert" class="py-1 px-2 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold">↕ 垂直 (แนวดิ่ง)</button>
+          </div>
+        </div>
+        <!-- Rack Fitting / Joint (ข้อต่อราง) -->
+        <div class="p-2 rounded-lg bg-slate-900/90 border border-orange-500/30 space-y-1.5">
+          <label class="block text-[10px] font-bold text-orange-300">ข้อต่อราง / ฟิตติ้ง (継手・ﾌｨｯﾃｨﾝｸﾞ)</label>
+          <div class="flex gap-1 items-center">
+            <select id="selectRackFitting" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+              <option value="">-- ไม่มีข้อต่อ --</option>
+            </select>
+            <button type="button" data-quickadd="rackFittings" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-orange-400 font-bold flex items-center justify-center">+</button>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-300">จำนวนข้อต่อในเส้นนี้:</span>
+            <input type="number" id="inputRackFittingQty" value="0" min="0" max="99" class="w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-orange-400" />
           </div>
         </div>
       </div>
@@ -757,12 +813,13 @@
 
         <!-- Cable & Conduit Summary Table -->
         <div class="space-y-2">
-          <h4 class="font-bold text-sky-400 font-gothic">2. ｹｰﾌﾞﾙ(拾い) — สรุปสายไฟและท่อร้อยสาย (แยกแนวราบ / แนวดิ่ง / จำนวนจุด)</h4>
+          <h4 class="font-bold text-sky-400 font-gothic">2. ｹｰﾌﾞﾙ(拾い) — สรุปสายไฟและท่อร้อยสาย (แยก 1次側/回路, แนวราบ / แนวดิ่ง / จำนวนจุด)</h4>
           <div class="overflow-x-auto border border-slate-800 rounded-xl">
             <table class="w-full text-left border-collapse font-gothic">
               <thead>
                 <tr class="bg-slate-950 text-slate-400 border-b border-slate-800">
                   <th class="py-2 px-2.5">ระบบ</th>
+                  <th class="py-2 px-2.5">区分 / 回路・区間</th>
                   <th class="py-2 px-2.5">棟/階/区分け</th>
                   <th class="py-2 px-2.5">電線種別・サイズ</th>
                   <th class="py-2 px-2.5">配線・配管 / 管種</th>
@@ -774,6 +831,58 @@
               <tbody id="hiroishoWireTableBody" class="divide-y divide-slate-800"></tbody>
             </table>
           </div>
+        </div>
+
+        <!-- Cable Rack (CR) Summary Table -->
+        <div class="space-y-2">
+          <h4 class="font-bold text-orange-400 font-gothic">3. ｹｰﾌﾞﾙﾗｯｸ(CR) 拾い — สรุปรางเดินสายไฟ (แยก 水平 แนวราบ / 垂直 แนวดิ่ง / ข้อต่อราง)</h4>
+          <div class="overflow-x-auto border border-slate-800 rounded-xl">
+            <table class="w-full text-left border-collapse font-gothic">
+              <thead>
+                <tr class="bg-slate-950 text-slate-400 border-b border-slate-800">
+                  <th class="py-2 px-2.5">ระบบ</th>
+                  <th class="py-2 px-2.5">棟/階/区分け</th>
+                  <th class="py-2 px-2.5">ﾗｯｸ種別・サイズ</th>
+                  <th class="py-2 px-2.5">水平長(m) แนวราบ</th>
+                  <th class="py-2 px-2.5">垂直長(m) แนวดิ่ง</th>
+                  <th class="py-2 px-2.5 text-right">立上り箇所</th>
+                  <th class="py-2 px-2.5">ข้อต่อราง (継手・数量)</th>
+                </tr>
+              </thead>
+              <tbody id="hiroishoRackTableBody" class="divide-y divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8B. CABLE RACK & FITTINGS MASTER DATABASE MODAL -->
+  <div id="modalRackMasterDb" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-950">
+        <div>
+          <h3 class="text-sm font-bold text-orange-400">ฐานข้อมูลกลางรางเดินสายไฟ (ｹｰﾌﾞﾙﾗｯｸ / CR) และข้อต่อราง</h3>
+          <p class="text-[11px] text-slate-400">เพิ่ม/ลบข้อมูลรางและข้อต่อ แปลงเป็น 半角カタカナ อัตโนมัติ & ซิงค์ Cloud</p>
+        </div>
+        <button id="btnCloseRackMasterDb" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto text-xs">
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+          <div class="font-bold text-slate-200">ชนิด / ขนาดราง (ﾗｯｸ種別・幅)</div>
+          <div class="flex gap-1">
+            <input type="text" id="inputNewRackSpecDb" placeholder="เช่น CR-200, CR-300, SR-400" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-gothic" />
+            <button data-addrackdb="rackSpecs" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
+          </div>
+          <div id="listRackSpecsDb" class="space-y-1 max-h-56 overflow-y-auto font-gothic"></div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+          <div class="font-bold text-slate-200">ข้อต่อราง / ฟิตติ้ง (継手・ﾌｨｯﾃｨﾝｸﾞ)</div>
+          <div class="flex gap-1">
+            <input type="text" id="inputNewRackFittingDb" placeholder="เช่น 水平ｴﾙﾎﾞ, 立上ｴﾙﾎﾞ, ﾁｰｽﾞ, ｸﾛｽ, ｼﾞｮｲﾝﾄ" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-gothic" />
+            <button data-addrackdb="rackFittings" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
+          </div>
+          <div id="listRackFittingsDb" class="space-y-1 max-h-56 overflow-y-auto font-gothic"></div>
         </div>
       </div>
     </div>
@@ -912,7 +1021,8 @@
     };
 
     const state = {
-      tool: "select", // 'select' | 'count' | 'wire' | 'riser'
+      tool: "select", // 'select' | 'count' | 'wire' | 'riser' | 'rack'
+      rackInitialMode: "horizontal", // 'horizontal' | 'vertical'
       orthoLock: false,
       shiftKeyDown: false,
       palmRejection: false,
@@ -971,7 +1081,8 @@
         items: [],
         updatedAt: Date.now()
       },
-      // Shared Master Database (Count Catalog + Wire/Conduit DB)
+
+      // Shared Master Database (Count Catalog + Wire/Conduit DB + Cable Rack DB)
       masterDb: {
         catalog: [
           { id: "cat_1", category: "照明器具", name: "ﾀﾞｳﾝﾗｲﾄ", spec1: "LED100W", spec2: "昼白色", spec3: "埋込Φ125" },
@@ -979,11 +1090,14 @@
         ],
         wireTypes: ["VV-F", "IV", "EM-IE", "CV"],
         wireSizes: ["1.6-2C", "2.0-2C", "2.0-3C", "2mm2", "5.5mm2"],
-        conduitTypes: ["E19", "E25", "PF16", "VE16"]
+        conduitTypes: ["E19", "E25", "PF16", "VE16"],
+        rackSpecs: ["CR-200", "CR-300", "CR-400", "CR-500"],
+        rackFittings: ["水平ｴﾙﾎﾞ", "立上ｴﾙﾎﾞ", "立下ｴﾙﾎﾞ", "ﾁｰｽﾞ", "ｸﾛｽ", "ｴﾝﾄﾞｷｬｯﾌﾟ"]
       }
     };
 
     let fbApp = null, fbAuth = null, fbDb = null;
+    let editingCatalogId = null;
 
     // ==================== 2. HALF-WIDTH KATAKANA & HELPERS ====================
     const ZEN_TO_HAN_MAP = {
@@ -1121,6 +1235,8 @@
           if (Array.isArray(parsed.wireTypes)) state.masterDb.wireTypes = parsed.wireTypes;
           if (Array.isArray(parsed.wireSizes)) state.masterDb.wireSizes = parsed.wireSizes;
           if (Array.isArray(parsed.conduitTypes)) state.masterDb.conduitTypes = parsed.conduitTypes;
+          if (Array.isArray(parsed.rackSpecs)) state.masterDb.rackSpecs = parsed.rackSpecs;
+          if (Array.isArray(parsed.rackFittings)) state.masterDb.rackFittings = parsed.rackFittings;
         } catch (e) { /* ignore */ }
       }
       refreshMasterDbUI();
@@ -1137,6 +1253,8 @@
             wireTypes: state.masterDb.wireTypes,
             wireSizes: state.masterDb.wireSizes,
             conduitTypes: state.masterDb.conduitTypes,
+            rackSpecs: state.masterDb.rackSpecs,
+            rackFittings: state.masterDb.rackFittings,
             updatedAt: Date.now()
           }, { merge: true });
         } catch (e) {
@@ -1164,7 +1282,7 @@
             }
           }
         }
-        ["wireTypes", "wireSizes", "conduitTypes"].forEach(field => {
+        ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"].forEach(field => {
           if (Array.isArray(data[field])) {
             const set = new Set(state.masterDb[field]);
             for (const v of data[field]) {
@@ -1210,18 +1328,21 @@
           <td class="py-1.5 px-2 text-slate-300">${escapeHtml(c.spec3)}</td>
           <td class="py-1.5 px-2 text-right whitespace-nowrap space-x-1">
             <button data-editcat="${c.id}" class="text-amber-400 hover:text-amber-300 px-1.5" title="แก้ไขรายการนี้">✏️</button>
-            <button data-delcat="${c.id}" class="text-rose-400 hover:text-rose-300 px-1.5" title="ลบรายการนี้">✕</button>
+            <button data-delcat="${c.id}" class="text-rose-400 hover:text-rose-300 px-1.5" title="ลบรายการนี้">🗑️</button>
           </td>
         </tr>
       `).join("");
 
-      const bindSelectAndList = (arr, selId, listId, fieldName) => {
+      const bindSelectAndList = (arr, selId, listId, fieldName, allowEmpty = false) => {
         const sel = document.getElementById(selId);
+        if (!sel) return;
         const prev = sel.value;
-        sel.innerHTML = arr.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+        sel.innerHTML = (allowEmpty ? `<option value="">-- ไม่มีข้อต่อ --</option>` : "") +
+          arr.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
         if (arr.includes(prev)) sel.value = prev;
 
         const list = document.getElementById(listId);
+        if (!list) return;
         list.innerHTML = arr.map(v => `
           <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded border border-slate-800">
             <span class="truncate">${escapeHtml(v)}</span>
@@ -1232,6 +1353,8 @@
       bindSelectAndList(state.masterDb.wireTypes, "selectWireType", "listWireTypesDb", "wireTypes");
       bindSelectAndList(state.masterDb.wireSizes, "selectWireSize", "listWireSizesDb", "wireSizes");
       bindSelectAndList(state.masterDb.conduitTypes, "selectConduitType", "listConduitTypesDb", "conduitTypes");
+      bindSelectAndList(state.masterDb.rackSpecs, "selectRackSpec", "listRackSpecsDb", "rackSpecs");
+      bindSelectAndList(state.masterDb.rackFittings, "selectRackFitting", "listRackFittingsDb", "rackFittings", true);
     }
 
     // ==================== 4. PROJECT & MULTI-SYSTEM MANAGEMENT ====================
@@ -1640,13 +1763,16 @@
             const ty = (item.tagY ?? (item.y - 0.006)) * H;
             drawCleanTagText(ctx, `x${item.qty}`, tx, ty, translucentColor, isSelected, tagFontPx, invZoom);
           }
-        } else if (item.kind === "wire" && Array.isArray(item.points) && item.points.length >= 2) {
-          const cad = getCadLinePattern(item.wiringMethod, item.conduitMethod, scaleDenom, invZoom);
+        } else if ((item.kind === "wire" || item.kind === "rack") && Array.isArray(item.points) && item.points.length >= 2) {
+          const isRack = item.kind === "rack";
+          const cad = isRack
+            ? { name: "continuous", dash: [] }
+            : getCadLinePattern(item.wiringMethod, item.conduitMethod, scaleDenom, invZoom);
 
           ctx.save();
           ctx.beginPath();
           ctx.setLineDash(cad.dash);
-          ctx.lineWidth = isSelected ? wireWidth * 1.45 : wireWidth;
+          ctx.lineWidth = isRack ? (isSelected ? wireWidth * 2.1 : wireWidth * 1.55) : (isSelected ? wireWidth * 1.45 : wireWidth);
           ctx.lineCap = "round";
           ctx.lineJoin = "round";
           ctx.strokeStyle = translucentColor;
@@ -1681,26 +1807,45 @@
             ctx.lineTo(endPxX, stemEndY);
             ctx.stroke();
 
-            // Hollow circle marker at riser/drop origin point
-            ctx.beginPath();
-            ctx.arc(endPxX, endPxY, verticalRadius, 0, Math.PI * 2);
-            ctx.lineWidth = wireWidth;
-            ctx.strokeStyle = translucentColor;
-            ctx.stroke();
+            // Hollow circle (or hollow square for CR vertical rack) at origin point
+            if (isRack) {
+              const sq = verticalRadius * 1.6;
+              ctx.strokeRect(endPxX - sq / 2, endPxY - sq / 2, sq, sq);
+            } else {
+              ctx.beginPath();
+              ctx.arc(endPxX, endPxY, verticalRadius, 0, Math.PI * 2);
+              ctx.lineWidth = wireWidth;
+              ctx.strokeStyle = translucentColor;
+              ctx.stroke();
+            }
             ctx.restore();
           }
 
           const midPt = item.points[Math.floor(item.points.length / 2)];
-          const methodTag = formatWireMethodTag(item.wiringMethod, item.conduitMethod);
           const hVal = Number(item.horizontalLength || 0);
           const vVal = Number(item.verticalLength || 0);
           let tagStr = "";
-          if (hVal > 0 && vVal > 0) {
-            tagStr = `${hVal.toFixed(2)}m ${methodTag} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
-          } else if (vVal > 0) {
-            tagStr = `${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${methodTag}`;
+          if (isRack) {
+            const fitNote = (item.fittingName && (item.fittingQty || 0) > 0) ? ` [${item.fittingName}x${item.fittingQty}]` : "";
+            if (hVal > 0 && vVal > 0) {
+              tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec} ${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m${fitNote}`;
+            } else if (vVal > 0) {
+              tagStr = `${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m ${item.rackSpec}${fitNote}`;
+            } else {
+              tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec}${fitNote}`;
+            }
           } else {
-            tagStr = `${hVal.toFixed(2)}m ${methodTag}`;
+            const methodTag = formatWireMethodTag(item.wiringMethod, item.conduitMethod);
+            const circuitPrefix = item.wireSideType === "1次側"
+              ? `[1次側${item.circuitName ? `:${item.circuitName}` : ""}] `
+              : (item.circuitName ? `[${item.circuitName}] ` : "");
+            if (hVal > 0 && vVal > 0) {
+              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
+            } else if (vVal > 0) {
+              tagStr = `${circuitPrefix}${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${methodTag}`;
+            } else {
+              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag}`;
+            }
           }
           const tx = (item.tagX ?? (midPt.x + 0.007)) * W;
           const ty = (item.tagY ?? (midPt.y - 0.008)) * H;
@@ -1708,17 +1853,18 @@
         }
       }
 
-      // Phase 1 Preview: Horizontal Wire Polyline (ONLY when routingPhase === 'horizontal')
+      // Phase 1 Preview: Horizontal Wire/Rack Polyline (ONLY when routingPhase === 'horizontal')
       if (state.routingPhase === "horizontal" && state.activeWirePoints.length > 0) {
+        const isRackTool = state.tool === "rack";
         const wm = document.getElementById("selectWiringMethod").value;
         const cm = document.getElementById("selectConduitMethod").value;
-        const cad = getCadLinePattern(wm, cm, scaleDenom, invZoom);
+        const cad = isRackTool ? { dash: [] } : getCadLinePattern(wm, cm, scaleDenom, invZoom);
         const previewColor = hexToRgba(state.selectedColor, 0.65);
 
         ctx.save();
         ctx.beginPath();
         ctx.setLineDash(cad.dash);
-        ctx.lineWidth = wireWidth;
+        ctx.lineWidth = isRackTool ? wireWidth * 1.55 : wireWidth;
         ctx.strokeStyle = previewColor;
         state.activeWirePoints.forEach((pt, idx) => {
           if (idx === 0) ctx.moveTo(pt.x * W, pt.y * H);
@@ -1735,24 +1881,25 @@
           ? [...state.activeWirePoints, getOrthoSnappedPoint(state.activeWirePoints[state.activeWirePoints.length - 1], state.mousePosNorm)]
           : state.activeWirePoints;
         const liveM = calcPolylineHorizontalMeters(previewPts);
-        document.getElementById("liveWireLengthBadge").textContent = `ราบ ${liveM.toFixed(2)}m`;
+        document.getElementById("liveWireLengthBadge").textContent = `${isRackTool ? "水平CR" : "ราบ"} ${liveM.toFixed(2)}m`;
       }
 
       // Phase 2 Preview: Pure Vertical Riser / Drop Stretch (ONLY when routingPhase === 'vertical')
       if (state.routingPhase === "vertical" && state.riserAnchorNorm) {
+        const isRackTool = state.tool === "rack";
         const previewColor = hexToRgba(state.selectedColor, 0.75);
         const ax = state.riserAnchorNorm.x * W;
         const ay = state.riserAnchorNorm.y * H;
 
-        // Draw locked horizontal wire if attached
+        // Draw locked horizontal wire/rack if attached
         if (state.activeWirePoints.length >= 2) {
           const wm = document.getElementById("selectWiringMethod").value;
           const cm = document.getElementById("selectConduitMethod").value;
-          const cad = getCadLinePattern(wm, cm, scaleDenom, invZoom);
+          const cad = isRackTool ? { dash: [] } : getCadLinePattern(wm, cm, scaleDenom, invZoom);
           ctx.save();
           ctx.beginPath();
           ctx.setLineDash(cad.dash);
-          ctx.lineWidth = wireWidth;
+          ctx.lineWidth = isRackTool ? wireWidth * 1.55 : wireWidth;
           ctx.strokeStyle = hexToRgba(state.selectedColor, 0.55);
           state.activeWirePoints.forEach((pt, idx) => {
             if (idx === 0) ctx.moveTo(pt.x * W, pt.y * H);
@@ -1784,10 +1931,10 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const hPrefix = state.lockedHorizontalMeters > 0 ? `ราบ ${state.lockedHorizontalMeters.toFixed(2)}m + ` : "";
-        drawCleanTagText(ctx, `${state.riserDir}${state.riserMeters.toFixed(2)}m`, ax + 8 * invZoom, targetY, previewColor, true, tagFontPx, invZoom);
+        const hPrefix = state.lockedHorizontalMeters > 0 ? `${isRackTool ? "水平" : "ราบ"} ${state.lockedHorizontalMeters.toFixed(2)}m + ` : "";
+        drawCleanTagText(ctx, `${state.riserDir}${isRackTool ? "垂直" : ""}${state.riserMeters.toFixed(2)}m`, ax + 8 * invZoom, targetY, previewColor, true, tagFontPx, invZoom);
         ctx.restore();
-        document.getElementById("liveWireLengthBadge").textContent = `${hPrefix}ดิ่ง ${state.riserDir}${state.riserMeters.toFixed(2)}m`;
+        document.getElementById("liveWireLengthBadge").textContent = `${hPrefix}${isRackTool ? "垂直CR" : "ดิ่ง"} ${state.riserDir}${state.riserMeters.toFixed(2)}m`;
       }
 
       if (state.calibrating2Pt && state.calibPoints.length > 0) {
@@ -1901,7 +2048,7 @@
             bestDist = dPx;
             bestHit = { item: it, hitType: "marker" };
           }
-        } else if (it.kind === "wire" && it.points?.length >= 2) {
+        } else if ((it.kind === "wire" || it.kind === "rack") && it.points?.length >= 2) {
           for (let j = 1; j < it.points.length; j++) {
             const dPx = distPointToSegmentPx(
               clickPxX, clickPxY,
@@ -2247,16 +2394,16 @@
         return;
       }
 
-      // DEDICATED VERTICAL TOOL ('riser'): Place anchor on blueprint & enter vertical phase
-      if (state.tool === "riser") {
+      // DEDICATED VERTICAL TOOL ('riser') OR RACK IN VERTICAL MODE: Place anchor on blueprint & enter vertical phase
+      if (state.tool === "riser" || (state.tool === "rack" && state.rackInitialMode === "vertical")) {
         state.pointerDownNorm = norm;
         enterVerticalRiserPhase(norm, state.riserDir, []);
         state.isDraggingRiser = true;
         return;
       }
 
-      // HORIZONTAL WIRE TOOL ('wire'): Strictly adds horizontal vertices ONLY
-      if (state.tool === "wire") {
+      // HORIZONTAL WIRE TOOL ('wire') OR RACK IN HORIZONTAL MODE ('rack'): Strictly adds horizontal vertices ONLY
+      if (state.tool === "wire" || (state.tool === "rack" && state.rackInitialMode === "horizontal")) {
         const now = Date.now();
         const tapSlopPx = e.pointerType === "pen" || e.pointerType === "touch" ? 32 : 22;
         const isDoubleTap = lastTapPos && (now - lastTapTime < 380) && Math.hypot(e.clientX - lastTapPos.x, e.clientY - lastTapPos.y) < tapSlopPx;
@@ -2278,7 +2425,9 @@
           state.lockedHorizontalMeters = 0;
           document.getElementById("wireHorizontalControls").classList.remove("hidden");
           document.getElementById("verticalRiserControls").classList.add("hidden");
-          document.getElementById("wireFloatingModeTitle").innerHTML = `<span>〰️</span> เดินสายแนวราบ`;
+          document.getElementById("wireFloatingModeTitle").innerHTML = state.tool === "rack"
+            ? `<span>🪜</span> เดินราง CR (水平 แนวราบ)`
+            : `<span>〰️</span> เดินสายแนวราบ`;
           wireFloatingBarEl.classList.remove("hidden");
           positionWireFloatingBarNearPoint(norm);
           renderOverlay();
@@ -2473,6 +2622,41 @@
       const pdf = getActivePdf();
       if (!pdf) return;
       const midPt = wireData.points[Math.floor(wireData.points.length / 2)];
+      const isRack = state.tool === "rack";
+
+      if (isRack) {
+        const fittingName = document.getElementById("selectRackFitting").value || "";
+        const fittingQty = fittingName ? Math.max(0, parseInt(document.getElementById("inputRackFittingQty").value || "0", 10)) : 0;
+        const newRack = {
+          id: `rack_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: "rack",
+          system: state.project.activeSystem,
+          pdfId: pdf.id,
+          page: state.project.activePage,
+          points: wireData.points,
+          tagX: midPt.x + 0.008,
+          tagY: midPt.y - 0.009,
+          horizontalLength: wireData.horizontalLength,
+          verticalLength: wireData.verticalLength || 0,
+          verticalDir: wireData.verticalDir || "↑",
+          rackSpec: document.getElementById("selectRackSpec").value || "CR-200",
+          fittingName,
+          fittingQty,
+          color: state.selectedColor,
+          area: { ...state.project.activeArea },
+          createdByUid: state.user?.uid || "local",
+          createdByName: state.userName
+        };
+        state.project.items.push(newRack);
+        renderOverlay();
+        renderPageItemsSidebar();
+        triggerAutoSave(newRack);
+        return;
+      }
+
+      const wireSideType = document.getElementById("selectWireSideType").value || "一般";
+      const circuitName = toHalfWidthKatakana(document.getElementById("inputWireCircuitName").value || "");
+
       const newWire = {
         id: `wire_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         kind: "wire",
@@ -2485,6 +2669,8 @@
         horizontalLength: wireData.horizontalLength,
         verticalLength: wireData.verticalLength || 0,
         verticalDir: wireData.verticalDir || "↑",
+        wireSideType,
+        circuitName,
         wireType: document.getElementById("selectWireType").value || "VV-F",
         wireSize: document.getElementById("selectWireSize").value || "1.6-2C",
         wireCount: Math.max(1, parseInt(document.getElementById("inputWireCount").value || "1", 10)),
@@ -2525,10 +2711,21 @@
           <div>ผู้บันทึก: ${escapeHtml(item.createdByName || "คุณ")}</div>
           <div class="text-[10px] text-amber-300">ลากป้าย Tag x2/x3 ได้ในโหมดเลือก</div>
         `;
+      } else if (item.kind === "rack") {
+        const fitInfo = item.fittingName && item.fittingQty > 0 ? ` | ข้อต่อ: ${escapeHtml(item.fittingName)} x${item.fittingQty}` : "";
+        details.innerHTML = `
+          <div class="font-bold text-orange-300 font-gothic">🪜 ｹｰﾌﾞﾙﾗｯｸ ${escapeHtml(item.rackSpec)}</div>
+          <div>水平(ราบ): <b>${item.horizontalLength}m</b> | 垂直(ดิ่ง): <b>${item.verticalLength || 0}m</b>${fitInfo}</div>
+          <div>ผู้บันทึก: ${escapeHtml(item.createdByName || "คุณ")}</div>
+        `;
       } else {
         const mTag = formatWireMethodTag(item.wiringMethod, item.conduitMethod);
+        const sideInfo = item.wireSideType === "1次側" || item.circuitName
+          ? `<div>ประเภท: <span class="text-amber-300 font-bold">${escapeHtml(item.wireSideType || "一般")}</span> ${item.circuitName ? `(${escapeHtml(item.circuitName)})` : ""}</div>`
+          : "";
         details.innerHTML = `
           <div class="font-bold text-white font-gothic">${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} (${mTag})</div>
+          ${sideInfo}
           <div>แนวราบ: <b>${item.horizontalLength}m</b> | แนวดิ่ง: <b>${item.verticalLength || 0}m</b></div>
           <div>ผู้บันทึก: ${escapeHtml(item.createdByName || "คุณ")}</div>
         `;
@@ -2641,6 +2838,7 @@
       if (e.key === "2") { document.querySelector('[data-tool="count"]')?.click(); return; }
       if (e.key === "3") { document.querySelector('[data-tool="wire"]')?.click(); return; }
       if (e.key === "4") { document.querySelector('[data-tool="riser"]')?.click(); return; }
+      if (e.key === "5") { document.querySelector('[data-tool="rack"]')?.click(); return; }
       if (e.key.toLowerCase() === "o") { document.getElementById("btnOrthoLock")?.click(); return; }
 
       if (state.routingPhase === "vertical") {
@@ -2719,9 +2917,16 @@
         const isChecked = state.checkedItemIds.has(it.id);
         const isSel = state.selectedItemId === it.id;
         const canDel = canModifyItem(it);
-        const title = it.kind === "count"
-          ? `${it.equipment?.name || "อุปกรณ์"} (x${it.qty})`
-          : `${it.wireType} ${it.wireSize} (${it.horizontalLength}m${it.verticalLength ? ` + ${it.verticalDir}${it.verticalLength}m` : ""})`;
+        let title = "";
+        if (it.kind === "count") {
+          title = `${it.equipment?.name || "อุปกรณ์"} (x${it.qty})`;
+        } else if (it.kind === "rack") {
+          const fitTxt = it.fittingName && it.fittingQty > 0 ? ` + ${it.fittingName}x${it.fittingQty}` : "";
+          title = `🪜 ${it.rackSpec} (水平${it.horizontalLength}m${it.verticalLength ? ` / 垂直${it.verticalLength}m` : ""}${fitTxt})`;
+        } else {
+          const cPrefix = it.wireSideType === "1次側" ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] ` : (it.circuitName ? `[${it.circuitName}] ` : "");
+          title = `${cPrefix}${it.wireType} ${it.wireSize} (${it.horizontalLength}m${it.verticalLength ? ` + ${it.verticalDir}${it.verticalLength}m` : ""})`;
+        }
         return `
           <div class="flex items-center justify-between gap-1.5 p-2 rounded-lg border ${isSel ? "bg-amber-500/15 border-amber-500/50" : "bg-slate-900 border-slate-800"}">
             <input type="checkbox" data-chkitem="${it.id}" ${isChecked ? "checked" : ""} class="rounded bg-slate-800 border-slate-600 text-amber-500 cursor-pointer shrink-0" />
@@ -2795,6 +3000,7 @@
 
       const countMap = new Map();
       const wireMap = new Map();
+      const rackMap = new Map();
 
       for (const it of items) {
         const areaStr = [it.area?.building, it.area?.floor, it.area?.zone].filter(Boolean).join(" / ");
@@ -2820,10 +3026,14 @@
           g.totalQty += q;
         } else if (it.kind === "wire") {
           const mTag = formatWireMethodTag(it.wiringMethod, it.conduitMethod);
-          const key = `${it.system}|${areaStr}|${it.wireType}|${it.wireSize}|${it.wireCount}|${mTag}|${it.conduitType}|${it.conduitCount}`;
+          const sideType = it.wireSideType || "一般";
+          const circuitName = it.circuitName || "";
+          const key = `${it.system}|${sideType}|${circuitName}|${areaStr}|${it.wireType}|${it.wireSize}|${it.wireCount}|${mTag}|${it.conduitType}|${it.conduitCount}`;
           if (!wireMap.has(key)) {
             wireMap.set(key, {
               system: it.system,
+              sideType,
+              circuitName,
               areaStr,
               wireType: it.wireType,
               wireSize: it.wireSize,
@@ -2840,8 +3050,10 @@
           }
           const w = wireMap.get(key);
           const hLen = Number(it.horizontalLength || 0);
-          w.horizParts.push(hLen.toFixed(1));
-          w.totalHoriz += hLen;
+          if (hLen > 0) {
+            w.horizParts.push(hLen.toFixed(1));
+            w.totalHoriz += hLen;
+          }
 
           const vLen = Number(it.verticalLength || 0);
           if (vLen > 0) {
@@ -2849,12 +3061,43 @@
             w.totalVert += vLen;
             w.vertPoints += 1;
           }
+        } else if (it.kind === "rack") {
+          const key = `${it.system}|${areaStr}|${it.rackSpec || "CR-200"}`;
+          if (!rackMap.has(key)) {
+            rackMap.set(key, {
+              system: it.system,
+              areaStr,
+              rackSpec: it.rackSpec || "CR-200",
+              horizParts: [],
+              totalHoriz: 0,
+              vertParts: [],
+              totalVert: 0,
+              vertPoints: 0,
+              fittings: {}
+            });
+          }
+          const r = rackMap.get(key);
+          const hLen = Number(it.horizontalLength || 0);
+          if (hLen > 0) {
+            r.horizParts.push(hLen.toFixed(1));
+            r.totalHoriz += hLen;
+          }
+          const vLen = Number(it.verticalLength || 0);
+          if (vLen > 0) {
+            r.vertParts.push(vLen.toFixed(1));
+            r.totalVert += vLen;
+            r.vertPoints += 1;
+          }
+          if (it.fittingName && (it.fittingQty || 0) > 0) {
+            r.fittings[it.fittingName] = (r.fittings[it.fittingName] || 0) + Number(it.fittingQty);
+          }
         }
       }
 
       return {
         counts: [...countMap.values()],
-        wires: [...wireMap.values()]
+        wires: [...wireMap.values()],
+        racks: [...rackMap.values()]
       };
     }
 
@@ -2865,7 +3108,7 @@
         state.project.systems.map(s => `<option value="${escapeHtml(s)}">ระบบ: ${escapeHtml(s)}</option>`).join("");
       if ([...filterSel.options].some(o => o.value === prevVal)) filterSel.value = prevVal;
 
-      const { counts, wires } = buildHiroishoAggregations(filterSel.value);
+      const { counts, wires, racks } = buildHiroishoAggregations(filterSel.value);
 
       const countBody = document.getElementById("hiroishoCountTableBody");
       countBody.innerHTML = counts.length === 0
@@ -2884,23 +3127,47 @@
 
       const wireBody = document.getElementById("hiroishoWireTableBody");
       wireBody.innerHTML = wires.length === 0
-        ? `<tr><td colspan="7" class="py-4 text-center text-slate-500">ไม่มีรายการเดินสายไฟ</td></tr>`
-        : wires.map(w => `
-            <tr class="hover:bg-slate-800/40">
-              <td class="py-2 px-2.5 text-emerald-400">${escapeHtml(w.system)}</td>
-              <td class="py-2 px-2.5 text-slate-300">${escapeHtml(w.areaStr || "-")}</td>
-              <td class="py-2 px-2.5 font-bold text-white">${escapeHtml(w.wireType)} ${escapeHtml(w.wireSize)} (${w.wireCount}本)</td>
-              <td class="py-2 px-2.5 text-slate-300">${escapeHtml(w.methodTag)} ${w.conduitCount > 0 ? `/ ${escapeHtml(w.conduitType)} (${w.conduitCount}本)` : ""}</td>
-              <td class="py-2 px-2.5 text-sky-300">${escapeHtml(w.horizParts.join("+") || "0")}</td>
-              <td class="py-2 px-2.5 text-amber-300">${escapeHtml(w.vertParts.join("+") || "0")}</td>
-              <td class="py-2 px-2.5 text-right font-bold text-white">${w.vertPoints}</td>
-            </tr>
-          `).join("");
+        ? `<tr><td colspan="8" class="py-4 text-center text-slate-500">ไม่มีรายการเดินสายไฟ</td></tr>`
+        : wires.map(w => {
+            const sideBadge = w.sideType === "1次側"
+              ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">1次側</span> ${escapeHtml(w.circuitName)}`
+              : `<span class="text-slate-400">一般</span> ${escapeHtml(w.circuitName)}`;
+            return `
+              <tr class="hover:bg-slate-800/40">
+                <td class="py-2 px-2.5 text-emerald-400">${escapeHtml(w.system)}</td>
+                <td class="py-2 px-2.5">${sideBadge}</td>
+                <td class="py-2 px-2.5 text-slate-300">${escapeHtml(w.areaStr || "-")}</td>
+                <td class="py-2 px-2.5 font-bold text-white">${escapeHtml(w.wireType)} ${escapeHtml(w.wireSize)} (${w.wireCount}本)</td>
+                <td class="py-2 px-2.5 text-slate-300">${escapeHtml(w.methodTag)} ${w.conduitCount > 0 ? `/ ${escapeHtml(w.conduitType)} (${w.conduitCount}本)` : ""}</td>
+                <td class="py-2 px-2.5 text-sky-300">${escapeHtml(w.horizParts.join("+") || "0")}</td>
+                <td class="py-2 px-2.5 text-amber-300">${escapeHtml(w.vertParts.join("+") || "0")}</td>
+                <td class="py-2 px-2.5 text-right font-bold text-white">${w.vertPoints}</td>
+              </tr>
+            `;
+          }).join("");
+
+      const rackBody = document.getElementById("hiroishoRackTableBody");
+      rackBody.innerHTML = racks.length === 0
+        ? `<tr><td colspan="7" class="py-4 text-center text-slate-500">ไม่มีรายการ ｹｰﾌﾞﾙﾗｯｸ (CR)</td></tr>`
+        : racks.map(r => {
+            const fittingSummary = Object.entries(r.fittings).map(([fn, fq]) => `${fn}×${fq}`).join(", ") || "-";
+            return `
+              <tr class="hover:bg-slate-800/40">
+                <td class="py-2 px-2.5 text-emerald-400">${escapeHtml(r.system)}</td>
+                <td class="py-2 px-2.5 text-slate-300">${escapeHtml(r.areaStr || "-")}</td>
+                <td class="py-2 px-2.5 font-bold text-orange-300">${escapeHtml(r.rackSpec)}</td>
+                <td class="py-2 px-2.5 text-sky-300">${escapeHtml(r.horizParts.join("+") || "0")} <span class="text-slate-400">(${r.totalHoriz.toFixed(2)}m)</span></td>
+                <td class="py-2 px-2.5 text-amber-300">${escapeHtml(r.vertParts.join("+") || "0")} <span class="text-slate-400">(${r.totalVert.toFixed(2)}m)</span></td>
+                <td class="py-2 px-2.5 text-right font-bold text-white">${r.vertPoints}</td>
+                <td class="py-2 px-2.5 text-orange-200">${escapeHtml(fittingSummary)}</td>
+              </tr>
+            `;
+          }).join("");
     }
 
     document.getElementById("btnExportExcelHiroisho").addEventListener("click", () => {
       const filterVal = document.getElementById("selectHiroishoSystemFilter").value;
-      const { counts, wires } = buildHiroishoAggregations(filterVal);
+      const { counts, wires, racks } = buildHiroishoAggregations(filterVal);
       const wb = XLSX.utils.book_new();
 
       const countRows = [
@@ -2916,11 +3183,11 @@
       XLSX.utils.book_append_sheet(wb, wsCount, "個数もの(集計)");
 
       const wireRows = [
-        ["システム", "棟・階・区分け", "電線種別", "サイズ", "条数", "配線・配管方法", "管種", "管条数", "実測長(m)内訳", "実測長合計(m)", "立上り(m)内訳", "立上り合計(m)", "立上り箇所(箇所)"]
+        ["システム", "区分(1次側/一般)", "回路・区間", "棟・階・区分け", "電線種別", "サイズ", "条数", "配線・配管方法", "管種", "管条数", "実測長(m)内訳", "実測長合計(m)", "立上り(m)内訳", "立上り合計(m)", "立上り箇所(箇所)"]
       ];
       for (const w of wires) {
         wireRows.push([
-          w.system, w.areaStr, w.wireType, w.wireSize, w.wireCount,
+          w.system, w.sideType, w.circuitName, w.areaStr, w.wireType, w.wireSize, w.wireCount,
           w.methodTag, w.conduitType, w.conduitCount,
           w.horizParts.join("+") || "0", Number(w.totalHoriz.toFixed(2)),
           w.vertParts.join("+") || "0", Number(w.totalVert.toFixed(2)),
@@ -2929,6 +3196,21 @@
       }
       const wsWire = XLSX.utils.aoa_to_sheet(wireRows);
       XLSX.utils.book_append_sheet(wb, wsWire, "ｹｰﾌﾞﾙ(拾い)");
+
+      const rackRows = [
+        ["システム", "棟・階・区分け", "ﾗｯｸ種別・サイズ", "水平長(m)内訳", "水平長合計(m)", "垂直長(m)内訳", "垂直長合計(m)", "立上り箇所(箇所)", "ข้อต่อราง (継手・ﾌｨｯﾃｨﾝｸﾞ)"]
+      ];
+      for (const r of racks) {
+        const fittingSummary = Object.entries(r.fittings).map(([fn, fq]) => `${fn}x${fq}`).join(", ");
+        rackRows.push([
+          r.system, r.areaStr, r.rackSpec,
+          r.horizParts.join("+") || "0", Number(r.totalHoriz.toFixed(2)),
+          r.vertParts.join("+") || "0", Number(r.totalVert.toFixed(2)),
+          r.vertPoints, fittingSummary
+        ]);
+      }
+      const wsRack = XLSX.utils.aoa_to_sheet(rackRows);
+      XLSX.utils.book_append_sheet(wb, wsRack, "ｹｰﾌﾞﾙﾗｯｸ(CR)");
 
       const suffix = filterVal === "__ALL__" ? "ALL" : filterVal;
       XLSX.writeFile(wb, `${state.project.name}_拾い書_${suffix}.xlsx`);
@@ -2999,7 +3281,8 @@
                 });
                 annotsArray.push(pdfDoc.context.register(tagAnnot));
               }
-            } else if (it.kind === "wire" && it.points?.length >= 2) {
+            } else if ((it.kind === "wire" || it.kind === "rack") && it.points?.length >= 2) {
+              const isRack = it.kind === "rack";
               const verts = [];
               let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
               for (const pt of it.points) {
@@ -3016,8 +3299,8 @@
                 Vertices: verts,
                 C: colorArr,
                 CA: PDFNumber.of(0.5),
-                BS: { W: PDFNumber.of(penPt), S: PDFName.of("S") },
-                Contents: PDFString.of(`${it.wireType} ${it.wireSize} ${it.horizontalLength}m`)
+                BS: { W: PDFNumber.of(isRack ? penPt * 1.5 : penPt), S: PDFName.of("S") },
+                Contents: PDFString.of(isRack ? `${it.rackSpec} 水平${it.horizontalLength}m` : `${it.wireType} ${it.wireSize} ${it.horizontalLength}m`)
               });
               annotsArray.push(pdfDoc.context.register(polyAnnot));
 
@@ -3028,7 +3311,7 @@
                 const vr = Number(pdfMetrics.pdfVerticalRadiusPt.toFixed(2));
                 const vCircle = pdfDoc.context.obj({
                   Type: PDFName.of("Annot"),
-                  Subtype: PDFName.of("Circle"),
+                  Subtype: PDFName.of(isRack ? "Square" : "Circle"),
                   Rect: [vx - vr, vy - vr, vx + vr, vy + vr],
                   C: colorArr,
                   CA: PDFNumber.of(0.5),
@@ -3038,9 +3321,18 @@
               }
 
               const midPt = it.points[Math.floor(it.points.length / 2)];
-              const mTag = formatWireMethodTag(it.wiringMethod, it.conduitMethod);
-              let tagStr = `${Number(it.horizontalLength || 0).toFixed(2)}m ${mTag}`;
-              if ((it.verticalLength || 0) > 0) tagStr += ` ${it.verticalDir || "↑"}${Number(it.verticalLength).toFixed(2)}m`;
+              let tagStr = "";
+              if (isRack) {
+                const fitNote = (it.fittingName && (it.fittingQty || 0) > 0) ? ` [${it.fittingName}x${it.fittingQty}]` : "";
+                tagStr = `水平${Number(it.horizontalLength || 0).toFixed(2)}m ${it.rackSpec}`;
+                if ((it.verticalLength || 0) > 0) tagStr += ` ${it.verticalDir || "↑"}垂直${Number(it.verticalLength).toFixed(2)}m`;
+                tagStr += fitNote;
+              } else {
+                const mTag = formatWireMethodTag(it.wiringMethod, it.conduitMethod);
+                const cPrefix = it.wireSideType === "1次側" ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] ` : (it.circuitName ? `[${it.circuitName}] ` : "");
+                tagStr = `${cPrefix}${Number(it.horizontalLength || 0).toFixed(2)}m ${mTag}`;
+                if ((it.verticalLength || 0) > 0) tagStr += ` ${it.verticalDir || "↑"}${Number(it.verticalLength).toFixed(2)}m`;
+              }
 
               const tx = (it.tagX ?? (midPt.x + 0.007)) * pageW;
               const ty = (1 - (it.tagY ?? (midPt.y - 0.008))) * pageH;
@@ -3445,789 +3737,31 @@
 
         document.getElementById("panelCountSettings").classList.toggle("hidden", state.tool !== "count" && state.tool !== "select");
         document.getElementById("panelWireSettings").classList.toggle("hidden", state.tool !== "wire" && state.tool !== "riser");
+        document.getElementById("panelRackSettings").classList.toggle("hidden", state.tool !== "rack");
         renderOverlay();
       });
     });
 
-    // Ortho Lock Toggle (0° / 90° Straight Lines)
-    document.getElementById("btnOrthoLock").addEventListener("click", (e) => {
-      state.orthoLock = !state.orthoLock;
-      const btn = e.currentTarget;
-      btn.className = state.orthoLock
-        ? "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-sky-600 text-white border border-sky-400"
-        : "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700";
-      const span = btn.querySelector("span:last-child");
-      if (span) span.textContent = state.orthoLock ? "Ortho: เปิด" : "Ortho: ปิด";
-      renderOverlay();
-      showToast(state.orthoLock ? "เปิดโหมดล็อกเส้นตรงตั้งฉาก 0°/90° (Ortho)" : "ปิดโหมด Ortho (ลากอิสระทุกมุม)", "info");
+    // Cable Rack (CR) Horizontal / Vertical Initial Mode & Master DB Modal
+    document.getElementById("btnRackModeHoriz").addEventListener("click", () => {
+      state.rackInitialMode = "horizontal";
+      resetRoutingState();
+      document.getElementById("btnRackModeHoriz").className = "py-1 px-2 rounded-lg bg-orange-600 text-white text-[11px] font-bold";
+      document.getElementById("btnRackModeVert").className = "py-1 px-2 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold";
     });
+    document.getElementById("btnRackModeVert").addEventListener("click", () => {
+      state.rackInitialMode = "vertical";
+      resetRoutingState();
+      document.getElementById("btnRackModeVert").className = "py-1 px-2 rounded-lg bg-orange-600 text-white text-[11px] font-bold";
+      document.getElementById("btnRackModeHoriz").className = "py-1 px-2 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold";
+    });
+    document.getElementById("btnOpenRackMasterDb").addEventListener("click", () => document.getElementById("modalRackMasterDb").classList.remove("hidden"));
+    document.getElementById("btnCloseRackMasterDb").addEventListener("click", () => document.getElementById("modalRackMasterDb").classList.add("hidden"));
 
-    // Palm Rejection Toggle
-    document.getElementById("btnPalmRejection").addEventListener("click", (e) => {
-      state.palmRejection = !state.palmRejection;
-      const btn = e.currentTarget;
-      btn.className = state.palmRejection
-        ? "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-emerald-600 text-white border border-emerald-400"
-        : "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700";
-      const span = btn.querySelector("span");
-      if (span) span.textContent = state.palmRejection ? "กันฝ่ามือ: เปิด" : "กันฝ่ามือ: ปิด";
-      showToast(state.palmRejection ? "เปิดโหมดกันฝ่ามือ (รับเฉพาะปากกา Stylus/เมาส์)" : "ปิดโหมดกันฝ่ามือ", "info");
-    });
-
-    // Sidebar Toggles
-    document.getElementById("btnToggleLeftSidebar").addEventListener("click", () => {
-      document.getElementById("leftSidebar").classList.toggle("hidden");
-      setTimeout(fitCanvasToViewport, 50);
-    });
-    document.getElementById("btnToggleRightSidebar").addEventListener("click", () => {
-      const rs = document.getElementById("rightSidebar");
-      rs.classList.toggle("hidden");
-      rs.classList.toggle("flex");
-      setTimeout(fitCanvasToViewport, 50);
-    });
-
-    // Zoom HUD
-    document.getElementById("btnZoomIn").addEventListener("click", () => {
-      state.zoom = Math.min(6, state.zoom * 1.2);
-      applyCanvasTransform();
-    });
-    document.getElementById("btnZoomOut").addEventListener("click", () => {
-      state.zoom = Math.max(0.2, state.zoom / 1.2);
-      applyCanvasTransform();
-    });
-    document.getElementById("btnZoomFit").addEventListener("click", fitCanvasToViewport);
-
-    // PDF Upload & Drag-Drop
-    document.getElementById("inputPdfFiles").addEventListener("change", (e) => { handlePdfUpload(e.target.files); e.target.value = ""; });
-    document.getElementById("inputPdfFilesCenter").addEventListener("change", (e) => { handlePdfUpload(e.target.files); e.target.value = ""; });
-    workspaceEl.addEventListener("dragover", (e) => e.preventDefault());
-    workspaceEl.addEventListener("drop", (e) => {
-      e.preventDefault();
-      if (e.dataTransfer?.files?.length) handlePdfUpload(e.dataTransfer.files);
-    });
-
-    // Revision Update
-    document.getElementById("inputRevisionPdf").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      const activePdf = getActivePdf();
-      if (!file || !activePdf) {
-        showToast("กรุณาเปิดไฟล์ PDF เดิมก่อนกดอัปเดตแบบแก้ไข (Revision)", "warn");
-        return;
-      }
-      const buf = await file.arrayBuffer();
-      activePdf.base64 = arrayBufferToBase64(buf);
-      activePdf.pdfDocObj = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
-      activePdf.numPages = activePdf.pdfDocObj.numPages;
-      activePdf.revision = (activePdf.revision || 1) + 1;
-      refreshProjectUI();
-      await renderCurrentPdfPage();
-      saveProjectToLocalHistory();
-      if (state.roomId && state.isHost) {
-        await uploadPdfChunksToRoom(state.roomId, activePdf);
-        await syncRoomMetadata();
-      }
-      showToast(`อัปเดตเป็น [Rev.${activePdf.revision}] แล้ว (คงรายการถอดแบบเดิมทั้งหมด)`, "success");
-      e.target.value = "";
-    });
-
-    // PDF File Switch & Page Navigation
-    document.getElementById("selectActivePdf").addEventListener("change", async (e) => {
-      state.project.activePdfId = e.target.value;
-      state.project.activePage = 1;
-      await renderCurrentPdfPage();
-    });
-    document.getElementById("btnPrevPage").addEventListener("click", async () => {
-      if (state.project.activePage > 1) {
-        state.project.activePage--;
-        await renderCurrentPdfPage();
-      }
-    });
-    document.getElementById("btnNextPage").addEventListener("click", async () => {
-      const pdf = getActivePdf();
-      if (pdf && state.project.activePage < pdf.numPages) {
-        state.project.activePage++;
-        await renderCurrentPdfPage();
-      }
-    });
-
-    // Per-Page Scale Dropdown & 2-Point Calibration Modal
-    let scaleModalCallback = null;
-    function openScaleModal({ title, desc, label, defaultVal, onConfirm }) {
-      document.getElementById("scaleModalTitle").textContent = title;
-      document.getElementById("scaleModalDesc").textContent = desc;
-      document.getElementById("scaleModalLabel").textContent = label;
-      const inp = document.getElementById("scaleModalNumberInput");
-      inp.value = defaultVal || "";
-      scaleModalCallback = onConfirm;
-      document.getElementById("modalScaleInput").classList.remove("hidden");
-      setTimeout(() => inp.focus(), 50);
-    }
-
-    document.getElementById("btnCancelScaleModal").addEventListener("click", () => {
-      document.getElementById("modalScaleInput").classList.add("hidden");
-      syncScaleDropdownUI(getCurrentPageScale());
-    });
-    document.getElementById("btnConfirmScaleModal").addEventListener("click", () => {
-      const val = parseFloat(document.getElementById("scaleModalNumberInput").value);
-      document.getElementById("modalScaleInput").classList.add("hidden");
-      if (!isNaN(val) && val > 0 && scaleModalCallback) {
-        scaleModalCallback(val);
-      } else {
-        syncScaleDropdownUI(getCurrentPageScale());
-      }
-    });
-    document.getElementById("scaleModalNumberInput").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        document.getElementById("btnConfirmScaleModal").click();
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        document.getElementById("btnCancelScaleModal").click();
-      }
-    });
-
-    document.getElementById("btnCalibrate2Pt").addEventListener("click", (e) => {
-      if (!getActivePdf()) {
-        showToast("กรุณาเปิดไฟล์ PDF ก่อนวัดระยะ 2 จุด", "warn");
-        return;
-      }
-      state.calibrating2Pt = !state.calibrating2Pt;
-      state.calibPoints = [];
-      e.currentTarget.classList.toggle("bg-amber-500", state.calibrating2Pt);
-      e.currentTarget.classList.toggle("text-slate-950", state.calibrating2Pt);
-      if (state.calibrating2Pt) {
-        showToast("คลิกจุดที่ 1 และจุดที่ 2 บนแบบแปลนเพื่อวัดระยะอ้างอิง", "info");
-      }
-      renderOverlay();
-    });
-
-    document.getElementById("selectPageScale").addEventListener("change", (e) => {
-      const val = e.target.value;
-      if (!getActivePdf()) {
-        syncScaleDropdownUI(100);
-        return;
-      }
-      if (val === "custom") {
-        openScaleModal({
-          title: "กำหนดสเกลแบบแปลนเอง (1:X)",
-          desc: "กรอกตัวส่วนมาตราส่วนสำหรับหน้านี้ เช่น 50, 100, 150, 200",
-          label: "ตัวส่วนสเกล (1 : X)",
-          defaultVal: String(getCurrentPageScale()),
-          onConfirm: (denom) => {
-            setCurrentPageScale(denom);
-            showToast(`ตั้งค่าสเกลหน้านี้เป็น 1:${denom} สำเร็จ`, "success");
-          }
-        });
-      } else {
-        const denom = parseFloat(val);
-        if (!isNaN(denom) && denom > 0) {
-          setCurrentPageScale(denom);
-        }
-      }
-    });
-
-    document.getElementById("btnCopyRoomCode").addEventListener("click", () => {
-      if (!state.roomId) return;
-      const ta = document.createElement("textarea");
-      ta.value = state.roomId;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-      showToast(`คัดลอกรหัสห้อง ${state.roomId} แล้ว`, "success");
-    });
-
-    document.getElementById("btnCopyRoomLink").addEventListener("click", () => {
-      if (!state.roomId) return;
-      const url = new URL(window.location.href);
-      url.searchParams.set("room", state.roomId);
-      const linkStr = url.toString();
-      const ta = document.createElement("textarea");
-      ta.value = linkStr;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-      showToast("คัดลอกลิงก์แชร์ห้องเรียบร้อยแล้ว", "success");
-    });
-
-    document.getElementById("btnCloseOrLeaveRoom").addEventListener("click", async () => {
-      if (!state.roomId || !fbDb || !state.user) return;
-      const code = state.roomId;
-      try {
-        const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", code);
-        if (state.isHost) {
-          await updateDoc(roomRef, { status: "closed", closedAt: Date.now() });
-          leaveLocalRoomCleanup();
-          showToast("ปิดห้องแชร์เรียบร้อยแล้ว", "info");
-        } else {
-          await updateDoc(roomRef, { [`members.${state.user.uid}`]: null });
-          leaveLocalRoomCleanup();
-          showToast("ออกจากห้องแชร์แล้ว", "info");
-        }
-      } catch (err) {
-        console.warn("Close/leave room error:", err);
-        leaveLocalRoomCleanup();
-      }
-    });
-
-    document.getElementById("collabMembersList").addEventListener("click", async (e) => {
-      const btn = e.target.closest("[data-kickuid]");
-      if (!btn || !state.isHost || !state.roomId || !fbDb) return;
-      const targetUid = btn.dataset.kickuid;
-      try {
-        const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", state.roomId);
-        const snap = await getDoc(roomRef);
-        if (snap.exists()) {
-          const members = { ...(snap.data().members || {}) };
-          delete members[targetUid];
-          await setDoc(roomRef, { members }, { merge: true });
-          showToast("นำผู้ร่วมงานออกจากห้องแล้ว", "info");
-        }
-      } catch (err) {
-        console.warn("Kick member error:", err);
-      }
-    });
-
-    window.addEventListener("resize", () => {
-      if (getActivePdf()) {
-        renderOverlay();
-        if (wireFloatingBarEl && !wireFloatingBarEl.classList.contains("hidden")) {
-          const anchor = state.routingPhase === "vertical"
-            ? state.riserAnchorNorm
-            : state.activeWirePoints[state.activeWirePoints.length - 1];
-          if (anchor) positionWireFloatingBarNearPoint(anchor);
-        }
-      }
-    });
-
-    // Wiring method auto-conduit count
-    document.getElementById("selectWiringMethod").addEventListener("change", updateConduitAutoDefaults);
-
-    // Horizontal Wire Controls
-    document.getElementById("btnWireUndoPoint").addEventListener("click", () => {
-      if (state.routingPhase !== "horizontal") return;
-      state.activeWirePoints.pop();
-      if (state.activeWirePoints.length === 0) {
-        resetRoutingState();
-      } else {
-        positionWireFloatingBarNearPoint(state.activeWirePoints[state.activeWirePoints.length - 1]);
-        renderOverlay();
-      }
-    });
-    document.getElementById("btnWireCancelAll").addEventListener("click", resetRoutingState);
-    document.getElementById("btnWireFinishHorizontal").addEventListener("click", finishHorizontalWireOnly);
-
-    // Transition from Horizontal Wire -> Locked Horizontal + Vertical Riser
-    document.getElementById("btnWireSwitchToRiserUp").addEventListener("click", () => {
-      if (state.activeWirePoints.length < 2) {
-        showToast("กรุณาคลิกจุดเดินสายแนวราบอย่างน้อย 2 จุดก่อนต่อแนวดิ่ง", "warn");
-        return;
-      }
-      const lastPt = state.activeWirePoints[state.activeWirePoints.length - 1];
-      enterVerticalRiserPhase(lastPt, "↑", state.activeWirePoints);
-    });
-
-    document.getElementById("btnWireSwitchToRiserDown").addEventListener("click", () => {
-      if (state.activeWirePoints.length < 2) {
-        showToast("กรุณาคลิกจุดเดินสายแนวราบอย่างน้อย 2 จุดก่อนต่อแนวดิ่ง", "warn");
-        return;
-      }
-      const lastPt = state.activeWirePoints[state.activeWirePoints.length - 1];
-      enterVerticalRiserPhase(lastPt, "↓", state.activeWirePoints);
-    });
-
-    // Vertical Riser Controls (↑ / ↓ toggle, numeric input, cancel, commit)
-    document.getElementById("btnRiserDirUp").addEventListener("click", () => {
-      state.riserDir = "↑";
-      syncRiserDirectionButtons();
-      renderOverlay();
-    });
-    document.getElementById("btnRiserDirDown").addEventListener("click", () => {
-      state.riserDir = "↓";
-      syncRiserDirectionButtons();
-      renderOverlay();
-    });
-    document.getElementById("quickVerticalPresetInput").addEventListener("input", (e) => {
-      const val = parseFloat(e.target.value);
-      if (!isNaN(val) && val > 0) {
-        state.riserMeters = Number(val.toFixed(2));
-        renderOverlay();
-      }
-    });
-    document.getElementById("quickVerticalPresetInput").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        commitCurrentVerticalRiser();
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        resetRoutingState();
-      }
-    });
-    document.getElementById("btnRiserCancel").addEventListener("click", resetRoutingState);
-    document.getElementById("btnRiserCommit").addEventListener("click", commitCurrentVerticalRiser);
-
-    let tempNewSystems = [];
-    function renderNewSystemsChips() {
-      const container = document.getElementById("newProjectSystemsChips");
-      if (tempNewSystems.length === 0) {
-        container.innerHTML = `<span class="text-[11px] text-slate-500 italic">พิมพ์ชื่อระบบงานด้านบนแล้วกด "+ เพิ่ม" (เพิ่มได้หลายระบบ)</span>`;
-        return;
-      }
-      container.innerHTML = tempNewSystems.map((s, idx) => `
-        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold">
-          ${escapeHtml(s)}
-          <button type="button" data-rmnewsys="${idx}" class="text-emerald-200 hover:text-white ml-1">✕</button>
-        </span>
-      `).join("");
-    }
-
-    document.getElementById("btnAddNewSystemTag").addEventListener("click", () => {
-      const inp = document.getElementById("newSystemNameInput");
-      const val = inp.value.trim();
-      if (!val) return;
-      if (!tempNewSystems.includes(val)) tempNewSystems.push(val);
-      inp.value = "";
-      renderNewSystemsChips();
-    });
-
-    document.getElementById("newProjectSystemsChips").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-rmnewsys]");
-      if (!btn) return;
-      tempNewSystems.splice(Number(btn.dataset.rmnewsys), 1);
-      renderNewSystemsChips();
-    });
-
-    document.getElementById("btnCreateProjectSubmit").addEventListener("click", () => {
-      const name = document.getElementById("newProjectNameInput").value.trim();
-      if (!name) {
-        showToast("กรุณากรอกชื่อโครงการ (Project Name)", "warn");
-        return;
-      }
-      const pendingSys = document.getElementById("newSystemNameInput").value.trim();
-      if (pendingSys && !tempNewSystems.includes(pendingSys)) tempNewSystems.push(pendingSys);
-      const systems = tempNewSystems.length > 0 ? [...tempNewSystems] : ["強電"];
-
-      state.project = {
-        id: `proj_${Date.now()}`,
-        name,
-        password: document.getElementById("newProjectPasswordInput").value || "",
-        systems,
-        activeSystem: systems[0],
-        areas: { buildings: [], floors: [], zones: [] },
-        activeArea: { building: "", floor: "", zone: "" },
-        pdfs: [],
-        activePdfId: null,
-        activePage: 1,
-        items: [],
-        updatedAt: Date.now()
-      };
-      tempNewSystems = [];
-      renderNewSystemsChips();
-      document.getElementById("newProjectNameInput").value = "";
-      document.getElementById("newProjectPasswordInput").value = "";
-      refreshProjectUI();
-      renderCurrentPdfPage();
-      saveProjectToLocalHistory();
-      document.getElementById("modalProjects").classList.add("hidden");
-      showToast(`สร้างโครงการ "${name}" สำเร็จ`, "success");
-    });
-
-    document.getElementById("btnOpenProjects").addEventListener("click", () => {
-      renderSavedProjectsTable();
-      document.getElementById("modalProjects").classList.remove("hidden");
-    });
-    document.getElementById("btnCloseProjectModal").addEventListener("click", () => {
-      document.getElementById("modalProjects").classList.add("hidden");
-    });
-
-    document.getElementById("btnOpenHiroisho").addEventListener("click", () => {
-      renderHiroishoModalTables();
-      document.getElementById("modalHiroisho").classList.remove("hidden");
-    });
-    document.getElementById("btnCloseHiroisho").addEventListener("click", () => {
-      document.getElementById("modalHiroisho").classList.add("hidden");
-    });
-    document.getElementById("selectHiroishoSystemFilter").addEventListener("change", renderHiroishoModalTables);
-
-    document.getElementById("btnOpenCollab").addEventListener("click", () => {
-      updateCollabRoomUI();
-      document.getElementById("modalCollab").classList.remove("hidden");
-    });
-    document.getElementById("btnCloseCollab").addEventListener("click", () => {
-      document.getElementById("modalCollab").classList.add("hidden");
-    });
-    document.getElementById("btnJoinRoom").addEventListener("click", () => {
-      const uName = document.getElementById("collabUserNameInput").value;
-      const code = document.getElementById("joinRoomCodeInput").value;
-      joinRoomByCode(code, uName);
-    });
-
-    document.getElementById("btnStartupJoinRoom").addEventListener("click", () => {
-      const uName = document.getElementById("startupJoinUserNameInput").value;
-      const code = document.getElementById("startupJoinRoomCodeInput").value;
-      joinRoomByCode(code, uName);
-    });
-
-    let confirmModalHandler = null;
-    function openConfirmOrPasswordModal({ title, desc, requirePassword, expectedPassword, onConfirm }) {
-      document.getElementById("pwdConfirmTitle").textContent = title;
-      document.getElementById("pwdConfirmDesc").textContent = desc;
-      const inpGroup = document.getElementById("pwdConfirmInputGroup");
-      const inp = document.getElementById("pwdConfirmInput");
-      inp.value = "";
-      inpGroup.classList.toggle("hidden", !requirePassword);
-      confirmModalHandler = () => {
-        if (requirePassword && inp.value !== expectedPassword) {
-          showToast("รหัสผ่านไม่ถูกต้อง ไม่สามารถลบโครงการได้", "error");
-          return;
-        }
-        document.getElementById("modalPasswordConfirm").classList.add("hidden");
-        if (onConfirm) onConfirm();
-      };
-      document.getElementById("modalPasswordConfirm").classList.remove("hidden");
-      if (requirePassword) setTimeout(() => inp.focus(), 50);
-    }
-
-    document.getElementById("btnClosePwdConfirm").addEventListener("click", () => document.getElementById("modalPasswordConfirm").classList.add("hidden"));
-    document.getElementById("btnCancelPwdConfirm").addEventListener("click", () => document.getElementById("modalPasswordConfirm").classList.add("hidden"));
-    document.getElementById("btnSubmitPwdConfirm").addEventListener("click", () => { if (confirmModalHandler) confirmModalHandler(); });
-
-    document.getElementById("savedProjectsTableBody").addEventListener("click", async (e) => {
-      const openBtn = e.target.closest("[data-openproj]");
-      if (openBtn) {
-        const proj = getSavedProjectsList().find(p => p.id === openBtn.dataset.openproj);
-        if (proj) await loadProjectIntoWorkspace(proj);
-        return;
-      }
-      const delBtn = e.target.closest("[data-delproj]");
-      if (delBtn) {
-        const id = delBtn.dataset.delproj;
-        const all = getSavedProjectsList();
-        const proj = all.find(p => p.id === id);
-        if (!proj) return;
-        openConfirmOrPasswordModal({
-          title: proj.password ? "โครงการถูกล็อกด้วยรหัสผ่าน" : "ยืนยันการลบโครงการ",
-          desc: proj.password
-            ? `กรุณากรอกรหัสผ่านเพื่อลบโครงการ "${proj.name}"`
-            : `คุณต้องการลบโครงการ "${proj.name}" ออกจากรายการใช่หรือไม่?`,
-          requirePassword: Boolean(proj.password),
-          expectedPassword: proj.password,
-          onConfirm: () => {
-            const updated = all.filter(p => p.id !== id);
-            localStorage.setItem("hiroisho_saved_projects", JSON.stringify(updated));
-            renderSavedProjectsTable();
-            showToast("ลบโครงการเรียบร้อยแล้ว", "info");
-          }
-        });
-      }
-    });
-
-    document.getElementById("btnSaveProjectJson").addEventListener("click", () => {
-      saveProjectToLocalHistory();
-      const exportData = {
-        ...state.project,
-        pdfs: state.project.pdfs.map(p => ({
-          id: p.id, name: p.name, revision: p.revision || 1, base64: p.base64, numPages: p.numPages, scales: p.scales || { 1: 100 }
-        }))
-      };
-      const blob = new Blob([JSON.stringify(exportData)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${state.project.name}.hiroisho.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast("บันทึกไฟล์โปรเจกต์ (.hiroisho.json) สำเร็จ", "success");
-    });
-
-    document.getElementById("inputImportProjectJson").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        await loadProjectIntoWorkspace(data);
-        saveProjectToLocalHistory();
-        showToast("นำเข้าโครงการสำเร็จ", "success");
-      } catch (err) {
-        showToast("ไฟล์โครงการไม่ถูกต้อง", "error");
-      }
-      e.target.value = "";
-    });
-
-    function renderManageSystemsModalList() {
-      const container = document.getElementById("manageSystemsList");
-      container.innerHTML = state.project.systems.map((s, idx) => `
-        <div class="flex items-center gap-1.5 bg-slate-950 p-2 rounded-xl border border-slate-800">
-          <input type="text" data-editsysidx="${idx}" value="${escapeHtml(s)}" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white" />
-          ${state.project.systems.length > 1 ? `<button data-delsysidx="${idx}" class="px-2 py-1 rounded bg-rose-600/80 text-white text-xs">ลบ</button>` : ""}
-        </div>
-      `).join("");
-    }
-    document.getElementById("selectActiveSystem").addEventListener("change", (e) => {
-      state.project.activeSystem = e.target.value;
-    });
-    document.getElementById("btnManageSystems").addEventListener("click", () => {
-      renderManageSystemsModalList();
-      document.getElementById("modalManageSystems").classList.remove("hidden");
-    });
-    document.getElementById("btnCloseManageSystems").addEventListener("click", () => {
-      document.getElementById("modalManageSystems").classList.add("hidden");
-    });
-    document.getElementById("btnAddSystemLater").addEventListener("click", () => {
-      const inp = document.getElementById("inputAddSystemLater");
-      const val = inp.value.trim();
-      if (!val || state.project.systems.includes(val)) return;
-      state.project.systems.push(val);
-      inp.value = "";
-      renderManageSystemsModalList();
-      refreshProjectUI();
-      triggerAutoSave();
-    });
-    document.getElementById("manageSystemsList").addEventListener("change", (e) => {
-      const inp = e.target.closest("[data-editsysidx]");
-      if (!inp) return;
-      const idx = Number(inp.dataset.editsysidx);
-      const oldName = state.project.systems[idx];
-      const newName = inp.value.trim();
-      if (!newName || oldName === newName) return;
-      state.project.systems[idx] = newName;
-      if (state.project.activeSystem === oldName) state.project.activeSystem = newName;
-      state.project.items.forEach(it => { if (it.system === oldName) it.system = newName; });
-      refreshProjectUI();
-      triggerAutoSave();
-      showToast(`เปลี่ยนชื่อระบบเป็น "${newName}" แล้ว`, "success");
-    });
-    document.getElementById("manageSystemsList").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-delsysidx]");
-      if (!btn || state.project.systems.length <= 1) return;
-      const idx = Number(btn.dataset.delsysidx);
-      state.project.systems.splice(idx, 1);
-      if (!state.project.systems.includes(state.project.activeSystem)) {
-        state.project.activeSystem = state.project.systems[0];
-      }
-      renderManageSystemsModalList();
-      refreshProjectUI();
-      triggerAutoSave();
-    });
-
-    // Site Area Setup (Empty by default)
-    function renderAreaModalLists() {
-      const renderList = (arr, listId, key) => {
-        document.getElementById(listId).innerHTML = arr.map((v, i) => `
-          <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded border border-slate-800">
-            <span class="truncate">${escapeHtml(v)}</span>
-            <button data-delarea="${key}" data-idx="${i}" class="text-rose-400 hover:text-rose-300 ml-1">✕</button>
-          </div>
-        `).join("");
-      };
-      renderList(state.project.areas.buildings, "listBuildings", "buildings");
-      renderList(state.project.areas.floors, "listFloors", "floors");
-      renderList(state.project.areas.zones, "listZones", "zones");
-    }
-    document.getElementById("btnOpenAreaSetup").addEventListener("click", () => {
-      renderAreaModalLists();
-      document.getElementById("modalAreaSetup").classList.remove("hidden");
-    });
-    document.getElementById("btnCloseAreaSetup").addEventListener("click", () => {
-      document.getElementById("modalAreaSetup").classList.add("hidden");
-    });
-    const bindAddArea = (btnId, inpId, areaKey, activeKey) => {
-      document.getElementById(btnId).addEventListener("click", () => {
-        const inp = document.getElementById(inpId);
-        const val = inp.value.trim();
-        if (!val) return;
-        if (!state.project.areas[areaKey].includes(val)) {
-          state.project.areas[areaKey].push(val);
-        }
-        state.project.activeArea[activeKey] = val;
-        inp.value = "";
-        renderAreaModalLists();
-        refreshProjectUI();
-        triggerAutoSave();
-      });
-    };
-    bindAddArea("btnAddBuilding", "inputNewBuilding", "buildings", "building");
-    bindAddArea("btnAddFloor", "inputNewFloor", "floors", "floor");
-    bindAddArea("btnAddZone", "inputNewZone", "zones", "zone");
-
-    document.getElementById("modalAreaSetup").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-delarea]");
-      if (!btn) return;
-      const key = btn.dataset.delarea;
-      state.project.areas[key].splice(Number(btn.dataset.idx), 1);
-      renderAreaModalLists();
-      refreshProjectUI();
-      triggerAutoSave();
-    });
-    document.getElementById("selectSiteBuilding").addEventListener("change", (e) => { state.project.activeArea.building = e.target.value; });
-    document.getElementById("selectSiteFloor").addEventListener("change", (e) => { state.project.activeArea.floor = e.target.value; });
-    document.getElementById("selectSiteZone").addEventListener("change", (e) => { state.project.activeArea.zone = e.target.value; });
-
-    let editingCatalogId = null;
-
-    function resetCatalogEditForm() {
-      editingCatalogId = null;
-      ["catInputCategory", "catInputName", "catInputSpec1", "catInputSpec2", "catInputSpec3"].forEach(id => {
-        document.getElementById(id).value = "";
-      });
-      const submitBtn = document.getElementById("btnAddCatalogRow");
-      submitBtn.textContent = "+ เพิ่มรายการ (ตรวจสอบซ้ำอัตโนมัติ)";
-      submitBtn.className = "px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs";
-      document.getElementById("btnCancelEditCatalogRow").classList.add("hidden");
-      refreshMasterDbUI();
-    }
-
-    document.getElementById("btnOpenMasterCatalog").addEventListener("click", () => {
-      resetCatalogEditForm();
-      document.getElementById("modalMasterCatalog").classList.remove("hidden");
-    });
-    document.getElementById("btnCloseMasterCatalog").addEventListener("click", () => {
-      resetCatalogEditForm();
-      document.getElementById("modalMasterCatalog").classList.add("hidden");
-    });
-    document.getElementById("btnCancelEditCatalogRow").addEventListener("click", resetCatalogEditForm);
-    document.getElementById("selectCatalogCategoryFilter").addEventListener("change", refreshMasterDbUI);
-
-    document.getElementById("btnAddCatalogRow").addEventListener("click", async () => {
-      const category = toHalfWidthKatakana(document.getElementById("catInputCategory").value);
-      const name = toHalfWidthKatakana(document.getElementById("catInputName").value);
-      const spec1 = toHalfWidthKatakana(document.getElementById("catInputSpec1").value);
-      const spec2 = toHalfWidthKatakana(document.getElementById("catInputSpec2").value);
-      const spec3 = toHalfWidthKatakana(document.getElementById("catInputSpec3").value);
-
-      if (!name) {
-        showToast("กรุณากรอกชื่ออุปกรณ์ (名称)", "warn");
-        return;
-      }
-
-      if (editingCatalogId) {
-        const dup = state.masterDb.catalog.some(
-          c => c.id !== editingCatalogId && c.category === category && c.name === name && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3
-        );
-        if (dup) {
-          showToast("พบข้อมูลซ้ำกับรายการอื่นในฐานข้อมูลแล้ว", "warn");
-          return;
-        }
-        const target = state.masterDb.catalog.find(c => c.id === editingCatalogId);
-        if (target) {
-          target.category = category;
-          target.name = name;
-          target.spec1 = spec1;
-          target.spec2 = spec2;
-          target.spec3 = spec3;
-
-          // Update already-counted items referencing this catalog entry so Hiroisho summary stays in sync
-          state.project.items.forEach(it => {
-            if (it.kind === "count" && it.equipment && it.equipment.id === editingCatalogId) {
-              it.equipment = { ...target };
-            }
-          });
-          renderPageItemsSidebar();
-          updateSelectedItemInspector();
-          triggerAutoSave();
-        }
-        resetCatalogEditForm();
-        await saveAndSyncMasterDb();
-        showToast("บันทึกการแก้ไขอุปกรณ์และซิงค์ฐานข้อมูลกลางแล้ว", "success");
-        return;
-      }
-
-      const dup = state.masterDb.catalog.some(
-        c => c.category === category && c.name === name && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3
-      );
-      if (dup) {
-        showToast("พบข้อมูลซ้ำในฐานข้อมูลแล้ว (ข้ามการบันทึกซ้ำ)", "warn");
-        return;
-      }
-      state.masterDb.catalog.push({
-        id: `cat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        category, name, spec1, spec2, spec3
-      });
-      resetCatalogEditForm();
-      await saveAndSyncMasterDb();
-      showToast("เพิ่มอุปกรณ์และซิงค์ฐานข้อมูลกลางแล้ว", "success");
-    });
-
-    document.getElementById("masterCatalogTableBody").addEventListener("click", async (e) => {
-      const editBtn = e.target.closest("[data-editcat]");
-      if (editBtn) {
-        const item = state.masterDb.catalog.find(c => c.id === editBtn.dataset.editcat);
-        if (!item) return;
-        editingCatalogId = item.id;
-        document.getElementById("catInputCategory").value = item.category || "";
-        document.getElementById("catInputName").value = item.name || "";
-        document.getElementById("catInputSpec1").value = item.spec1 || "";
-        document.getElementById("catInputSpec2").value = item.spec2 || "";
-        document.getElementById("catInputSpec3").value = item.spec3 || "";
-        const submitBtn = document.getElementById("btnAddCatalogRow");
-        submitBtn.textContent = "💾 บันทึกการแก้ไข";
-        submitBtn.className = "px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs";
-        document.getElementById("btnCancelEditCatalogRow").classList.remove("hidden");
-        refreshMasterDbUI();
-        document.getElementById("catInputName").focus();
-        return;
-      }
-      const btn = e.target.closest("[data-delcat]");
-      if (!btn) return;
-      if (editingCatalogId === btn.dataset.delcat) resetCatalogEditForm();
-      state.masterDb.catalog = state.masterDb.catalog.filter(c => c.id !== btn.dataset.delcat);
-      await saveAndSyncMasterDb();
-    });
-
-    document.getElementById("btnExportCatalogCsv").addEventListener("click", () => {
-      const lines = ["工種/区分,名称,仕様1,仕様2,仕様3"];
-      state.masterDb.catalog.forEach(c => {
-        lines.push([c.category, c.name, c.spec1, c.spec2, c.spec3].map(v => `"${(v || "").replace(/"/g, '""')}"`).join(","));
-      });
-      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "hiroisho_count_catalog.csv";
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-
-    document.getElementById("inputImportCatalogCsv").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const text = await file.text();
-      const rows = text.split(/\r?\n/).map(r => r.trim()).filter(Boolean);
-      let added = 0;
-      for (let i = 0; i < rows.length; i++) {
-        const cols = rows[i].split(",").map(c => c.replace(/^"|"$/g, "").trim());
-        if (i === 0 && (cols[1] === "名称" || cols[0] === "工種/区分")) continue;
-        const category = toHalfWidthKatakana(cols[0] || "");
-        const name = toHalfWidthKatakana(cols[1] || "");
-        const spec1 = toHalfWidthKatakana(cols[2] || "");
-        const spec2 = toHalfWidthKatakana(cols[3] || "");
-        const spec3 = toHalfWidthKatakana(cols[4] || "");
-        if (!name) continue;
-        const dup = state.masterDb.catalog.some(
-          c => c.category === category && c.name === name && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3
-        );
-        if (!dup) {
-          state.masterDb.catalog.push({
-            id: `cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            category, name, spec1, spec2, spec3
-          });
-          added++;
-        }
-      }
-      await saveAndSyncMasterDb();
-      showToast(`นำเข้าอุปกรณ์ใหม่ ${added} รายการ (ข้ามรายการซ้ำอัตโนมัติ)`, "success");
-      e.target.value = "";
-    });
-
-    document.getElementById("btnOpenWireMasterDb").addEventListener("click", () => document.getElementById("modalWireMasterDb").classList.remove("hidden"));
-    document.getElementById("btnCloseWireMasterDb").addEventListener("click", () => document.getElementById("modalWireMasterDb").classList.add("hidden"));
-
-    document.querySelectorAll("[data-addwiredb]").forEach(btn => {
+    document.querySelectorAll("[data-addrackdb]").forEach(btn => {
       btn.addEventListener("click", async () => {
-        const field = btn.dataset.addwiredb;
-        const inpMap = { wireTypes: "inputNewWireTypeDb", wireSizes: "inputNewWireSizeDb", conduitTypes: "inputNewConduitTypeDb" };
+        const field = btn.dataset.addrackdb;
+        const inpMap = { rackSpecs: "inputNewRackSpecDb", rackFittings: "inputNewRackFittingDb" };
         const inp = document.getElementById(inpMap[field]);
         const val = toHalfWidthKatakana(inp.value);
         if (!val) return;
@@ -4238,11 +3772,11 @@
         state.masterDb[field].push(val);
         inp.value = "";
         await saveAndSyncMasterDb();
-        showToast("เพิ่มรายการและซิงค์ Cloud แล้ว", "success");
+        showToast("เพิ่มข้อมูลราง/ข้อต่อและซิงค์ Cloud แล้ว", "success");
       });
     });
 
-    document.getElementById("modalWireMasterDb").addEventListener("click", async (e) => {
+    document.getElementById("modalRackMasterDb").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-delwiredb]");
       if (!btn) return;
       const field = btn.dataset.delwiredb;
@@ -4302,7 +3836,9 @@
         const titles = {
           wireTypes: "เพิ่มชนิดสายไฟใหม่ (電線種別)",
           wireSizes: "เพิ่มขนาดสายไฟใหม่ (サイズ)",
-          conduitTypes: "เพิ่มชนิดท่อใหม่ (管種)"
+          conduitTypes: "เพิ่มชนิดท่อใหม่ (管種)",
+          rackSpecs: "เพิ่มชนิด/ขนาดราง CR ใหม่ (ﾗｯｸ種別)",
+          rackFittings: "เพิ่มข้อต่อราง CR ใหม่ (継手・ﾌｨｯﾃｨﾝｸﾞ)"
         };
         document.getElementById("quickAddModalTitle").textContent = titles[quickAddTargetField] || "เพิ่มรายการใหม่";
         const inp = document.getElementById("quickAddModalInput");
@@ -4322,7 +3858,13 @@
         state.masterDb[quickAddTargetField].push(val);
         await saveAndSyncMasterDb();
       }
-      const selMap = { wireTypes: "selectWireType", wireSizes: "selectWireSize", conduitTypes: "selectConduitType" };
+      const selMap = {
+        wireTypes: "selectWireType",
+        wireSizes: "selectWireSize",
+        conduitTypes: "selectConduitType",
+        rackSpecs: "selectRackSpec",
+        rackFittings: "selectRackFitting"
+      };
       document.getElementById(selMap[quickAddTargetField]).value = val;
       showToast(`เพิ่ม "${val}" และซิงค์ฐานข้อมูลกลางแล้ว`, "success");
     });
@@ -4354,6 +3896,685 @@
       } catch (err) {
         showToast("รูปแบบ JSON ของ Firebase Config ไม่ถูกต้อง", "error");
       }
+    });
+
+    // ==================== 14B. ADDITIONAL MODAL, PDF, PROJECT & ROUTING CONTROLS ====================
+    let pendingScaleCallback = null;
+    function openScaleModal({ title, desc, label, defaultVal, onConfirm }) {
+      document.getElementById("scaleModalTitle").textContent = title;
+      document.getElementById("scaleModalDesc").textContent = desc;
+      document.getElementById("scaleModalLabel").textContent = label;
+      const inp = document.getElementById("scaleModalNumberInput");
+      inp.value = defaultVal || "";
+      pendingScaleCallback = onConfirm;
+      document.getElementById("modalScaleInput").classList.remove("hidden");
+      setTimeout(() => inp.focus(), 50);
+    }
+    document.getElementById("btnCancelScaleModal").addEventListener("click", () => {
+      document.getElementById("modalScaleInput").classList.add("hidden");
+      pendingScaleCallback = null;
+    });
+    document.getElementById("btnConfirmScaleModal").addEventListener("click", () => {
+      const val = parseFloat(document.getElementById("scaleModalNumberInput").value);
+      document.getElementById("modalScaleInput").classList.add("hidden");
+      if (pendingScaleCallback && val > 0) pendingScaleCallback(val);
+      pendingScaleCallback = null;
+    });
+    document.getElementById("scaleModalNumberInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); document.getElementById("btnConfirmScaleModal").click(); }
+      else if (e.key === "Escape") { e.preventDefault(); document.getElementById("btnCancelScaleModal").click(); }
+    });
+
+    let pendingConfirmCallback = null;
+    let pendingExpectedPassword = "";
+    function openConfirmOrPasswordModal({ title, desc, requirePassword = false, expectedPassword = "", onConfirm }) {
+      document.getElementById("pwdConfirmTitle").textContent = title;
+      document.getElementById("pwdConfirmDesc").textContent = desc;
+      const grp = document.getElementById("pwdConfirmInputGroup");
+      const inp = document.getElementById("pwdConfirmInput");
+      inp.value = "";
+      pendingExpectedPassword = expectedPassword || "";
+      pendingConfirmCallback = onConfirm;
+      grp.classList.toggle("hidden", !requirePassword);
+      document.getElementById("modalPasswordConfirm").classList.remove("hidden");
+      if (requirePassword) setTimeout(() => inp.focus(), 50);
+    }
+    const closePwdModal = () => {
+      document.getElementById("modalPasswordConfirm").classList.add("hidden");
+      pendingConfirmCallback = null;
+    };
+    document.getElementById("btnClosePwdConfirm").addEventListener("click", closePwdModal);
+    document.getElementById("btnCancelPwdConfirm").addEventListener("click", closePwdModal);
+    document.getElementById("btnSubmitPwdConfirm").addEventListener("click", () => {
+      const grp = document.getElementById("pwdConfirmInputGroup");
+      if (!grp.classList.contains("hidden")) {
+        const entered = document.getElementById("pwdConfirmInput").value;
+        if (entered !== pendingExpectedPassword) {
+          showToast("รหัสผ่านโครงการไม่ถูกต้อง", "error");
+          return;
+        }
+      }
+      const cb = pendingConfirmCallback;
+      closePwdModal();
+      if (cb) cb();
+    });
+
+    // Sidebar Toggles & Zoom HUD
+    document.getElementById("btnToggleLeftSidebar").addEventListener("click", () => {
+      document.getElementById("leftSidebar").classList.toggle("hidden");
+    });
+    document.getElementById("btnToggleRightSidebar").addEventListener("click", () => {
+      const rs = document.getElementById("rightSidebar");
+      rs.classList.toggle("hidden");
+      rs.classList.toggle("flex");
+    });
+    document.getElementById("btnZoomIn").addEventListener("click", () => {
+      state.zoom = Math.min(6, state.zoom * 1.15);
+      applyCanvasTransform();
+    });
+    document.getElementById("btnZoomOut").addEventListener("click", () => {
+      state.zoom = Math.max(0.2, state.zoom * 0.85);
+      applyCanvasTransform();
+    });
+    document.getElementById("btnZoomFit").addEventListener("click", fitCanvasToViewport);
+
+    document.getElementById("btnOrthoLock").addEventListener("click", () => {
+      state.orthoLock = !state.orthoLock;
+      const btn = document.getElementById("btnOrthoLock");
+      btn.className = state.orthoLock
+        ? "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-sky-600 text-white border border-sky-400"
+        : "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700";
+      btn.querySelector("span:last-child").textContent = state.orthoLock ? "Ortho: เปิด" : "Ortho: ปิด";
+    });
+
+    document.getElementById("btnPalmRejection").addEventListener("click", () => {
+      state.palmRejection = !state.palmRejection;
+      const btn = document.getElementById("btnPalmRejection");
+      btn.className = state.palmRejection
+        ? "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-emerald-600 text-white border border-emerald-400"
+        : "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700";
+      btn.querySelector("span").textContent = state.palmRejection ? "กันฝ่ามือ: เปิด" : "กันฝ่ามือ: ปิด";
+    });
+
+    // Wiring method auto-conduit count
+    document.getElementById("selectWiringMethod").addEventListener("change", updateConduitAutoDefaults);
+
+    // Floating Wire & Riser Bar Buttons
+    document.getElementById("btnWireUndoPoint").addEventListener("click", () => {
+      if (state.activeWirePoints.length > 1) {
+        state.activeWirePoints.pop();
+        positionWireFloatingBarNearPoint(state.activeWirePoints[state.activeWirePoints.length - 1]);
+        renderOverlay();
+      } else {
+        resetRoutingState();
+      }
+    });
+    document.getElementById("btnWireCancelAll").addEventListener("click", resetRoutingState);
+    document.getElementById("btnWireFinishHorizontal").addEventListener("click", finishHorizontalWireOnly);
+    document.getElementById("btnWireSwitchToRiserUp").addEventListener("click", () => {
+      if (state.activeWirePoints.length < 2) {
+        showToast("กรุณาคลิกจุดเดินสายแนวราบอย่างน้อย 2 จุดก่อน", "warn");
+        return;
+      }
+      const lastPt = state.activeWirePoints[state.activeWirePoints.length - 1];
+      enterVerticalRiserPhase(lastPt, "↑", state.activeWirePoints);
+    });
+    document.getElementById("btnWireSwitchToRiserDown").addEventListener("click", () => {
+      if (state.activeWirePoints.length < 2) {
+        showToast("กรุณาคลิกจุดเดินสายแนวราบอย่างน้อย 2 จุดก่อน", "warn");
+        return;
+      }
+      const lastPt = state.activeWirePoints[state.activeWirePoints.length - 1];
+      enterVerticalRiserPhase(lastPt, "↓", state.activeWirePoints);
+    });
+    document.getElementById("btnRiserDirUp").addEventListener("click", () => {
+      state.riserDir = "↑";
+      syncRiserDirectionButtons();
+      renderOverlay();
+    });
+    document.getElementById("btnRiserDirDown").addEventListener("click", () => {
+      state.riserDir = "↓";
+      syncRiserDirectionButtons();
+      renderOverlay();
+    });
+    document.getElementById("quickVerticalPresetInput").addEventListener("input", (e) => {
+      const v = parseFloat(e.target.value);
+      if (v > 0) {
+        state.riserMeters = v;
+        renderOverlay();
+      }
+    });
+    document.getElementById("btnRiserCancel").addEventListener("click", resetRoutingState);
+    document.getElementById("btnRiserCommit").addEventListener("click", commitCurrentVerticalRiser);
+
+    // PDF File Uploads, Drag & Drop, Revision, Page Navigation & Scale
+    document.getElementById("inputPdfFiles").addEventListener("change", (e) => { handlePdfUpload(e.target.files); e.target.value = ""; });
+    document.getElementById("inputPdfFilesCenter").addEventListener("change", (e) => { handlePdfUpload(e.target.files); e.target.value = ""; });
+    workspaceEl.addEventListener("dragover", (e) => e.preventDefault());
+    workspaceEl.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer?.files?.length) handlePdfUpload(e.dataTransfer.files);
+    });
+
+    document.getElementById("inputRevisionPdf").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      const activePdf = getActivePdf();
+      if (!file || !activePdf) {
+        showToast("กรุณาเลือกไฟล์ PDF ที่ต้องการอัปเดต Revision ก่อน", "warn");
+        return;
+      }
+      const buf = await file.arrayBuffer();
+      const base64 = arrayBufferToBase64(buf);
+      const pdfDocObj = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+      activePdf.base64 = base64;
+      activePdf.pdfDocObj = pdfDocObj;
+      activePdf.numPages = pdfDocObj.numPages;
+      activePdf.revision = (activePdf.revision || 1) + 1;
+      refreshProjectUI();
+      await renderCurrentPdfPage();
+      saveProjectToLocalHistory();
+      if (state.roomId && state.isHost) await uploadPdfChunksToRoom(state.roomId, activePdf);
+      showToast(`อัปเดตแบบแก้ไข [Rev.${activePdf.revision}] สำเร็จ โดยคงรายการนับและเดินสายเดิมครบถ้วน`, "success");
+      e.target.value = "";
+    });
+
+    document.getElementById("selectActivePdf").addEventListener("change", async (e) => {
+      state.project.activePdfId = e.target.value;
+      state.project.activePage = 1;
+      resetRoutingState();
+      await renderCurrentPdfPage();
+    });
+    document.getElementById("btnPrevPage").addEventListener("click", async () => {
+      if (state.project.activePage > 1) {
+        state.project.activePage--;
+        resetRoutingState();
+        await renderCurrentPdfPage();
+      }
+    });
+    document.getElementById("btnNextPage").addEventListener("click", async () => {
+      const pdf = getActivePdf();
+      if (pdf && state.project.activePage < pdf.numPages) {
+        state.project.activePage++;
+        resetRoutingState();
+        await renderCurrentPdfPage();
+      }
+    });
+    document.getElementById("selectPageScale").addEventListener("change", (e) => {
+      if (e.target.value === "custom") {
+        openScaleModal({
+          title: "กำหนดมาตราส่วนเอง (1 : X)",
+          desc: "กรอกตัวเลขมาตราส่วนสำหรับหน้านี้ เช่น 75 สำหรับ 1:75",
+          label: "ตัวเลขมาตราส่วน (เช่น 75, 125, 500)",
+          defaultVal: String(getCurrentPageScale()),
+          onConfirm: (val) => setCurrentPageScale(val)
+        });
+      } else {
+        setCurrentPageScale(parseFloat(e.target.value));
+      }
+    });
+    document.getElementById("btnCalibrate2Pt").addEventListener("click", () => {
+      if (!getActivePdf()) return;
+      state.calibrating2Pt = !state.calibrating2Pt;
+      state.calibPoints = [];
+      const btn = document.getElementById("btnCalibrate2Pt");
+      btn.classList.toggle("bg-amber-500", state.calibrating2Pt);
+      btn.classList.toggle("text-slate-950", state.calibrating2Pt);
+      if (state.calibrating2Pt) showToast("คลิกจุดอ้างอิงที่ 1 และจุดที่ 2 บนแบบแปลน", "info");
+      renderOverlay();
+    });
+
+    // Startup Project Modal & Systems Management
+    let tempNewSystems = [];
+    function renderNewSystemsChips() {
+      const container = document.getElementById("newProjectSystemsChips");
+      if (tempNewSystems.length === 0) {
+        container.innerHTML = `<span class="text-[11px] text-slate-500 italic">พิมพ์ชื่อระบบงานด้านบนแล้วกด "+ เพิ่ม" (เพิ่มได้หลายระบบ)</span>`;
+        return;
+      }
+      container.innerHTML = tempNewSystems.map((s, idx) => `
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold">
+          ${escapeHtml(s)}
+          <button type="button" data-rmnewsys="${idx}" class="text-rose-400 hover:text-rose-300 ml-1">✕</button>
+        </span>
+      `).join("");
+    }
+    document.getElementById("btnAddNewSystemTag").addEventListener("click", () => {
+      const inp = document.getElementById("newSystemNameInput");
+      const val = inp.value.trim();
+      if (!val) return;
+      if (!tempNewSystems.includes(val)) tempNewSystems.push(val);
+      inp.value = "";
+      renderNewSystemsChips();
+    });
+    document.getElementById("newProjectSystemsChips").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-rmnewsys]");
+      if (!btn) return;
+      tempNewSystems.splice(Number(btn.dataset.rmnewsys), 1);
+      renderNewSystemsChips();
+    });
+    document.getElementById("btnCreateProjectSubmit").addEventListener("click", async () => {
+      const name = document.getElementById("newProjectNameInput").value.trim();
+      const pwd = document.getElementById("newProjectPasswordInput").value;
+      if (!name) {
+        showToast("กรุณากรอกชื่อโครงการ (Project Name)", "warn");
+        return;
+      }
+      const systems = tempNewSystems.length > 0 ? [...tempNewSystems] : ["強電"];
+      await loadProjectIntoWorkspace({
+        id: `proj_${Date.now()}`,
+        name,
+        password: pwd,
+        systems,
+        activeSystem: systems[0],
+        areas: { buildings: [], floors: [], zones: [] },
+        activeArea: { building: "", floor: "", zone: "" },
+        pdfs: [],
+        items: []
+      });
+      tempNewSystems = [];
+      renderNewSystemsChips();
+      saveProjectToLocalHistory();
+      showToast(`สร้างโครงการ "${name}" เรียบร้อย`, "success");
+    });
+
+    document.getElementById("btnOpenProjects").addEventListener("click", () => {
+      renderSavedProjectsTable();
+      document.getElementById("modalProjects").classList.remove("hidden");
+    });
+    document.getElementById("btnCloseProjectModal").addEventListener("click", () => {
+      document.getElementById("modalProjects").classList.add("hidden");
+    });
+    document.getElementById("savedProjectsTableBody").addEventListener("click", async (e) => {
+      const openBtn = e.target.closest("[data-openproj]");
+      if (openBtn) {
+        const proj = getSavedProjectsList().find(p => p.id === openBtn.dataset.openproj);
+        if (proj) await loadProjectIntoWorkspace(proj);
+        return;
+      }
+      const delBtn = e.target.closest("[data-delproj]");
+      if (delBtn) {
+        const proj = getSavedProjectsList().find(p => p.id === delBtn.dataset.delproj);
+        if (!proj) return;
+        openConfirmOrPasswordModal({
+          title: proj.password ? "โครงการนี้ถูกล็อกด้วยรหัสผ่าน" : "ยืนยันการลบโครงการ",
+          desc: `ต้องการลบโครงการ "${proj.name}" ออกจากรายการที่บันทึกไว้ใช่หรือไม่?`,
+          requirePassword: Boolean(proj.password),
+          expectedPassword: proj.password || "",
+          onConfirm: () => {
+            const remaining = getSavedProjectsList().filter(p => p.id !== proj.id);
+            localStorage.setItem("hiroisho_saved_projects", JSON.stringify(remaining));
+            renderSavedProjectsTable();
+            showToast(`ลบโครงการ "${proj.name}" เรียบร้อย`, "info");
+          }
+        });
+      }
+    });
+
+    document.getElementById("btnSaveProjectJson").addEventListener("click", () => {
+      saveProjectToLocalHistory();
+      const exportData = {
+        ...state.project,
+        pdfs: state.project.pdfs.map(p => ({
+          id: p.id, name: p.name, revision: p.revision || 1, base64: p.base64, numPages: p.numPages, scales: p.scales || { 1: 100 }
+        }))
+      };
+      const blob = new Blob([JSON.stringify(exportData)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${state.project.name}.hiroisho.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("บันทึกไฟล์ .hiroisho.json เรียบร้อย", "success");
+    });
+
+    document.getElementById("inputImportProjectJson").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        await loadProjectIntoWorkspace(parsed);
+        saveProjectToLocalHistory();
+        showToast("นำเข้าไฟล์โครงการสำเร็จ", "success");
+      } catch (err) {
+        showToast("ไฟล์ .hiroisho.json ไม่ถูกต้อง", "error");
+      }
+      e.target.value = "";
+    });
+
+    document.getElementById("selectActiveSystem").addEventListener("change", (e) => {
+      state.project.activeSystem = e.target.value;
+      triggerAutoSave();
+    });
+
+    function renderManageSystemsList() {
+      const list = document.getElementById("manageSystemsList");
+      list.innerHTML = state.project.systems.map((sys, idx) => `
+        <div class="flex items-center gap-1.5 bg-slate-950 p-2 rounded-xl border border-slate-800">
+          <input type="text" data-editsysidx="${idx}" value="${escapeHtml(sys)}" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white" />
+          ${state.project.systems.length > 1 ? `<button data-delsysidx="${idx}" class="px-2 py-1 rounded bg-rose-600/80 text-white text-xs">ลบ</button>` : ""}
+        </div>
+      `).join("");
+    }
+    document.getElementById("btnManageSystems").addEventListener("click", () => {
+      renderManageSystemsList();
+      document.getElementById("modalManageSystems").classList.remove("hidden");
+    });
+    document.getElementById("btnCloseManageSystems").addEventListener("click", () => {
+      document.getElementById("modalManageSystems").classList.add("hidden");
+    });
+    document.getElementById("btnAddSystemLater").addEventListener("click", () => {
+      const inp = document.getElementById("inputAddSystemLater");
+      const val = inp.value.trim();
+      if (!val || state.project.systems.includes(val)) return;
+      state.project.systems.push(val);
+      state.project.activeSystem = val;
+      inp.value = "";
+      renderManageSystemsList();
+      refreshProjectUI();
+      triggerAutoSave();
+    });
+    document.getElementById("manageSystemsList").addEventListener("change", (e) => {
+      const inp = e.target.closest("[data-editsysidx]");
+      if (!inp) return;
+      const idx = Number(inp.dataset.editsysidx);
+      const oldName = state.project.systems[idx];
+      const newName = inp.value.trim();
+      if (!newName || oldName === newName) return;
+      state.project.systems[idx] = newName;
+      if (state.project.activeSystem === oldName) state.project.activeSystem = newName;
+      state.project.items.forEach(it => { if (it.system === oldName) it.system = newName; });
+      refreshProjectUI();
+      triggerAutoSave();
+    });
+    document.getElementById("manageSystemsList").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-delsysidx]");
+      if (!btn) return;
+      const idx = Number(btn.dataset.delsysidx);
+      state.project.systems.splice(idx, 1);
+      renderManageSystemsList();
+      refreshProjectUI();
+      triggerAutoSave();
+    });
+
+    // Site Area Setup Modal
+    function renderAreaListsModal() {
+      const renderCol = (arr, elId, type) => {
+        document.getElementById(elId).innerHTML = arr.map((val, idx) => `
+          <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded border border-slate-800">
+            <span class="truncate text-white">${escapeHtml(val)}</span>
+            <button data-delarea="${type}" data-idx="${idx}" class="text-rose-400 hover:text-rose-300 ml-1">✕</button>
+          </div>
+        `).join("");
+      };
+      renderCol(state.project.areas.buildings, "listBuildings", "buildings");
+      renderCol(state.project.areas.floors, "listFloors", "floors");
+      renderCol(state.project.areas.zones, "listZones", "zones");
+    }
+    document.getElementById("btnOpenAreaSetup").addEventListener("click", () => {
+      renderAreaListsModal();
+      document.getElementById("modalAreaSetup").classList.remove("hidden");
+    });
+    document.getElementById("btnCloseAreaSetup").addEventListener("click", () => {
+      document.getElementById("modalAreaSetup").classList.add("hidden");
+    });
+    const addAreaValue = (type, inpId, activeKey) => {
+      const inp = document.getElementById(inpId);
+      const val = inp.value.trim();
+      if (!val) return;
+      if (!state.project.areas[type].includes(val)) state.project.areas[type].push(val);
+      state.project.activeArea[activeKey] = val;
+      inp.value = "";
+      renderAreaListsModal();
+      refreshProjectUI();
+      triggerAutoSave();
+    };
+    document.getElementById("btnAddBuilding").addEventListener("click", () => addAreaValue("buildings", "inputNewBuilding", "building"));
+    document.getElementById("btnAddFloor").addEventListener("click", () => addAreaValue("floors", "inputNewFloor", "floor"));
+    document.getElementById("btnAddZone").addEventListener("click", () => addAreaValue("zones", "inputNewZone", "zone"));
+    document.getElementById("modalAreaSetup").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-delarea]");
+      if (!btn) return;
+      state.project.areas[btn.dataset.delarea].splice(Number(btn.dataset.idx), 1);
+      renderAreaListsModal();
+      refreshProjectUI();
+      triggerAutoSave();
+    });
+    document.getElementById("selectSiteBuilding").addEventListener("change", (e) => { state.project.activeArea.building = e.target.value; triggerAutoSave(); });
+    document.getElementById("selectSiteFloor").addEventListener("change", (e) => { state.project.activeArea.floor = e.target.value; triggerAutoSave(); });
+    document.getElementById("selectSiteZone").addEventListener("change", (e) => { state.project.activeArea.zone = e.target.value; triggerAutoSave(); });
+
+    // Master Catalog Modal (Add / Edit / Delete / CSV)
+    function resetCatalogEditForm() {
+      editingCatalogId = null;
+      ["catInputCategory", "catInputName", "catInputSpec1", "catInputSpec2", "catInputSpec3"].forEach(id => {
+        document.getElementById(id).value = "";
+      });
+      document.getElementById("btnAddCatalogRow").textContent = "+ เพิ่มรายการ (ตรวจสอบซ้ำอัตโนมัติ)";
+      document.getElementById("btnCancelEditCatalogRow").classList.add("hidden");
+      refreshMasterDbUI();
+    }
+    document.getElementById("selectCatalogCategoryFilter").addEventListener("change", refreshMasterDbUI);
+    document.getElementById("btnOpenMasterCatalog").addEventListener("click", () => document.getElementById("modalMasterCatalog").classList.remove("hidden"));
+    document.getElementById("btnCloseMasterCatalog").addEventListener("click", () => { resetCatalogEditForm(); document.getElementById("modalMasterCatalog").classList.add("hidden"); });
+    document.getElementById("btnCancelEditCatalogRow").addEventListener("click", resetCatalogEditForm);
+
+    document.getElementById("btnAddCatalogRow").addEventListener("click", async () => {
+      const category = toHalfWidthKatakana(document.getElementById("catInputCategory").value);
+      const name = toHalfWidthKatakana(document.getElementById("catInputName").value);
+      const spec1 = toHalfWidthKatakana(document.getElementById("catInputSpec1").value);
+      const spec2 = toHalfWidthKatakana(document.getElementById("catInputSpec2").value);
+      const spec3 = toHalfWidthKatakana(document.getElementById("catInputSpec3").value);
+      if (!name) {
+        showToast("กรุณากรอกชื่ออุปกรณ์ (名称)", "warn");
+        return;
+      }
+      if (editingCatalogId) {
+        const target = state.masterDb.catalog.find(c => c.id === editingCatalogId);
+        if (target) {
+          Object.assign(target, { category, name, spec1, spec2, spec3 });
+          state.project.items.forEach(it => {
+            if (it.kind === "count" && it.equipment?.id === editingCatalogId) {
+              it.equipment = { ...target };
+            }
+          });
+        }
+        resetCatalogEditForm();
+        await saveAndSyncMasterDb();
+        renderPageItemsSidebar();
+        showToast("แก้ไขข้อมูลอุปกรณ์และซิงค์ Cloud เรียบร้อย", "success");
+        return;
+      }
+      const dup = state.masterDb.catalog.some(c =>
+        c.category === category && c.name === name && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3
+      );
+      if (dup) {
+        showToast("มีรายการอุปกรณ์และสเปคนี้ในฐานข้อมูลแล้ว", "warn");
+        return;
+      }
+      state.masterDb.catalog.push({
+        id: `cat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        category, name, spec1, spec2, spec3
+      });
+      resetCatalogEditForm();
+      await saveAndSyncMasterDb();
+      showToast("เพิ่มอุปกรณ์ใหม่และซิงค์ขึ้น Cloud เรียบร้อย", "success");
+    });
+
+    document.getElementById("masterCatalogTableBody").addEventListener("click", async (e) => {
+      const editBtn = e.target.closest("[data-editcat]");
+      if (editBtn) {
+        const row = state.masterDb.catalog.find(c => c.id === editBtn.dataset.editcat);
+        if (!row) return;
+        editingCatalogId = row.id;
+        document.getElementById("catInputCategory").value = row.category || "";
+        document.getElementById("catInputName").value = row.name || "";
+        document.getElementById("catInputSpec1").value = row.spec1 || "";
+        document.getElementById("catInputSpec2").value = row.spec2 || "";
+        document.getElementById("catInputSpec3").value = row.spec3 || "";
+        document.getElementById("btnAddCatalogRow").textContent = "💾 บันทึกการแก้ไข";
+        document.getElementById("btnCancelEditCatalogRow").classList.remove("hidden");
+        refreshMasterDbUI();
+        return;
+      }
+      const delBtn = e.target.closest("[data-delcat]");
+      if (delBtn) {
+        state.masterDb.catalog = state.masterDb.catalog.filter(c => c.id !== delBtn.dataset.delcat);
+        await saveAndSyncMasterDb();
+      }
+    });
+
+    document.getElementById("btnExportCatalogCsv").addEventListener("click", () => {
+      const lines = ["工種/区分,名称,仕様1,仕様2,仕様3"];
+      for (const c of state.masterDb.catalog) {
+        lines.push([c.category, c.name, c.spec1, c.spec2, c.spec3].map(v => `"${String(v || "").replace(/"/g, '""')}"`).join(","));
+      }
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "hiroisho_count_catalog.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("inputImportCatalogCsv").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const rows = (await file.text()).split(/\r?\n/).map(r => r.trim()).filter(Boolean);
+      let added = 0;
+      for (let i = 0; i < rows.length; i++) {
+        const cols = rows[i].split(",").map(c => c.replace(/^"|"$/g, "").trim());
+        if (i === 0 && (cols[1] === "名称" || cols[0] === "工種/区分")) continue;
+        const category = toHalfWidthKatakana(cols[0] || "");
+        const name = toHalfWidthKatakana(cols[1] || "");
+        const spec1 = toHalfWidthKatakana(cols[2] || "");
+        const spec2 = toHalfWidthKatakana(cols[3] || "");
+        const spec3 = toHalfWidthKatakana(cols[4] || "");
+        if (!name) continue;
+        const dup = state.masterDb.catalog.some(c =>
+          c.category === category && c.name === name && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3
+        );
+        if (!dup) {
+          state.masterDb.catalog.push({ id: `cat_${Date.now()}_${added}`, category, name, spec1, spec2, spec3 });
+          added++;
+        }
+      }
+      await saveAndSyncMasterDb();
+      showToast(`นำเข้าอุปกรณ์ใหม่ ${added} รายการ (ข้ามข้อมูลซ้ำอัตโนมัติ)`, "success");
+      e.target.value = "";
+    });
+
+    // Wire & Conduit Master DB Modal
+    document.getElementById("btnOpenWireMasterDb").addEventListener("click", () => document.getElementById("modalWireMasterDb").classList.remove("hidden"));
+    document.getElementById("btnCloseWireMasterDb").addEventListener("click", () => document.getElementById("modalWireMasterDb").classList.add("hidden"));
+    document.querySelectorAll("[data-addwiredb]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const field = btn.dataset.addwiredb;
+        const inpMap = { wireTypes: "inputNewWireTypeDb", wireSizes: "inputNewWireSizeDb", conduitTypes: "inputNewConduitTypeDb" };
+        const inp = document.getElementById(inpMap[field]);
+        const val = toHalfWidthKatakana(inp.value);
+        if (!val) return;
+        if (state.masterDb[field].includes(val)) {
+          showToast("มีรายการนี้อยู่แล้ว", "warn");
+          return;
+        }
+        state.masterDb[field].push(val);
+        inp.value = "";
+        await saveAndSyncMasterDb();
+      });
+    });
+    document.getElementById("modalWireMasterDb").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-delwiredb]");
+      if (!btn) return;
+      state.masterDb[btn.dataset.delwiredb] = state.masterDb[btn.dataset.delwiredb].filter(v => v !== btn.dataset.val);
+      await saveAndSyncMasterDb();
+    });
+
+    // Hiroisho Modal & Collab Modal Buttons
+    document.getElementById("btnOpenHiroisho").addEventListener("click", () => {
+      renderHiroishoModalTables();
+      document.getElementById("modalHiroisho").classList.remove("hidden");
+    });
+    document.getElementById("btnCloseHiroisho").addEventListener("click", () => document.getElementById("modalHiroisho").classList.add("hidden"));
+    document.getElementById("selectHiroishoSystemFilter").addEventListener("change", renderHiroishoModalTables);
+
+    document.getElementById("btnOpenCollab").addEventListener("click", () => {
+      updateCollabRoomUI();
+      document.getElementById("modalCollab").classList.remove("hidden");
+    });
+    document.getElementById("btnCloseCollab").addEventListener("click", () => document.getElementById("modalCollab").classList.add("hidden"));
+    document.getElementById("btnJoinRoom").addEventListener("click", () => {
+      joinRoomByCode(
+        document.getElementById("joinRoomCodeInput").value,
+        document.getElementById("collabUserNameInput").value
+      );
+    });
+    document.getElementById("btnStartupJoinRoom").addEventListener("click", () => {
+      joinRoomByCode(
+        document.getElementById("startupJoinRoomCodeInput").value,
+        document.getElementById("startupJoinUserNameInput").value
+      );
+    });
+    document.getElementById("btnCopyRoomCode").addEventListener("click", () => {
+      if (!state.roomId) return;
+      const tmp = document.createElement("textarea");
+      tmp.value = state.roomId;
+      document.body.appendChild(tmp);
+      tmp.select();
+      document.execCommand("copy");
+      document.body.removeChild(tmp);
+      showToast(`คัดลอกรหัสห้อง ${state.roomId} แล้ว`, "success");
+    });
+    document.getElementById("btnCopyRoomLink").addEventListener("click", () => {
+      if (!state.roomId) return;
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", state.roomId);
+      const tmp = document.createElement("textarea");
+      tmp.value = url.toString();
+      document.body.appendChild(tmp);
+      tmp.select();
+      document.execCommand("copy");
+      document.body.removeChild(tmp);
+      showToast("คัดลอกลิงก์แชร์ห้องลงคลิปบอร์ดแล้ว", "success");
+    });
+    document.getElementById("btnCloseOrLeaveRoom").addEventListener("click", async () => {
+      if (!state.roomId || !fbDb) { leaveLocalRoomCleanup(); return; }
+      const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", state.roomId);
+      try {
+        if (state.isHost) {
+          await updateDoc(roomRef, { status: "closed" });
+          showToast("ปิดห้องแชร์เรียบร้อยแล้ว", "info");
+        } else if (state.user) {
+          const snap = await getDoc(roomRef);
+          if (snap.exists()) {
+            const members = { ...(snap.data().members || {}) };
+            delete members[state.user.uid];
+            await updateDoc(roomRef, { members });
+          }
+          showToast("ออกจากห้องแชร์แล้ว", "info");
+        }
+      } catch (err) {
+        console.warn("Close/leave room error:", err);
+      }
+      leaveLocalRoomCleanup();
+    });
+    document.getElementById("collabMembersList").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-kickuid]");
+      if (!btn || !state.isHost || !state.roomId || !fbDb) return;
+      const kickUid = btn.dataset.kickuid;
+      const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", state.roomId);
+      const snap = await getDoc(roomRef);
+      if (snap.exists()) {
+        const members = { ...(snap.data().members || {}) };
+        delete members[kickUid];
+        await updateDoc(roomRef, { members });
+        showToast("นำผู้ร่วมงานออกจากห้องแล้ว", "info");
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      if (state.basePdfWidth > 0) renderOverlay();
     });
 
     // ==================== 15. INITIALIZATION ====================
