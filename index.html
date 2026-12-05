@@ -549,16 +549,18 @@
               <option value="google/gemini-3.8-flash"></option>
               <option value="google/gemini-2.5-flash"></option>
               <option value="google/gemini-2.5-pro"></option>
-              <option value="gemini-2.5-flash"></option>
-              <option value="gpt-4o"></option>
               <option value="anthropic/claude-sonnet-4"></option>
+              <option value="openai/gpt-4o"></option>
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gpt-4o"></option>
             </datalist>
             <button id="btnSaveOpenRouterConfig" type="button" class="shrink-0 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]">บันทึก</button>
           </div>
         </div>
       </div>
 
-      <!-- Compact Blueprint Action Bar (Quick Vision Tools without blocking canvas) -->
+      <!-- Blueprint Action Bar (Quick Vision Tools without blocking canvas) -->
       <div class="p-2 border-b border-slate-800 bg-slate-950/80 space-y-1.5 shrink-0">
         <div class="flex items-center gap-1">
           <select id="selectAiTargetEquipment" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-white font-gothic" title="อุปกรณ์เป้าหมายสำหรับให้นับ"></select>
@@ -568,6 +570,18 @@
           <button id="btnAiFullPageCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-200 font-semibold text-[11px]" title="สแกนนับทั้งหน้า">
             📄 ทั้งหน้า
           </button>
+        </div>
+        <!-- AI Auto-Route Wire / Conduit Controls -->
+        <div class="flex items-center justify-between gap-1 bg-sky-950/40 px-2 py-1 rounded-lg border border-sky-500/30">
+          <span class="text-[10px] text-sky-300 font-semibold truncate">〰️ เดินสาย/ท่อ (ตามสเปคแถบซ้าย)</span>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="btnAiStartRegionWire" type="button" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px]" title="ลากกรอบเลือกโซนให้ AI ลากเส้นเดินสายไฟ/ท่อตามแนวเส้นในแบบแปลน">
+              〰️ ลากสายโซน
+            </button>
+            <button id="btnAiFullPageWire" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-sky-500/40 text-sky-200 font-semibold text-[10px]" title="ให้ AI สแกนลากเส้นเดินสายไฟทั้งหน้า">
+              📄 ลากทั้งหน้า
+            </button>
+          </div>
         </div>
         <div class="flex flex-wrap items-center gap-1">
           <button id="btnAiStartRegionLegend" type="button" class="px-2 py-1 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-white font-semibold text-[10px]" title="ลากกรอบสแกนตาราง Legend เข้าฐานข้อมูล">
@@ -580,7 +594,7 @@
             🔍 เช็กตกหล่น/ชื่อตรง Legend
           </button>
           <button id="btnAiUndoLastBatch" type="button" class="hidden px-2 py-1 rounded-lg bg-rose-900/80 hover:bg-rose-800 text-rose-200 font-semibold text-[10px]">
-            ↩ ลบจุด AI (<span id="aiLastBatchCount">0</span>)
+            ↩ ลบรายการ AI (<span id="aiLastBatchCount">0</span>)
           </button>
         </div>
         <!-- Legend Reference Image Option for Accurate Auto-Counting -->
@@ -2616,7 +2630,11 @@
       state.aiRegionMode = null; // null | 'autocount' | 'legend' | 'legendref' | 'snapchat'
       state.aiRegionStartNorm = null;
       state.aiRegionCurrentNorm = null;
-      // Project & Multi-System State
+      hideWireFloatingBar();
+      renderOverlay();
+    }
+
+    function syncRiserDirectionButtons() {
       const isUp = state.riserDir === "↑";
       document.getElementById("btnRiserDirUp").className = isUp
         ? "px-2 py-1.5 rounded-lg bg-sky-600 text-white text-[11px] font-bold flex items-center justify-center gap-1"
@@ -3152,6 +3170,8 @@
         openAiChatDrawer();
         if (completedMode === "autocount") {
           runAiAutoCount(box);
+        } else if (completedMode === "autowire") {
+          runAiAutoWire(box);
         } else if (completedMode === "legend") {
           runAiLegendScan(box);
         } else if (completedMode === "legendref") {
@@ -5918,6 +5938,7 @@
       state.aiRegionCurrentNorm = null;
       const bannerTexts = {
         autocount: "🤖 ลากกรอบคลุมโซนที่ต้องการให้ AI นับอุปกรณ์",
+        autowire: "〰️ ลากกรอบคลุมโซนเส้นเดินสาย/ท่อที่ต้องการให้ AI ลากเส้นถอดปริมาณ",
         legend: "🤖 ลากกรอบคลุมตาราง Legend บนแบบแปลนเพื่อดึงเข้าฐานข้อมูล",
         legendref: "🎯 ลากกรอบคลุมตาราง Legend เพื่อใช้เป็นภาพอ้างอิงเทียบสัญลักษณ์",
         snapchat: "✂️ ลากกรอบแคปภาพโซนที่ต้องการส่งเข้าช่องแชต AI"
@@ -6129,6 +6150,127 @@
       }
     }
 
+    async function runAiAutoWire(normBox = null) {
+      const pdf = getActivePdf();
+      if (!pdf) {
+        showToast("กรุณาเปิดไฟล์ PDF ก่อนใช้งาน", "warn");
+        return;
+      }
+      const box = normBox || { xMin: 0, yMin: 0, xMax: 1, yMax: 1 };
+      const targetCropUrl = captureBlueprintCropDataUrl(box);
+      if (!targetCropUrl) return;
+
+      const wireSideType = document.getElementById("selectWireSideType")?.value || "一般";
+      const circuitName = toHalfWidthKatakana(document.getElementById("inputWireCircuitName")?.value || "");
+      const wireType = document.getElementById("selectWireType")?.value || "VV-F";
+      const wireSize = document.getElementById("selectWireSize")?.value || "1.6-2C";
+      const wireCount = Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10));
+      const wiringMethod = document.getElementById("selectWiringMethod")?.value || "ｺ";
+      const conduitMethod = document.getElementById("selectConduitMethod")?.value || "ｲ";
+      const conduitType = document.getElementById("selectConduitType")?.value || "E19";
+      const conduitCount = Math.max(0, parseInt(document.getElementById("inputConduitCount")?.value || "0", 10));
+
+      const specSummary = `${wireType} ${wireSize} (${wireCount}本) / ${formatWireMethodTag(wiringMethod, conduitMethod)}${conduitCount > 0 ? ` / ${conduitType} (${conduitCount}本)` : ""}`;
+      appendAiChatBubble("user", `〰️ ช่วยลากเส้นเดินสาย/ท่อ: ${specSummary} (${normBox ? "เฉพาะโซนที่เลือก" : "ทั้งหน้า"})`);
+      const loadingBubble = appendAiChatBubble("assistant", `⏳ กำลังวิเคราะห์แนวเส้นเดินสาย/ท่อบนแบบแปลน...`);
+
+      try {
+        const reply = await callCustomVisionAi({
+          imageDataUrls: [targetCropUrl],
+          systemPrompt:
+            "You are a precision Japanese electrical CAD blueprint estimator (電気設備拾い出し). " +
+            "Analyze the provided electrical plan image and trace the electrical wiring / conduit routing lines connecting panels, junction boxes, switches, outlets, and lighting fixtures. " +
+            "Return ONLY valid JSON with this exact schema: " +
+            '{"routes":[{"label":"brief route description","points":[{"x":0.1,"y":0.2},{"x":0.5,"y":0.2}]}],"note":"brief summary in Thai/Japanese"} ' +
+            "Rules: " +
+            "1) Each route must be an ordered polyline array of vertices (x, y) normalized between 0.0 and 1.0 relative to the provided image (0,0 top-left, 1,1 bottom-right). " +
+            "2) Follow orthogonal / architectural CAD wiring paths accurately along the drawn lines/arcs between devices. " +
+            "3) Exclude title block borders, dimension lines, and wall outlines that are not electrical wiring routes.",
+          userPrompt:
+            `Target Cable/Conduit Spec: ${specSummary}${circuitName ? ` (Circuit: ${circuitName})` : ""}\n` +
+            `Trace all electrical wiring/conduit polyline paths visible in this blueprint area and return their ordered vertex coordinates.`
+        });
+
+        const parsed = extractJsonFromAiReply(reply);
+        const routes = Array.isArray(parsed.routes) ? parsed.routes : [];
+        if (routes.length === 0) {
+          loadingBubble.textContent = `⚠️ ไม่พบแนวเส้นเดินสายไฟในพื้นที่ที่เลือก\n${parsed.note || ""}`;
+          return;
+        }
+
+        const createdIds = [];
+        let totalAddedMeters = 0;
+
+        for (const r of routes) {
+          if (!Array.isArray(r.points) || r.points.length < 2) continue;
+          const mappedPts = [];
+          for (const p of r.points) {
+            const rx = Math.min(1, Math.max(0, Number(p.x)));
+            const ry = Math.min(1, Math.max(0, Number(p.y)));
+            if (Number.isNaN(rx) || Number.isNaN(ry)) continue;
+            mappedPts.push({
+              x: box.xMin + rx * (box.xMax - box.xMin),
+              y: box.yMin + ry * (box.yMax - box.yMin)
+            });
+          }
+          if (mappedPts.length < 2) continue;
+
+          const hMeters = calcPolylineHorizontalMeters(mappedPts);
+          if (hMeters <= 0.01) continue;
+
+          const newItem = {
+            id: `wire_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            kind: "wire",
+            system: state.project.activeSystem,
+            pdfId: pdf.id,
+            page: state.project.activePage,
+            points: mappedPts,
+            wireSideType,
+            circuitName,
+            wireType,
+            wireSize,
+            wireCount,
+            wiringMethod,
+            conduitMethod,
+            conduitType,
+            conduitCount,
+            horizontalLength: hMeters,
+            verticalLength: 0,
+            verticalDir: "↑",
+            color: state.selectedColor,
+            area: { ...state.project.activeArea },
+            createdByUid: state.user?.uid || "local",
+            createdByName: `${state.userName} (AI)`
+          };
+          state.project.items.push(newItem);
+          createdIds.push(newItem.id);
+          totalAddedMeters += hMeters;
+          if (state.roomId && fbDb && state.user) syncSingleItemToRoom(newItem);
+        }
+
+        if (createdIds.length === 0) {
+          loadingBubble.textContent = `⚠️ ไม่สามารถสร้างเส้นเดินสายที่ถูกต้องได้\n${parsed.note || ""}`;
+          return;
+        }
+
+        aiAssistantState.lastAutoCountIds = createdIds;
+        document.getElementById("aiLastBatchCount").textContent = String(createdIds.length);
+        document.getElementById("btnAiUndoLastBatch").classList.remove("hidden");
+
+        renderOverlay();
+        renderPageItemsSidebar();
+        await saveProjectToLocalHistory();
+        loadingBubble.textContent = `✅ ลากเส้นเดินสาย "${specSummary}" สำเร็จ ${createdIds.length} เส้น (รวมแนวราบ ${totalAddedMeters.toFixed(2)} m)\n${parsed.note || ""}`;
+        showToast(`AI ลากเส้นเดินสาย ${createdIds.length} เส้น (${totalAddedMeters.toFixed(2)}m)`, "success");
+      } catch (err) {
+        console.error("AI AutoWire error:", err);
+        if (loadingBubble.parentElement) {
+          loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        }
+        loadingBubble.textContent = `❌ ไม่สำเร็จ: ${err.message}`;
+      }
+    }
+
     async function runAiLegendScan(normBox) {
       const imgDataUrl = captureBlueprintCropDataUrl(normBox);
       if (!imgDataUrl) return;
@@ -6245,6 +6387,8 @@
 
     document.getElementById("btnAiStartRegionCount").addEventListener("click", () => enterAiRegionSelectionMode("autocount"));
     document.getElementById("btnAiFullPageCount").addEventListener("click", () => runAiAutoCount(null));
+    document.getElementById("btnAiStartRegionWire").addEventListener("click", () => enterAiRegionSelectionMode("autowire"));
+    document.getElementById("btnAiFullPageWire").addEventListener("click", () => runAiAutoWire(null));
     document.getElementById("btnAiStartRegionLegend").addEventListener("click", () => enterAiRegionSelectionMode("legend"));
     document.getElementById("btnAiSetLegendRef").addEventListener("click", () => enterAiRegionSelectionMode("legendref"));
     document.getElementById("btnAiClearLegendRef").addEventListener("click", () => {
