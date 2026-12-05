@@ -500,6 +500,118 @@
         <div class="text-center text-slate-500 py-6 text-[11px]">ยังไม่มีรายการถอดแบบในหน้านี้</div>
       </div>
     </aside>
+
+    <!-- RIGHT COLLAPSIBLE AI CHAT DRAWER (Compact & Non-Blocking like Page Items Drawer) -->
+    <aside id="aiChatDrawer" class="hidden w-72 sm:w-80 bg-slate-950/95 border-l border-purple-500/40 flex-col shrink-0 z-20 overflow-hidden text-xs">
+      <!-- Drawer Header -->
+      <div class="px-2.5 py-2 border-b border-slate-800 flex items-center justify-between bg-slate-950 shrink-0">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="text-sm">🤖</span>
+          <span class="font-bold text-purple-300 truncate">ผู้ช่วย AI ถอดแบบ</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="btnToggleAiApiSettings" type="button" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px]" title="ตั้งค่า API Provider / Endpoint / Key">
+            ⚙️ API
+          </button>
+          <button id="btnClearAiChat" type="button" class="p-1 rounded-lg hover:bg-slate-800 text-slate-400" title="ล้างประวัติแชต">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="btnCloseAiChatDrawer" type="button" class="p-1 rounded-lg hover:bg-slate-800 text-slate-400" title="ซ่อนหน้าต่างผู้ช่วย AI">
+            <i data-lucide="panel-right-close" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Collapsible Multi-Provider / Custom API Configuration Panel -->
+      <div id="aiApiSettingsPanel" class="hidden p-2.5 border-b border-slate-800 bg-slate-900/95 space-y-2 shrink-0">
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">ผู้ให้บริการ AI (Provider)</label>
+          <select id="selectAiProvider" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-purple-200 font-semibold">
+            <option value="openrouter">OpenRouter (https://openrouter.ai/api/v1)</option>
+            <option value="openai">OpenAI (https://api.openai.com/v1)</option>
+            <option value="gemini">Google Gemini (Native / OpenAI Compat)</option>
+            <option value="custom">Custom Endpoint (กำหนด URL เอง)</option>
+          </select>
+        </div>
+        <div id="aiCustomEndpointGroup" class="hidden">
+          <label class="block text-[10px] text-slate-400 mb-0.5">Base URL / Chat Completions Endpoint *</label>
+          <input type="text" id="inputAiCustomEndpoint" placeholder="https://api.example.com/v1/chat/completions" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-sky-300 font-mono focus:border-purple-400 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">API Key * (เก็บในเบราว์เซอร์ของคุณเท่านั้น)</label>
+          <input type="password" id="inputOpenRouterApiKey" placeholder="sk-... / AIza..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-purple-200 font-mono focus:border-purple-400 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">ชื่อโมเดล (Model ID - พิมพ์เองหรือเลือก)</label>
+          <div class="flex gap-1">
+            <input type="text" id="inputAiModelName" list="aiModelSuggestions" placeholder="เช่น google/gemini-2.5-flash" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-amber-300 font-mono focus:border-purple-400 focus:outline-none" />
+            <datalist id="aiModelSuggestions">
+              <option value="google/gemini-2.5-flash"></option>
+              <option value="google/gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash"></option>
+              <option value="gpt-4o"></option>
+              <option value="anthropic/claude-sonnet-4"></option>
+            </datalist>
+            <button id="btnSaveOpenRouterConfig" type="button" class="shrink-0 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]">บันทึก</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Blueprint Action Bar (Quick Vision Tools without blocking canvas) -->
+      <div class="p-2 border-b border-slate-800 bg-slate-950/80 space-y-1.5 shrink-0">
+        <div class="flex items-center gap-1">
+          <select id="selectAiTargetEquipment" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-white font-gothic" title="อุปกรณ์เป้าหมายสำหรับให้นับ"></select>
+          <button id="btnAiStartRegionCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]" title="ลากกรอบเลือกโซนให้นับอุปกรณ์">
+            🔲 นับโซน
+          </button>
+          <button id="btnAiFullPageCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-200 font-semibold text-[11px]" title="สแกนนับทั้งหน้า">
+            📄 ทั้งหน้า
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1">
+          <button id="btnAiStartRegionLegend" type="button" class="px-2 py-1 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-white font-semibold text-[10px]" title="ลากกรอบสแกนตาราง Legend เข้าฐานข้อมูล">
+            📥 สแกน Legend
+          </button>
+          <button type="button" data-aiprompt="สรุปรายการหมายเหตุ (特記事項) และสเปคท่อ/สายไฟที่ระบุในแบบแปลนหน้านี้ให้หน่อย" class="ai-quick-prompt px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]">
+            📋 อ่านสเปคในแบบ
+          </button>
+          <button type="button" data-aiprompt="ตรวจสอบรายการที่ถอดแบบไปแล้วในหน้านี้ เทียบกับแบบแปลนว่ามีจุดไหนน่าจะตกหล่นบ้าง" class="ai-quick-prompt px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]">
+            🔍 เช็กตกหล่น
+          </button>
+          <button id="btnAiUndoLastBatch" type="button" class="hidden px-2 py-1 rounded-lg bg-rose-900/80 hover:bg-rose-800 text-rose-200 font-semibold text-[10px]">
+            ↩ ลบจุด AI (<span id="aiLastBatchCount">0</span>)
+          </button>
+        </div>
+        <!-- Compact Scanned Legend Save Strip -->
+        <div id="aiLegendPreviewBox" class="hidden p-1.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 flex items-center justify-between gap-1.5">
+          <span id="aiLegendPreviewSummary" class="text-[10px] text-emerald-200 truncate">พบ 0 รายการ</span>
+          <button id="btnAiSaveScannedLegend" type="button" class="shrink-0 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px]">
+            💾 บันทึกลงฐานข้อมูล
+          </button>
+        </div>
+      </div>
+
+      <!-- Chat Conversation Messages Area -->
+      <div id="aiChatMessagesList" class="flex-1 overflow-y-auto p-2.5 space-y-2 text-xs">
+        <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-[11px] leading-relaxed">
+          สวัสดีครับ! พิมพ์ถามเกี่ยวกับแบบแปลนหน้านี้ หรือใช้ปุ่มด้านบนเพื่อให้นับอุปกรณ์และสแกน Legend ได้เลยครับ (กด <b class="text-purple-300">⚙️ API</b> เพื่อตั้งค่า Provider / Custom Endpoint)
+        </div>
+      </div>
+
+      <!-- Bottom Chat Input Bar -->
+      <div class="p-2 border-t border-slate-800 bg-slate-950 shrink-0 space-y-1.5">
+        <label class="flex items-center gap-1.5 text-[10px] text-slate-400 cursor-pointer select-none">
+          <input type="checkbox" id="chkAiAttachBlueprint" checked class="rounded bg-slate-800 border-slate-600 text-purple-500 focus:ring-0" />
+          <span>แนบภาพแบบแปลนหน้าปัจจุบันไปกับข้อความ</span>
+        </label>
+        <div class="flex items-end gap-1.5">
+          <textarea id="inputAiQaPrompt" rows="2" placeholder="พิมพ์พูดคุยกับ AI..." class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white resize-none focus:border-purple-400 focus:outline-none"></textarea>
+          <button id="btnAiSendQa" type="button" class="shrink-0 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs">
+            ส่ง
+          </button>
+        </div>
+      </div>
+    </aside>
   </div>
 
   <!-- ==================== MODALS ==================== -->
@@ -1116,130 +1228,6 @@
       <div class="flex justify-end gap-2">
         <button id="btnCancelPwdConfirm" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">ยกเลิก</button>
         <button id="btnSubmitPwdConfirm" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs">ยืนยันการลบ</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 12. OPENROUTER AI ASSISTANT MODAL -->
-  <div id="modalAiAssistant" class="hidden fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-    <div class="bg-slate-900 border border-purple-500/50 rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-950">
-        <div class="flex items-center gap-2">
-          <span class="text-lg">🤖</span>
-          <div>
-            <h3 class="text-sm font-bold text-purple-300">ผู้ช่วย AI ถอดแบบไฟฟ้าอัจฉริยะ (OpenRouter Vision AI)</h3>
-            <p class="text-[11px] text-slate-400">ช่วยนับจำนวนอุปกรณ์บนแบบแปลน, สแกน Legend เข้าฐานข้อมูล และวิเคราะห์สเปคงาน</p>
-          </div>
-        </div>
-        <button id="btnCloseAiAssistant" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
-        <!-- OpenRouter API Key & Model Config -->
-        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">OpenRouter API Key * (เก็บในเบราว์เซอร์ของคุณเท่านั้น)</label>
-              <input type="password" id="inputOpenRouterApiKey" placeholder="sk-or-v1-..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-purple-200 font-mono focus:border-purple-400 focus:outline-none" />
-            </div>
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">เลือกโมเดล Vision AI (รองรับอ่านรูปภาพ/PDF)</label>
-              <div class="flex gap-1.5">
-                <select id="selectOpenRouterModel" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono">
-                  <option value="google/gemini-2.5-flash">google/gemini-2.5-flash (เร็ว & แม่นยำ)</option>
-                  <option value="google/gemini-2.5-pro">google/gemini-2.5-pro (ละเอียดสูง)</option>
-                  <option value="anthropic/claude-sonnet-4">anthropic/claude-sonnet-4</option>
-                  <option value="openai/gpt-4o">openai/gpt-4o</option>
-                  <option value="custom">กำหนดชื่อโมเดลเอง...</option>
-                </select>
-                <button id="btnSaveOpenRouterConfig" type="button" class="shrink-0 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold">บันทึก</button>
-              </div>
-              <input type="text" id="inputCustomOpenRouterModel" placeholder="ระบุ Model ID เช่น qwen/qwen2.5-vl-72b-instruct" class="hidden mt-1.5 w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-amber-300 font-mono" />
-            </div>
-          </div>
-        </div>
-
-        <!-- Mode Tabs -->
-        <div class="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
-          <button type="button" data-aitab="autocount" class="ai-tab-btn py-1.5 px-2 rounded-lg bg-purple-600 text-white font-bold text-center">📍 ช่วยนับอุปกรณ์ในแบบ</button>
-          <button type="button" data-aitab="legend" class="ai-tab-btn py-1.5 px-2 rounded-lg text-slate-300 hover:bg-slate-800 font-semibold text-center">📥 สแกน Legend / ตาราง</button>
-          <button type="button" data-aitab="qa" class="ai-tab-btn py-1.5 px-2 rounded-lg text-slate-300 hover:bg-slate-800 font-semibold text-center">💬 ถาม-ตอบ & ตรวจแบบ</button>
-        </div>
-
-        <!-- TAB 1: AI Auto-Count -->
-        <div id="aiTabPanelAutocount" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
-          <div class="text-slate-300 leading-relaxed">
-            เลือกอุปกรณ์ที่ต้องการนับจากฐานข้อมูล (หรือพิมพ์ชื่อสัญลักษณ์) แล้วให้ AI ช่วยตรวจหาตำแหน่งและปักหมุดจุดนับลงบนแบบแปลนหน้าปัจจุบันอัตโนมัติ
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">อุปกรณ์เป้าหมาย (ผูกกับฐานข้อมูลกลาง)</label>
-              <select id="selectAiTargetEquipment" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-gothic"></select>
-            </div>
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">คำอธิบายสัญลักษณ์เพิ่มเติม (ถ้ามี)</label>
-              <input type="text" id="inputAiSymbolHint" placeholder="เช่น วงกลมทึบ DL, เต้ารับคู่ 2P15A ET" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-gothic" />
-            </div>
-          </div>
-          <div class="flex flex-wrap items-center gap-2 pt-1">
-            <button id="btnAiStartRegionCount" type="button" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold flex items-center gap-1.5">
-              <span>🔲</span> ลากกรอบเลือกโซนบนแบบให้นับ (แม่นยำสูงสุด)
-            </button>
-            <button id="btnAiFullPageCount" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-200 font-semibold flex items-center gap-1.5">
-              <span>📄</span> สแกนนับทั้งหน้าปัจจุบัน
-            </button>
-            <button id="btnAiUndoLastBatch" type="button" class="hidden px-3 py-2 rounded-xl bg-rose-900/70 hover:bg-rose-800 text-rose-200 font-semibold">
-              ↩ ลบจุดที่ AI ปักล่าสุด (<span id="aiLastBatchCount">0</span>)
-            </button>
-          </div>
-        </div>
-
-        <!-- TAB 2: AI Legend / Spec Scanner -->
-        <div id="aiTabPanelLegend" class="hidden p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
-          <div class="text-slate-300 leading-relaxed">
-            ลากกรอบคลุม <b>ตารางสัญลักษณ์ (凡例表)</b> หรือ <b>ตารางโหลด (分電盤結線図)</b> เพื่อให้ AI แยกหมวดอุปกรณ์ ชื่อ สเปค (`仕様1-3`) ชนิดสาย/ท่อ เป็น <b>半角カタカナ</b> และบันทึกลงฐานข้อมูลกลางทันที
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button id="btnAiStartRegionLegend" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5">
-              <span>🔲</span> ลากกรอบคลุมตาราง Legend บนแบบแปลน
-            </button>
-            <button id="btnAiSaveScannedLegend" type="button" class="hidden px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">
-              💾 บันทึกรายการที่สแกนได้เข้าฐานข้อมูลกลาง
-            </button>
-          </div>
-          <div id="aiLegendPreviewBox" class="hidden overflow-x-auto border border-slate-800 rounded-xl">
-            <table class="w-full text-left border-collapse text-xs font-gothic">
-              <thead>
-                <tr class="bg-slate-950 text-slate-400 border-b border-slate-800">
-                  <th class="py-1.5 px-2">ประเภท</th>
-                  <th class="py-1.5 px-2">工種 / กลุ่ม</th>
-                  <th class="py-1.5 px-2">名称 / รายการ</th>
-                  <th class="py-1.5 px-2">仕様1</th>
-                  <th class="py-1.5 px-2">仕様2 / 3</th>
-                </tr>
-              </thead>
-              <tbody id="aiLegendPreviewBody" class="divide-y divide-slate-800"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- TAB 3: AI Blueprint Q&A & Audit -->
-        <div id="aiTabPanelQa" class="hidden p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" data-aiprompt="สรุปรายการหมายเหตุ (特記事項) และสเปคท่อ/สายไฟที่ระบุในแบบแปลนหน้านี้ให้หน่อย" class="ai-quick-prompt px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]">📋 อ่านหมายเหตุ & สเปคท่อ/สาย</button>
-            <button type="button" data-aiprompt="ตรวจสอบรายการที่ถอดแบบไปแล้วในหน้านี้ เทียบกับแบบแปลนว่ามีจุดไหนน่าจะตกหล่นหรือควรตรวจสอบเพิ่มบ้าง" class="ai-quick-prompt px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]">🔍 ตรวจสอบจุดตกหล่นเทียบยอดที่นับแล้ว</button>
-          </div>
-          <div class="flex gap-2">
-            <input type="text" id="inputAiQaPrompt" placeholder="พิมพ์คำถามเกี่ยวกับแบบแปลนหน้านี้..." class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-purple-400 focus:outline-none" />
-            <button id="btnAiSendQa" type="button" class="shrink-0 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold">ส่งคำถาม</button>
-          </div>
-        </div>
-
-        <!-- AI Status & Output Log -->
-        <div id="aiStatusLogBox" class="hidden p-3 rounded-xl bg-slate-950 border border-purple-500/30 space-y-1.5">
-          <div id="aiStatusHeader" class="font-bold text-purple-300 flex items-center gap-1.5">⏳ กำลังประมวลผล...</div>
-          <div id="aiStatusOutputText" class="text-slate-200 whitespace-pre-wrap leading-relaxed font-gothic"></div>
-        </div>
       </div>
     </div>
   </div>
@@ -3083,7 +3071,7 @@
           showToast("กรอบที่ลากเล็กเกินไป กรุณาลากคลุมพื้นที่ให้กว้างขึ้น", "warn");
           return;
         }
-        document.getElementById("modalAiAssistant").classList.remove("hidden");
+        openAiChatDrawer();
         if (completedMode === "autocount") {
           runAiAutoCount(box);
         } else if (completedMode === "legend") {
@@ -4985,6 +4973,11 @@
     });
     document.getElementById("btnToggleRightSidebar").addEventListener("click", () => {
       const rs = document.getElementById("rightSidebar");
+      const willOpen = rs.classList.contains("hidden");
+      if (willOpen) {
+        document.getElementById("aiChatDrawer").classList.add("hidden");
+        document.getElementById("aiChatDrawer").classList.remove("flex");
+      }
       rs.classList.toggle("hidden");
       rs.classList.toggle("flex");
     });
@@ -5598,27 +5591,47 @@
       if (state.basePdfWidth > 0) renderOverlay();
     });
 
-    // ==================== 14D. OPENROUTER AI ASSISTANT ENGINE ====================
+    // ==================== 14D. MULTI-PROVIDER AI ASSISTANT CHAT DRAWER ====================
+    const AI_PROVIDER_ENDPOINTS = {
+      openrouter: "https://openrouter.ai/api/v1/chat/completions",
+      openai: "https://api.openai.com/v1/chat/completions",
+      gemini: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    };
+
     const aiAssistantState = {
+      provider: localStorage.getItem("hiroisho_ai_provider") || "openrouter",
+      customEndpoint: localStorage.getItem("hiroisho_ai_custom_endpoint") || "",
       apiKey: localStorage.getItem("hiroisho_openrouter_key") || "",
       model: localStorage.getItem("hiroisho_openrouter_model") || "google/gemini-2.5-flash",
+      chatHistory: [],
       lastAutoCountIds: [],
       scannedLegendRows: []
     };
 
-    function initAiAssistantUI() {
-      document.getElementById("inputOpenRouterApiKey").value = aiAssistantState.apiKey;
-      const sel = document.getElementById("selectOpenRouterModel");
-      const customInp = document.getElementById("inputCustomOpenRouterModel");
-      const stdModels = [...sel.options].map(o => o.value).filter(v => v !== "custom");
-      if (stdModels.includes(aiAssistantState.model)) {
-        sel.value = aiAssistantState.model;
-        customInp.classList.add("hidden");
-      } else {
-        sel.value = "custom";
-        customInp.value = aiAssistantState.model;
-        customInp.classList.remove("hidden");
+    function openAiChatDrawer() {
+      initAiAssistantUI();
+      document.getElementById("rightSidebar").classList.add("hidden");
+      document.getElementById("rightSidebar").classList.remove("flex");
+      const drawer = document.getElementById("aiChatDrawer");
+      drawer.classList.remove("hidden");
+      drawer.classList.add("flex");
+      if (!aiAssistantState.apiKey) {
+        document.getElementById("aiApiSettingsPanel").classList.remove("hidden");
       }
+    }
+
+    function closeAiChatDrawer() {
+      const drawer = document.getElementById("aiChatDrawer");
+      drawer.classList.add("hidden");
+      drawer.classList.remove("flex");
+    }
+
+    function initAiAssistantUI() {
+      document.getElementById("selectAiProvider").value = aiAssistantState.provider;
+      document.getElementById("inputAiCustomEndpoint").value = aiAssistantState.customEndpoint;
+      document.getElementById("aiCustomEndpointGroup").classList.toggle("hidden", aiAssistantState.provider !== "custom");
+      document.getElementById("inputOpenRouterApiKey").value = aiAssistantState.apiKey;
+      document.getElementById("inputAiModelName").value = aiAssistantState.model;
       syncAiEquipmentSelect();
     }
 
@@ -5627,20 +5640,26 @@
       if (!sel) return;
       const mainSel = document.getElementById("selectCountEquipment");
       sel.innerHTML = state.masterDb.catalog.map(c => {
-        const label = [c.category ? `[${c.category}]` : "", c.name, c.spec1, c.spec2, c.spec3].filter(Boolean).join(" / ");
+        const label = [c.category ? `[${c.category}]` : "", c.name, c.spec1].filter(Boolean).join(" / ");
         return `<option value="${c.id}">${escapeHtml(label)}</option>`;
       }).join("");
       if (mainSel && mainSel.value) sel.value = mainSel.value;
     }
 
-    function setAiStatusOutput(headerText, bodyText = "", isError = false) {
-      const box = document.getElementById("aiStatusLogBox");
-      const head = document.getElementById("aiStatusHeader");
-      const body = document.getElementById("aiStatusOutputText");
-      box.classList.remove("hidden");
-      head.className = isError ? "font-bold text-rose-400 flex items-center gap-1.5" : "font-bold text-purple-300 flex items-center gap-1.5";
-      head.textContent = headerText;
-      body.textContent = bodyText;
+    function appendAiChatBubble(role, text, isError = false) {
+      const list = document.getElementById("aiChatMessagesList");
+      const bubble = document.createElement("div");
+      if (role === "user") {
+        bubble.className = "ml-6 p-2.5 rounded-xl bg-purple-600/25 border border-purple-500/40 text-purple-100 whitespace-pre-wrap leading-relaxed";
+      } else if (isError) {
+        bubble.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+      } else {
+        bubble.className = "mr-3 p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 whitespace-pre-wrap leading-relaxed font-gothic";
+      }
+      bubble.textContent = text;
+      list.appendChild(bubble);
+      list.scrollTop = list.scrollHeight;
+      return bubble;
     }
 
     function captureBlueprintCropDataUrl(normBox = null) {
@@ -5670,17 +5689,17 @@
         return;
       }
       if (!aiAssistantState.apiKey) {
-        showToast("กรุณากรอก OpenRouter API Key และกดบันทึกก่อน", "warn");
+        document.getElementById("aiApiSettingsPanel").classList.remove("hidden");
+        showToast("กรุณากรอก API Key และกดบันทึกก่อน", "warn");
         return;
       }
       resetRoutingState();
       state.aiRegionMode = mode;
       state.aiRegionStartNorm = null;
       state.aiRegionCurrentNorm = null;
-      document.getElementById("modalAiAssistant").classList.add("hidden");
       document.getElementById("aiRegionBannerText").textContent = mode === "autocount"
-        ? "🤖 ลากกรอบสี่เหลี่ยมคลุมโซนที่ต้องการให้ AI นับอุปกรณ์"
-        : "🤖 ลากกรอบสี่เหลี่ยมคลุมตารางสัญลักษณ์ (Legend) บนแบบแปลน";
+        ? "🤖 ลากกรอบคลุมโซนที่ต้องการให้ AI นับอุปกรณ์"
+        : "🤖 ลากกรอบคลุมตาราง Legend บนแบบแปลน";
       document.getElementById("aiRegionBanner").classList.remove("hidden");
       renderOverlay();
     }
@@ -5693,37 +5712,49 @@
       renderOverlay();
     }
 
-    async function callOpenRouterVision({ systemPrompt, userPrompt, imageDataUrl }) {
+    async function callCustomVisionAi({ systemPrompt, userPrompt, imageDataUrl, history = [] }) {
       const apiKey = aiAssistantState.apiKey.trim();
-      if (!apiKey) throw new Error("กรุณากรอก OpenRouter API Key ก่อนใช้งาน");
-      const model = aiAssistantState.model.trim() || "google/gemini-2.5-flash";
+      if (!apiKey) throw new Error("กรุณากรอก API Key ในเมนู ⚙️ API ก่อนใช้งาน");
 
+      let endpointUrl = AI_PROVIDER_ENDPOINTS[aiAssistantState.provider] || AI_PROVIDER_ENDPOINTS.openrouter;
+      if (aiAssistantState.provider === "custom") {
+        const rawUrl = aiAssistantState.customEndpoint.trim();
+        if (!rawUrl) throw new Error("กรุณากรอก Custom Endpoint URL ในเมนู ⚙️ API");
+        endpointUrl = rawUrl.endsWith("/chat/completions")
+          ? rawUrl
+          : `${rawUrl.replace(/\/+$/, "")}/chat/completions`;
+      }
+
+      const model = aiAssistantState.model.trim() || "google/gemini-2.5-flash";
       const userContent = [{ type: "text", text: userPrompt }];
       if (imageDataUrl) {
         userContent.push({ type: "image_url", image_url: { url: imageDataUrl } });
       }
 
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const messages = [
+        { role: "system", content: systemPrompt },
+        ...history.slice(-6),
+        { role: "user", content: userContent }
+      ];
+
+      const headers = {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      };
+      if (aiAssistantState.provider === "openrouter") {
+        headers["HTTP-Referer"] = window.location.href;
+        headers["X-Title"] = "Hiroisho Pro Electrical Takeoff";
+      }
+
+      const res = await fetch(endpointUrl, {
         method: "POST",
-        headers: {
-          "Authorization": `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": window.location.href,
-          "X-Title": "Hiroisho Pro Electrical Takeoff"
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.1,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userContent }
-          ]
-        })
+        headers,
+        body: JSON.stringify({ model, temperature: 0.15, messages })
       });
 
       if (!res.ok) {
         const errBody = await res.text();
-        throw new Error(`OpenRouter API (${res.status}): ${errBody.slice(0, 220)}`);
+        throw new Error(`AI API (${res.status}): ${errBody.slice(0, 220)}`);
       }
       const data = await res.json();
       const content = data?.choices?.[0]?.message?.content;
@@ -5756,13 +5787,13 @@
       const eq = state.masterDb.catalog.find(c => c.id === eqId) || {
         id: "custom", category: "一般", name: "ｳｫｰﾙｺﾝｾﾝﾄ", spec1: "", spec2: "", spec3: ""
       };
-      const hint = document.getElementById("inputAiSymbolHint").value.trim();
-      const targetDesc = [eq.category, eq.name, eq.spec1, eq.spec2, eq.spec3, hint].filter(Boolean).join(" / ");
+      const targetDesc = [eq.category, eq.name, eq.spec1, eq.spec2, eq.spec3].filter(Boolean).join(" / ");
 
-      setAiStatusOutput(`⏳ AI กำลังตรวจจับสัญลักษณ์ "${eq.name}" บนแบบแปลน...`, "โปรดรอสักครู่...");
+      appendAiChatBubble("user", `📍 ช่วยนับอุปกรณ์: ${eq.name} (${normBox ? "เฉพาะโซนที่เลือก" : "ทั้งหน้า"})`);
+      const loadingBubble = appendAiChatBubble("assistant", `⏳ กำลังตรวจจับสัญลักษณ์ "${eq.name}"...`);
 
       try {
-        const reply = await callOpenRouterVision({
+        const reply = await callCustomVisionAi({
           imageDataUrl: imgDataUrl,
           systemPrompt:
             "You are an expert Japanese electrical CAD blueprint takeoff assistant (電気設備拾い出し). " +
@@ -5776,7 +5807,7 @@
         const parsed = extractJsonFromAiReply(reply);
         const pts = Array.isArray(parsed.points) ? parsed.points : [];
         if (pts.length === 0) {
-          setAiStatusOutput(`⚠️ AI ไม่พบสัญลักษณ์ "${eq.name}" ในพื้นที่ที่เลือก`, parsed.note || reply, true);
+          loadingBubble.textContent = `⚠️ ไม่พบสัญลักษณ์ "${eq.name}" ในพื้นที่ที่เลือก\n${parsed.note || ""}`;
           return;
         }
 
@@ -5815,24 +5846,23 @@
         renderOverlay();
         renderPageItemsSidebar();
         await saveProjectToLocalHistory();
-        setAiStatusOutput(
-          `✅ AI ปักหมุดนับ "${eq.name}" สำเร็จ ${createdIds.length} จุด!`,
-          `${parsed.note || "สามารถตรวจสอบ ขยับป้าย หรือกดปุ่มลบจุดที่ AI ปักล่าสุดได้ทันที"}`
-        );
+        loadingBubble.textContent = `✅ ปักหมุดนับ "${eq.name}" สำเร็จ ${createdIds.length} จุด\n${parsed.note || ""}`;
         showToast(`AI ปักหมุดนับ "${eq.name}" จำนวน ${createdIds.length} จุด`, "success");
       } catch (err) {
         console.error("AI AutoCount error:", err);
-        setAiStatusOutput("❌ การตรวจจับด้วย AI ไม่สำเร็จ", err.message, true);
+        loadingBubble.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        loadingBubble.textContent = `❌ ไม่สำเร็จ: ${err.message}`;
       }
     }
 
     async function runAiLegendScan(normBox) {
       const imgDataUrl = captureBlueprintCropDataUrl(normBox);
       if (!imgDataUrl) return;
-      setAiStatusOutput("⏳ AI กำลังอ่านตารางสัญลักษณ์ (Legend) และแปลงเป็นฐานข้อมูล...", "โปรดรอสักครู่...");
+      appendAiChatBubble("user", "📥 สแกนตาราง Legend ในโซนที่เลือก");
+      const loadingBubble = appendAiChatBubble("assistant", "⏳ กำลังอ่านตารางสัญลักษณ์ (Legend)...");
 
       try {
-        const reply = await callOpenRouterVision({
+        const reply = await callCustomVisionAi({
           imageDataUrl: imgDataUrl,
           systemPrompt:
             "You are an expert Japanese electrical estimator (電気設備積算). Extract all equipment symbols, cables, or conduits from this legend/schedule crop. " +
@@ -5845,7 +5875,7 @@
         const parsed = extractJsonFromAiReply(reply);
         const rows = Array.isArray(parsed.items) ? parsed.items : [];
         if (rows.length === 0) {
-          setAiStatusOutput("⚠️ ไม่พบรายการอุปกรณ์หรือสายไฟในกรอบที่เลือก", reply, true);
+          loadingBubble.textContent = "⚠️ ไม่พบรายการอุปกรณ์หรือสายไฟในกรอบที่เลือก";
           return;
         }
 
@@ -5868,62 +5898,67 @@
           };
         });
 
-        const tbody = document.getElementById("aiLegendPreviewBody");
-        tbody.innerHTML = aiAssistantState.scannedLegendRows.map(r => {
-          if (r.kind === "wire") {
-            return `<tr class="hover:bg-slate-800/40"><td class="py-1.5 px-2 text-sky-400">สาย/ท่อ</td><td class="py-1.5 px-2">-</td><td class="py-1.5 px-2 font-bold text-white">${escapeHtml(r.wireType)}</td><td class="py-1.5 px-2">${escapeHtml(r.wireSize)}</td><td class="py-1.5 px-2">${escapeHtml(r.conduitType)}</td></tr>`;
-          }
-          return `<tr class="hover:bg-slate-800/40"><td class="py-1.5 px-2 text-amber-400">อุปกรณ์</td><td class="py-1.5 px-2">${escapeHtml(r.category)}</td><td class="py-1.5 px-2 font-bold text-white">${escapeHtml(r.name)}</td><td class="py-1.5 px-2">${escapeHtml(r.spec1)}</td><td class="py-1.5 px-2">${escapeHtml([r.spec2, r.spec3].filter(Boolean).join(" / "))}</td></tr>`;
-        }).join("");
+        const previewLines = aiAssistantState.scannedLegendRows.slice(0, 12).map((r, idx) =>
+          r.kind === "wire"
+            ? `${idx + 1}. [สาย/ท่อ] ${r.wireType} ${r.wireSize} ${r.conduitType}`
+            : `${idx + 1}. [${r.category}] ${r.name} ${r.spec1}`
+        ).join("\n");
 
+        document.getElementById("aiLegendPreviewSummary").textContent = `สแกนพบ ${aiAssistantState.scannedLegendRows.length} รายการ`;
         document.getElementById("aiLegendPreviewBox").classList.remove("hidden");
-        document.getElementById("btnAiSaveScannedLegend").classList.remove("hidden");
-        setAiStatusOutput(`✅ สแกนพบ ${aiAssistantState.scannedLegendRows.length} รายการ`, "ตรวจสอบตารางด้านบน แล้วกด 'บันทึกรายการที่สแกนได้เข้าฐานข้อมูลกลาง'");
+        loadingBubble.textContent = `✅ สแกนพบ ${aiAssistantState.scannedLegendRows.length} รายการ:\n${previewLines}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อเพิ่มเข้าระบบ`;
       } catch (err) {
         console.error("AI Legend scan error:", err);
-        setAiStatusOutput("❌ สแกน Legend ไม่สำเร็จ", err.message, true);
+        loadingBubble.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        loadingBubble.textContent = `❌ สแกน Legend ไม่สำเร็จ: ${err.message}`;
       }
     }
 
     document.getElementById("btnOpenAiAssistant").addEventListener("click", () => {
-      initAiAssistantUI();
-      document.getElementById("modalAiAssistant").classList.remove("hidden");
+      const drawer = document.getElementById("aiChatDrawer");
+      if (drawer.classList.contains("hidden")) openAiChatDrawer();
+      else closeAiChatDrawer();
     });
-    document.getElementById("btnCloseAiAssistant").addEventListener("click", () => {
-      document.getElementById("modalAiAssistant").classList.add("hidden");
+    document.getElementById("btnCloseAiChatDrawer").addEventListener("click", closeAiChatDrawer);
+    document.getElementById("btnToggleAiApiSettings").addEventListener("click", () => {
+      document.getElementById("aiApiSettingsPanel").classList.toggle("hidden");
+    });
+    document.getElementById("btnClearAiChat").addEventListener("click", () => {
+      aiAssistantState.chatHistory = [];
+      document.getElementById("aiChatMessagesList").innerHTML = `
+        <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-[11px] leading-relaxed">
+          ล้างประวัติการสนทนาแล้ว พิมพ์คำถามใหม่ได้เลยครับ
+        </div>
+      `;
     });
     document.getElementById("btnCancelAiRegion").addEventListener("click", exitAiRegionSelectionMode);
 
-    document.getElementById("selectOpenRouterModel").addEventListener("change", (e) => {
-      document.getElementById("inputCustomOpenRouterModel").classList.toggle("hidden", e.target.value !== "custom");
+    document.getElementById("selectAiProvider").addEventListener("change", (e) => {
+      const prov = e.target.value;
+      document.getElementById("aiCustomEndpointGroup").classList.toggle("hidden", prov !== "custom");
+      const modelInp = document.getElementById("inputAiModelName");
+      if (prov === "openai" && modelInp.value.startsWith("google/")) modelInp.value = "gpt-4o";
+      else if (prov === "gemini" && modelInp.value.includes("/")) modelInp.value = "gemini-2.5-flash";
+      else if (prov === "openrouter" && !modelInp.value.includes("/")) modelInp.value = "google/gemini-2.5-flash";
     });
 
     document.getElementById("btnSaveOpenRouterConfig").addEventListener("click", () => {
+      const provider = document.getElementById("selectAiProvider").value;
+      const customEndpoint = document.getElementById("inputAiCustomEndpoint").value.trim();
       const key = document.getElementById("inputOpenRouterApiKey").value.trim();
-      const selVal = document.getElementById("selectOpenRouterModel").value;
-      const model = selVal === "custom"
-        ? (document.getElementById("inputCustomOpenRouterModel").value.trim() || "google/gemini-2.5-flash")
-        : selVal;
+      const model = document.getElementById("inputAiModelName").value.trim() || "google/gemini-2.5-flash";
+
+      aiAssistantState.provider = provider;
+      aiAssistantState.customEndpoint = customEndpoint;
       aiAssistantState.apiKey = key;
       aiAssistantState.model = model;
+
+      localStorage.setItem("hiroisho_ai_provider", provider);
+      localStorage.setItem("hiroisho_ai_custom_endpoint", customEndpoint);
       localStorage.setItem("hiroisho_openrouter_key", key);
       localStorage.setItem("hiroisho_openrouter_model", model);
-      showToast("บันทึกการตั้งค่า OpenRouter AI เรียบร้อย", "success");
-    });
-
-    document.querySelectorAll(".ai-tab-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const tab = btn.dataset.aitab;
-        document.querySelectorAll(".ai-tab-btn").forEach(b => {
-          const active = b.dataset.aitab === tab;
-          b.className = active
-            ? "ai-tab-btn py-1.5 px-2 rounded-lg bg-purple-600 text-white font-bold text-center"
-            : "ai-tab-btn py-1.5 px-2 rounded-lg text-slate-300 hover:bg-slate-800 font-semibold text-center";
-        });
-        document.getElementById("aiTabPanelAutocount").classList.toggle("hidden", tab !== "autocount");
-        document.getElementById("aiTabPanelLegend").classList.toggle("hidden", tab !== "legend");
-        document.getElementById("aiTabPanelQa").classList.toggle("hidden", tab !== "qa");
-      });
+      document.getElementById("aiApiSettingsPanel").classList.add("hidden");
+      showToast("บันทึกการตั้งค่า AI เรียบร้อย", "success");
     });
 
     document.getElementById("btnAiStartRegionCount").addEventListener("click", () => enterAiRegionSelectionMode("autocount"));
@@ -5965,8 +6000,9 @@
       }
       await saveAndSyncMasterDb();
       syncAiEquipmentSelect();
-      document.getElementById("btnAiSaveScannedLegend").classList.add("hidden");
-      showToast(`เพิ่มรายการใหม่จาก AI เข้าฐานข้อมูลกลาง ${addedCount} รายการและซิงค์ Cloud แล้ว`, "success");
+      document.getElementById("aiLegendPreviewBox").classList.add("hidden");
+      appendAiChatBubble("assistant", `💾 บันทึกรายการใหม่ ${addedCount} รายการเข้าฐานข้อมูลกลางและซิงค์ Cloud เรียบร้อยแล้ว`);
+      showToast(`เพิ่มรายการใหม่จาก AI เข้าฐานข้อมูลกลาง ${addedCount} รายการ`, "success");
     });
 
     document.querySelectorAll(".ai-quick-prompt").forEach(btn => {
@@ -5976,14 +6012,22 @@
       });
     });
 
-    document.getElementById("btnAiSendQa").addEventListener("click", async () => {
-      const q = document.getElementById("inputAiQaPrompt").value.trim();
-      if (!q) {
-        showToast("กรุณาพิมพ์คำถามก่อนส่ง", "warn");
-        return;
+    document.getElementById("inputAiQaPrompt").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById("btnAiSendQa").click();
       }
+    });
+
+    document.getElementById("btnAiSendQa").addEventListener("click", async () => {
+      const inp = document.getElementById("inputAiQaPrompt");
+      const q = inp.value.trim();
+      if (!q) return;
+      inp.value = "";
+
+      const attachImg = document.getElementById("chkAiAttachBlueprint").checked;
       const pdf = getActivePdf();
-      const imgDataUrl = pdf ? captureBlueprintCropDataUrl(null) : null;
+      const imgDataUrl = (attachImg && pdf) ? captureBlueprintCropDataUrl(null) : null;
       const pageItems = pdf
         ? state.project.items.filter(it => it.pdfId === pdf.id && it.page === state.project.activePage)
         : [];
@@ -5993,18 +6037,24 @@
         return `- Wire: ${it.wireType} ${it.wireSize} H=${it.horizontalLength}m V=${it.verticalLength || 0}m`;
       }).join("\n");
 
-      setAiStatusOutput("⏳ ผู้ช่วย AI กำลังวิเคราะห์แบบแปลนและรายการถอดแบบ...", "โปรดรอสักครู่...");
+      appendAiChatBubble("user", q);
+      const loadingBubble = appendAiChatBubble("assistant", "⏳ กำลังคิด...");
+
       try {
-        const answer = await callOpenRouterVision({
+        const answer = await callCustomVisionAi({
           imageDataUrl: imgDataUrl,
+          history: aiAssistantState.chatHistory,
           systemPrompt:
             "You are a senior electrical engineering estimator assistant (ผู้ช่วยวิศวกรถอดแบบไฟฟ้า) fluent in Thai and Japanese electrical CAD conventions (半角カタカナ, 拾い出し). Answer clearly, concisely, and practically.",
           userPrompt: `Current page takeoff items (${pageItems.length} total):\n${summaryContext || "(None yet)"}\n\nUser Question: ${q}`
         });
-        setAiStatusOutput("🤖 คำตอบจากผู้ช่วย AI:", answer);
+        aiAssistantState.chatHistory.push({ role: "user", content: q });
+        aiAssistantState.chatHistory.push({ role: "assistant", content: answer });
+        loadingBubble.textContent = answer;
       } catch (err) {
         console.error("AI Q&A error:", err);
-        setAiStatusOutput("❌ ไม่สามารถติดต่อ OpenRouter AI ได้", err.message, true);
+        loadingBubble.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        loadingBubble.textContent = `❌ ${err.message}`;
       }
     });
 
