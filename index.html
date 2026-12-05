@@ -253,7 +253,7 @@
             <button type="button" data-quickadd="wireSizes" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 font-bold flex items-center justify-center">+</button>
           </div>
         </div>
-        <!-- Wire Count -->
+        <!-- Wire Count & Multi-Wire Bundle in Same Conduit -->
         <div class="grid grid-cols-2 gap-1.5">
           <div>
             <label class="block text-[10px] text-slate-400 mb-0.5">จำนวนเส้นสาย</label>
@@ -262,6 +262,18 @@
           <div>
             <label class="block text-[10px] text-slate-400 mb-0.5">จำนวนท่อ (อัตโนมัติ)</label>
             <input type="number" id="inputConduitCount" value="0" min="0" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-400 font-mono font-bold" />
+          </div>
+        </div>
+        <!-- Additional Wires in Same Conduit (+ เพิ่มชนิดสายในท่อเดียวกัน) -->
+        <div class="p-2 rounded-lg bg-slate-900/90 border border-sky-500/35 space-y-1.5">
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-[10px] font-bold text-sky-300">สายร่วมท่อเดียวกัน (+ เพิ่มชนิดสาย)</span>
+            <button type="button" id="btnAddExtraWireToBundle" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px]">
+              + เพิ่มสายร่วมท่อ
+            </button>
+          </div>
+          <div id="extraWireBundleList" class="space-y-1 text-[10px] font-gothic">
+            <div class="text-slate-500 italic">เลือกชนิด/ขนาด/จำนวนด้านบน แล้วกด "+ เพิ่มสายร่วมท่อ"</div>
           </div>
         </div>
         <!-- Wiring Method (配線方法) -->
@@ -1329,8 +1341,10 @@
       selectedItemId: null,
       checkedItemIds: new Set(),
       draggingTagItemId: null,
+      draggingCountItemId: null,
       dragTagOffset: { x: 0, y: 0 },
       tagBoundsMap: new Map(), // Stores exact pixel bounding boxes {x, y, w, h} for easy Tag hit detection
+      extraWiresBuffer: [], // Additional wires bundled in the same conduit run [{ wireType, wireSize, wireCount }]
       // Clean Separated Horizontal & Vertical Routing State Machine
       // routingPhase: 'idle' | 'horizontal' | 'vertical'
       routingPhase: "idle",
@@ -2062,6 +2076,59 @@
       }
     }
 
+    function getFullWireBundleSpecs(item) {
+      const primary = {
+        wireType: item.wireType || "VV-F",
+        wireSize: item.wireSize || "1.6-2C",
+        wireCount: Math.max(1, Number(item.wireCount || 1))
+      };
+      const extras = Array.isArray(item.extraWires)
+        ? item.extraWires.map(ew => ({
+            wireType: ew.wireType || "IV",
+            wireSize: ew.wireSize || "2mm2",
+            wireCount: Math.max(1, Number(ew.wireCount || 1))
+          }))
+        : [];
+      return [primary, ...extras];
+    }
+
+    function formatWireBundleLabel(item) {
+      return getFullWireBundleSpecs(item)
+        .map(w => `${w.wireType}${w.wireSize}${w.wireCount > 1 ? `x${w.wireCount}` : ""}`)
+        .join(" + ");
+    }
+
+    function renderExtraWireBundleList() {
+      const container = document.getElementById("extraWireBundleList");
+      if (!container) return;
+      if (!state.extraWiresBuffer || state.extraWiresBuffer.length === 0) {
+        container.innerHTML = `<div class="text-slate-500 italic">เลือกชนิด/ขนาด/จำนวนด้านบน แล้วกด "+ เพิ่มสายร่วมท่อ"</div>`;
+        return;
+      }
+      container.innerHTML = state.extraWiresBuffer.map((ew, idx) => `
+        <div class="flex items-center justify-between gap-1 bg-slate-950 px-2 py-1 rounded border border-slate-800 text-sky-200">
+          <span class="truncate font-bold">+ ${escapeHtml(ew.wireType)}${escapeHtml(ew.wireSize)} x${ew.wireCount}本</span>
+          <button type="button" data-rmextrawire="${idx}" class="text-rose-400 hover:text-rose-300 font-bold shrink-0">✕</button>
+        </div>
+      `).join("");
+    }
+
+    document.getElementById("btnAddExtraWireToBundle")?.addEventListener("click", () => {
+      const wireType = document.getElementById("selectWireType")?.value || "IV";
+      const wireSize = document.getElementById("selectWireSize")?.value || "2mm2";
+      const wireCount = Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10));
+      state.extraWiresBuffer.push({ wireType, wireSize, wireCount });
+      renderExtraWireBundleList();
+      showToast(`เพิ่มสายร่วมท่อ: ${wireType}${wireSize} x${wireCount}本 แล้ว`, "success");
+    });
+
+    document.getElementById("extraWireBundleList")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-rmextrawire]");
+      if (!btn) return;
+      state.extraWiresBuffer.splice(Number(btn.dataset.rmextrawire), 1);
+      renderExtraWireBundleList();
+    });
+
     // ==================== 7. CANVAS OVERLAY RENDERING ====================
     function getCalibratedDraftingMetrics(scaleDenom = 100, zoom = 1) {
       const safeScale = Math.max(20, Number(scaleDenom) || 100);
@@ -2202,12 +2269,15 @@
             const circuitPrefix = item.wireSideType === "1次側"
               ? `[1次側${item.circuitName ? `:${item.circuitName}` : ""}] `
               : (item.circuitName ? `[${item.circuitName}] ` : "");
+            const multiWireNote = (Array.isArray(item.extraWires) && item.extraWires.length > 0)
+              ? ` (${formatWireBundleLabel(item)})`
+              : "";
             if (hVal > 0 && vVal > 0) {
-              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
+              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag}${multiWireNote} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
             } else if (vVal > 0) {
-              tagStr = `${circuitPrefix}${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${methodTag}`;
+              tagStr = `${circuitPrefix}${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${methodTag}${multiWireNote}`;
             } else {
-              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag}`;
+              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag}${multiWireNote}`;
             }
           }
           const tx = (item.tagX ?? (midPt.x + 0.007)) * W;
@@ -2426,8 +2496,9 @@
         `;
       } else {
         const mTag = formatWireMethodTag(item.wiringMethod, item.conduitMethod);
+        const bundleText = formatWireBundleLabel(item);
         summaryHtml = `
-          <div class="font-bold text-sky-300 font-gothic">${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} (${item.wireCount || 1}本)</div>
+          <div class="font-bold text-sky-300 font-gothic">${escapeHtml(bundleText)}</div>
           <div class="text-[10px] text-slate-300 font-gothic">วิธีเดิน: ${escapeHtml(mTag)} • ราบ: ${Number(item.horizontalLength || 0).toFixed(2)}m${item.verticalLength ? ` • ดิ่ง: ${item.verticalDir || "↑"}${Number(item.verticalLength).toFixed(2)}m` : ""}</div>
         `;
       }
@@ -2711,6 +2782,7 @@
         const wireType = document.getElementById("selectWireType")?.value || "VV-F";
         const wireSize = document.getElementById("selectWireSize")?.value || "1.6-2C";
         const wireCount = Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10));
+        const extraWires = (state.extraWiresBuffer || []).map(ew => ({ ...ew }));
         const wiringMethod = document.getElementById("selectWiringMethod")?.value || "ｺ";
         const conduitMethod = document.getElementById("selectConduitMethod")?.value || "ｲ";
         const conduitType = document.getElementById("selectConduitType")?.value || "E19";
@@ -2728,6 +2800,7 @@
           wireType,
           wireSize,
           wireCount,
+          extraWires,
           wiringMethod,
           conduitMethod,
           conduitType,
@@ -2907,6 +2980,17 @@
               x: norm.x - (hit.item.tagX ?? basePt.x),
               y: norm.y - (hit.item.tagY ?? basePt.y)
             };
+          } else if (hit.hitType === "marker" && hit.item.kind === "count") {
+            if (!canModifyItem(hit.item)) {
+              showToast("คุณไม่มีสิทธิ์ย้ายจุดนับของสมาชิกอื่น", "warn");
+              return;
+            }
+            state.draggingCountItemId = hit.item.id;
+            state.dragTagOffset = {
+              x: norm.x - hit.item.x,
+              y: norm.y - hit.item.y
+            };
+            workspaceEl.style.cursor = "grabbing";
           } else {
             lastPanCenter = { x: e.clientX, y: e.clientY };
           }
@@ -3105,9 +3189,27 @@
         return;
       }
 
+      if (state.tool === "select" && state.draggingCountItemId) {
+        const it = state.project.items.find(i => i.id === state.draggingCountItemId);
+        if (it && it.kind === "count" && canModifyItem(it)) {
+          const newX = Math.min(1, Math.max(0, norm.x - state.dragTagOffset.x));
+          const newY = Math.min(1, Math.max(0, norm.y - state.dragTagOffset.y));
+          const dx = newX - it.x;
+          const dy = newY - it.y;
+          it.x = newX;
+          it.y = newY;
+          if (typeof it.tagX === "number") it.tagX = Math.min(1, Math.max(0, it.tagX + dx));
+          if (typeof it.tagY === "number") it.tagY = Math.min(1, Math.max(0, it.tagY + dy));
+          renderOverlay();
+        }
+        return;
+      }
+
       if (state.tool === "select" && !lastPanCenter && activePointers.size === 0) {
         const hoverHit = findItemHit(norm, true);
-        workspaceEl.style.cursor = hoverHit?.hitType === "tag" ? "grab" : (hoverHit ? "pointer" : "default");
+        workspaceEl.style.cursor = (hoverHit?.hitType === "tag" || (hoverHit?.hitType === "marker" && hoverHit.item.kind === "count"))
+          ? "grab"
+          : (hoverHit ? "pointer" : "default");
       }
 
       if (lastPanCenter && activePointers.size === 1) {
@@ -3133,9 +3235,11 @@
         if (movedItem) triggerAutoSave(movedItem);
       }
 
-      if (activePointers.size < 2) {
-        initialPinchDist = 0;
-        lastPanCenter = null;
+      if (state.draggingCountItemId) {
+        const movedCountItem = state.project.items.find(i => i.id === state.draggingCountItemId);
+        state.draggingCountItemId = null;
+        workspaceEl.style.cursor = "default";
+        if (movedCountItem) triggerAutoSave(movedCountItem);
       }
 
       if (state.isDraggingRiser) {
@@ -3204,6 +3308,7 @@
     workspaceEl.addEventListener("pointercancel", (e) => {
       activePointers.delete(e.pointerId);
       state.draggingTagItemId = null;
+      state.draggingCountItemId = null;
       state.isDraggingRiser = false;
       state.isDraggingSegment = false;
       state.pointerDownClient = null;
@@ -3345,7 +3450,7 @@
           title = `🪜 ${it.rackSpec}${rMult} (水平${it.horizontalLength}m${it.verticalLength ? ` / 垂直${it.verticalLength}m` : ""}${fitTxt})`;
         } else {
           const cPrefix = it.wireSideType === "1次側" ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] ` : (it.circuitName ? `[${it.circuitName}] ` : "");
-          title = `${cPrefix}${it.wireType} ${it.wireSize} (${it.horizontalLength}m${it.verticalLength ? ` + ${it.verticalDir}${it.verticalLength}m` : ""})`;
+          title = `${cPrefix}${formatWireBundleLabel(it)} (${it.horizontalLength}m${it.verticalLength ? ` + ${it.verticalDir}${it.verticalLength}m` : ""})`;
         }
         return `
           <div class="flex items-center justify-between gap-1.5 p-2 rounded-lg border ${isSel ? "bg-amber-500/15 border-amber-500/50" : "bg-slate-900 border-slate-800"}">
@@ -3522,6 +3627,7 @@
 
       const countMap = new Map();
       const wireMap = new Map();
+      const conduitMap = new Map();
       const rackMap = new Map();
 
       for (const it of items) {
@@ -3550,61 +3656,81 @@
           const mTag = formatWireMethodTag(it.wiringMethod, it.conduitMethod);
           const sideType = it.wireSideType || "一般";
           const circuitName = it.circuitName || "";
-          const key = `${it.system}|${sideType}|${circuitName}|${areaStr}|${it.wireType}|${it.wireSize}|${it.wireCount}|${mTag}|${it.conduitType}|${it.conduitCount}`;
-          if (!wireMap.has(key)) {
-            wireMap.set(key, {
-              system: it.system,
-              sideType,
-              circuitName,
-              areaStr,
-              wireType: it.wireType,
-              wireSize: it.wireSize,
-              wireCount: it.wireCount || 1,
-              methodTag: mTag,
-              conduitType: it.conduitType || "",
-              conduitCount: it.conduitCount || 0,
-              horizParts: [],
-              totalHoriz: 0,
-              vertParts: [],
-              totalVert: 0,
-              vertPoints: 0
-            });
-          }
-          const w = wireMap.get(key);
-          const wCnt = Math.max(1, Number(w.wireCount || 1));
-          const cCnt = Math.max(0, Number(w.conduitCount || 0));
           const hLen = Number(it.horizontalLength || 0);
-          if (hLen > 0) {
-            const hStr = hLen.toFixed(1);
-            w.horizParts.push(wCnt > 1 ? `${hStr}*${wCnt}` : hStr);
-            w.totalHoriz += hLen * wCnt;
-            if (!w.conduitHorizParts) {
-              w.conduitHorizParts = [];
-              w.totalConduitHoriz = 0;
-              w.conduitVertParts = [];
-              w.totalConduitVert = 0;
+          const vLen = Number(it.verticalLength || 0);
+          const cCnt = Math.max(0, Number(it.conduitCount || 0));
+          const bundleLabel = formatWireBundleLabel(it);
+          const bundleSpecs = getFullWireBundleSpecs(it);
+
+          // Aggregate each wire specification in the bundle separately so each wire type/size sums cleanly
+          for (const ws of bundleSpecs) {
+            const wCnt = Math.max(1, Number(ws.wireCount || 1));
+            const key = `${it.system}|${sideType}|${circuitName}|${areaStr}|${ws.wireType}|${ws.wireSize}|${wCnt}|${mTag}|${it.conduitType}|${cCnt}`;
+            if (!wireMap.has(key)) {
+              wireMap.set(key, {
+                system: it.system,
+                sideType,
+                circuitName,
+                areaStr,
+                wireType: ws.wireType,
+                wireSize: ws.wireSize,
+                wireCount: wCnt,
+                bundleNote: bundleSpecs.length > 1 ? bundleLabel : "",
+                methodTag: mTag,
+                conduitType: it.conduitType || "",
+                conduitCount: cCnt,
+                horizParts: [],
+                totalHoriz: 0,
+                vertParts: [],
+                totalVert: 0,
+                vertPoints: 0
+              });
             }
-            if (cCnt > 0) {
-              w.conduitHorizParts.push(cCnt > 1 ? `${hStr}*${cCnt}` : hStr);
-              w.totalConduitHoriz += hLen * cCnt;
+            const w = wireMap.get(key);
+            if (hLen > 0) {
+              const hStr = hLen.toFixed(1);
+              w.horizParts.push(wCnt > 1 ? `${hStr}*${wCnt}` : hStr);
+              w.totalHoriz += hLen * wCnt;
+            }
+            if (vLen > 0) {
+              const vStr = vLen.toFixed(1);
+              w.vertParts.push(wCnt > 1 ? `${vStr}*${wCnt}` : vStr);
+              w.totalVert += vLen * wCnt;
+              w.vertPoints += 1;
             }
           }
 
-          const vLen = Number(it.verticalLength || 0);
-          if (vLen > 0) {
-            const vStr = vLen.toFixed(1);
-            w.vertParts.push(wCnt > 1 ? `${vStr}*${wCnt}` : vStr);
-            w.totalVert += vLen * wCnt;
-            w.vertPoints += 1;
-            if (!w.conduitVertParts) {
-              w.conduitHorizParts = [];
-              w.totalConduitHoriz = 0;
-              w.conduitVertParts = [];
-              w.totalConduitVert = 0;
+          // Aggregate shared conduit once per routing run (never double-counted by extra wires inside the same pipe)
+          if (cCnt > 0 && (hLen > 0 || vLen > 0)) {
+            const cKey = `${it.system}|${sideType}|${circuitName}|${areaStr}|${mTag}|${it.conduitType || ""}|${cCnt}|${bundleLabel}`;
+            if (!conduitMap.has(cKey)) {
+              conduitMap.set(cKey, {
+                system: it.system,
+                sideType,
+                circuitName,
+                areaStr,
+                methodTag: mTag,
+                conduitType: it.conduitType || "",
+                conduitCount: cCnt,
+                bundleLabel,
+                horizParts: [],
+                totalHoriz: 0,
+                vertParts: [],
+                totalVert: 0,
+                vertPoints: 0
+              });
             }
-            if (cCnt > 0) {
-              w.conduitVertParts.push(cCnt > 1 ? `${vStr}*${cCnt}` : vStr);
-              w.totalConduitVert += vLen * cCnt;
+            const cRow = conduitMap.get(cKey);
+            if (hLen > 0) {
+              const hStr = hLen.toFixed(1);
+              cRow.horizParts.push(cCnt > 1 ? `${hStr}*${cCnt}` : hStr);
+              cRow.totalHoriz += hLen * cCnt;
+            }
+            if (vLen > 0) {
+              const vStr = vLen.toFixed(1);
+              cRow.vertParts.push(cCnt > 1 ? `${vStr}*${cCnt}` : vStr);
+              cRow.totalVert += vLen * cCnt;
+              cRow.vertPoints += 1;
             }
           }
         } else if (it.kind === "rack") {
@@ -3645,6 +3771,7 @@
       return {
         counts: [...countMap.values()],
         wires: [...wireMap.values()],
+        conduits: [...conduitMap.values()],
         racks: [...rackMap.values()]
       };
     }
@@ -3656,8 +3783,7 @@
         state.project.systems.map(s => `<option value="${escapeHtml(s)}">ระบบ: ${escapeHtml(s)}</option>`).join("");
       if ([...filterSel.options].some(o => o.value === prevVal)) filterSel.value = prevVal;
 
-      const { counts, wires, racks } = buildHiroishoAggregations(filterSel.value);
-
+      const { counts, wires, conduits, racks } = buildHiroishoAggregations(filterSel.value);
       const countBody = document.getElementById("hiroishoCountTableBody");
       countBody.innerHTML = counts.length === 0
         ? `<tr><td colspan="7" class="py-4 text-center text-slate-500">ไม่มีรายการนับอุปกรณ์</td></tr>`
@@ -3680,12 +3806,15 @@
             const sideBadge = w.sideType === "1次側"
               ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">1次側</span> ${escapeHtml(w.circuitName)}`
               : `<span class="text-slate-400">一般</span> ${escapeHtml(w.circuitName)}`;
+            const bundleTag = w.bundleNote
+              ? `<div class="text-[10px] text-sky-300 font-normal">ร่วมท่อ: ${escapeHtml(w.bundleNote)}</div>`
+              : "";
             return `
               <tr class="hover:bg-slate-800/40">
                 <td class="py-2 px-2.5 text-emerald-400">${escapeHtml(w.system)}</td>
                 <td class="py-2 px-2.5">${sideBadge}</td>
                 <td class="py-2 px-2.5 text-slate-300">${escapeHtml(w.areaStr || "-")}</td>
-                <td class="py-2 px-2.5 font-bold text-white">${escapeHtml(w.wireType)} ${escapeHtml(w.wireSize)} (${w.wireCount}本)</td>
+                <td class="py-2 px-2.5 font-bold text-white">${escapeHtml(w.wireType)} ${escapeHtml(w.wireSize)} (${w.wireCount}本)${bundleTag}</td>
                 <td class="py-2 px-2.5 text-slate-300">${escapeHtml(w.methodTag)} ${w.conduitCount > 0 ? `/ ${escapeHtml(w.conduitType)} (${w.conduitCount}本)` : ""}</td>
                 <td class="py-2 px-2.5 text-sky-300 font-bold">${w.totalHoriz.toFixed(1)}</td>
                 <td class="py-2 px-2.5 text-amber-300 font-bold">${w.totalVert.toFixed(1)}</td>
@@ -3725,7 +3854,7 @@
 
     document.getElementById("btnExportExcelHiroisho").addEventListener("click", () => {
       const filterVal = document.getElementById("selectHiroishoSystemFilter").value;
-      const { counts, wires, racks } = buildHiroishoAggregations(filterVal);
+      const { counts, wires, conduits, racks } = buildHiroishoAggregations(filterVal);
       const wb = XLSX.utils.book_new();
 
       const countRows = [
@@ -3742,28 +3871,50 @@
       XLSX.utils.book_append_sheet(wb, wsCount, "個数もの(集計)");
 
       const wireRows = [
-        ["システム", "区分(1次側/一般)", "回路・区間", "棟・階・区分け", "電線種別", "サイズ", "条数", "配線・配管方法", "電線実測長(m)内訳", "電線実測長合計(m)", "電線立上り(m)内訳", "電線立上り合計(m)", "管種", "管条数", "配管実測長(m)内訳", "配管実測長合計(m)", "配管立上り(m)内訳", "配管立上り合計(m)", "立上り箇所(箇所)"]
+        ["システム", "区分(1次側/一般)", "回路・区間", "棟・階・区分け", "電線種別", "サイズ", "条数", "配線・配管方法", "電線実測長(m)内訳", "電線実測長合計(m)", "電線立上り(m)内訳", "電線立上り合計(m)", "管種・同管内配線", "立上り箇所(箇所)"]
       ];
       for (const w of wires) {
         const horizExpr = w.horizParts.join("+");
         const vertExpr = w.vertParts.join("+");
-        const cHorizExpr = (w.conduitHorizParts || []).join("+");
-        const cVertExpr = (w.conduitVertParts || []).join("+");
-        const cTotalH = Number((w.totalConduitHoriz || 0).toFixed(2));
-        const cTotalV = Number((w.totalConduitVert || 0).toFixed(2));
+        const colIdxH = 8; // Column I (電線実測長(m)内訳)
+        const colIdxV = 10; // Column K (電線立上り(m)内訳)
+        const excelRowNum = wireRows.length + 1;
+        const conduitRef = w.conduitCount > 0
+          ? `${w.conduitType}(${w.conduitCount}本)${w.bundleNote ? ` [${w.bundleNote}]` : ""}`
+          : (w.bundleNote ? `[${w.bundleNote}]` : "");
         wireRows.push([
           w.system, w.sideType, w.circuitName, w.areaStr, w.wireType, w.wireSize, w.wireCount,
           w.methodTag,
-          toExcelFormulaCell(horizExpr, Number(w.totalHoriz.toFixed(2))), Number(w.totalHoriz.toFixed(2)),
-          toExcelFormulaCell(vertExpr, Number(w.totalVert.toFixed(2))), Number(w.totalVert.toFixed(2)),
-          w.conduitType, w.conduitCount,
-          toExcelFormulaCell(cHorizExpr, cTotalH), cTotalH,
-          toExcelFormulaCell(cVertExpr, cTotalV), cTotalV,
+          toExcelFormulaCell(horizExpr, Number(w.totalHoriz.toFixed(2))),
+          horizExpr ? { t: "n", f: `SUM(I${excelRowNum})`, v: Number(w.totalHoriz.toFixed(2)) } : 0,
+          toExcelFormulaCell(vertExpr, Number(w.totalVert.toFixed(2))),
+          vertExpr ? { t: "n", f: `SUM(K${excelRowNum})`, v: Number(w.totalVert.toFixed(2)) } : 0,
+          conduitRef,
           w.vertPoints
         ]);
       }
       const wsWire = XLSX.utils.aoa_to_sheet(wireRows);
       XLSX.utils.book_append_sheet(wb, wsWire, "ｹｰﾌﾞﾙ(拾い)");
+
+      const conduitRows = [
+        ["システム", "区分(1次側/一般)", "回路・区間", "棟・階・区分け", "配管方法", "管種", "管条数", "同管内電線構成", "配管実測長(m)内訳", "配管実測長合計(m)", "配管立上り(m)内訳", "配管立上り合計(m)", "立上り箇所(箇所)"]
+      ];
+      for (const cd of conduits) {
+        const cHorizExpr = cd.horizParts.join("+");
+        const cVertExpr = cd.vertParts.join("+");
+        const cRowNum = conduitRows.length + 1;
+        conduitRows.push([
+          cd.system, cd.sideType, cd.circuitName, cd.areaStr, cd.methodTag,
+          cd.conduitType, cd.conduitCount, cd.bundleLabel,
+          toExcelFormulaCell(cHorizExpr, Number(cd.totalHoriz.toFixed(2))),
+          cHorizExpr ? { t: "n", f: `SUM(I${cRowNum})`, v: Number(cd.totalHoriz.toFixed(2)) } : 0,
+          toExcelFormulaCell(cVertExpr, Number(cd.totalVert.toFixed(2))),
+          cVertExpr ? { t: "n", f: `SUM(K${cRowNum})`, v: Number(cd.totalVert.toFixed(2)) } : 0,
+          cd.vertPoints
+        ]);
+      }
+      const wsConduit = XLSX.utils.aoa_to_sheet(conduitRows);
+      XLSX.utils.book_append_sheet(wb, wsConduit, "配管(拾い)");
 
       const rackRows = [
         ["システム", "棟・階・区分け", "ﾗｯｸ種別・サイズ", "段数・本数", "水平長(m)内訳", "水平長合計(m)", "垂直長(m)内訳", "垂直長合計(m)", "立上り箇所(箇所)", "ข้อต่อราง (継手・ﾌｨｯﾃｨﾝｸﾞ)"]
@@ -4162,12 +4313,15 @@
                 const cPrefix = it.wireSideType === "1次側"
                   ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] `
                   : (it.circuitName ? `[${it.circuitName}] ` : "");
+                const multiWireNote = (Array.isArray(it.extraWires) && it.extraWires.length > 0)
+                  ? ` (${formatWireBundleLabel(it)})`
+                  : "";
                 if (hVal > 0 && vVal > 0) {
-                  tagStr = `${cPrefix}${hVal.toFixed(2)}m ${mTag} ${it.verticalDir || "↑"}${vVal.toFixed(2)}m`;
+                  tagStr = `${cPrefix}${hVal.toFixed(2)}m ${mTag}${multiWireNote} ${it.verticalDir || "↑"}${vVal.toFixed(2)}m`;
                 } else if (vVal > 0) {
-                  tagStr = `${cPrefix}${it.verticalDir || "↑"}${vVal.toFixed(2)}m ${mTag}`;
+                  tagStr = `${cPrefix}${it.verticalDir || "↑"}${vVal.toFixed(2)}m ${mTag}${multiWireNote}`;
                 } else {
-                  tagStr = `${cPrefix}${hVal.toFixed(2)}m ${mTag}`;
+                  tagStr = `${cPrefix}${hVal.toFixed(2)}m ${mTag}${multiWireNote}`;
                 }
               }
 
@@ -6207,6 +6361,7 @@
       const wireType = document.getElementById("selectWireType")?.value || "VV-F";
       const wireSize = document.getElementById("selectWireSize")?.value || "1.6-2C";
       const wireCount = Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10));
+      const extraWires = (state.extraWiresBuffer || []).map(ew => ({ ...ew }));
       const wiringMethod = document.getElementById("selectWiringMethod")?.value || "ｺ";
       const conduitMethod = document.getElementById("selectConduitMethod")?.value || "ｲ";
       const conduitType = document.getElementById("selectConduitType")?.value || "E19";
@@ -6266,6 +6421,7 @@
             wireType,
             wireSize,
             wireCount,
+            extraWires,
             wiringMethod,
             conduitMethod,
             conduitType,
