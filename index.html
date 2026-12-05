@@ -1305,6 +1305,7 @@
       checkedItemIds: new Set(),
       draggingTagItemId: null,
       dragTagOffset: { x: 0, y: 0 },
+      tagBoundsMap: new Map(), // Stores exact pixel bounding boxes {x, y, w, h} for easy Tag hit detection
       // Clean Separated Horizontal & Vertical Routing State Machine
       // routingPhase: 'idle' | 'horizontal' | 'vertical'
       routingPhase: "idle",
@@ -2060,6 +2061,7 @@
       const canvas = document.getElementById("overlayRenderCanvas");
       const ctx = canvas.getContext("2d");
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      state.tagBoundsMap.clear();
 
       const pdf = getActivePdf();
       if (!pdf) return;
@@ -2095,7 +2097,7 @@
           if ((item.qty || 1) >= 2) {
             const tx = (item.tagX ?? (item.x + 0.008)) * W;
             const ty = (item.tagY ?? (item.y - 0.006)) * H;
-            drawCleanTagText(ctx, `x${item.qty}`, tx, ty, translucentColor, isSelected, tagFontPx, invZoom);
+            drawCleanTagText(ctx, `x${item.qty}`, tx, ty, translucentColor, isSelected, tagFontPx, invZoom, item.id);
           }
         } else if ((item.kind === "wire" || item.kind === "rack") && Array.isArray(item.points) && item.points.length >= 2) {
           const isRack = item.kind === "rack";
@@ -2184,7 +2186,7 @@
           }
           const tx = (item.tagX ?? (midPt.x + 0.007)) * W;
           const ty = (item.tagY ?? (midPt.y - 0.008)) * H;
-          drawCleanTagText(ctx, tagStr, tx, ty, translucentColor, isSelected, tagFontPx, invZoom);
+          drawCleanTagText(ctx, tagStr, tx, ty, translucentColor, isSelected, tagFontPx, invZoom, item.id);
         }
       }
 
@@ -2289,35 +2291,55 @@
       }
 
       if (state.aiRegionMode && state.aiRegionStartNorm && state.aiRegionCurrentNorm) {
-        const x1 = Math.min(state.aiRegionStartNorm.x, state.aiRegionCurrentNorm.x) * W;
-        const y1 = Math.min(state.aiRegionStartNorm.y, state.aiRegionCurrentNorm.y) * H;
+        const rx = Math.min(state.aiRegionStartNorm.x, state.aiRegionCurrentNorm.x) * W;
+        const ry = Math.min(state.aiRegionStartNorm.y, state.aiRegionCurrentNorm.y) * H;
         const rw = Math.abs(state.aiRegionCurrentNorm.x - state.aiRegionStartNorm.x) * W;
         const rh = Math.abs(state.aiRegionCurrentNorm.y - state.aiRegionStartNorm.y) * H;
         ctx.save();
         ctx.fillStyle = "rgba(168, 85, 247, 0.16)";
-        ctx.fillRect(x1, y1, rw, rh);
+        ctx.fillRect(rx, ry, rw, rh);
         ctx.setLineDash([6 * invZoom, 4 * invZoom]);
-        ctx.lineWidth = Math.max(1.5, wireWidth * 1.2);
+        ctx.lineWidth = 2 * invZoom;
         ctx.strokeStyle = "#c084fc";
-        ctx.strokeRect(x1, y1, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
         ctx.restore();
       }
     }
 
-    function drawCleanTagText(ctx, text, x, y, rgbaColor, isSelected, fontSize = 11.5, invZoom = 1) {
+    function drawCleanTagText(ctx, text, x, y, rgbaColor, isSelected, fontSize = 11.5, invZoom = 1, itemId = null) {
       const safeFontPx = Math.max(9.5, Math.round(fontSize * 10) / 10);
       ctx.save();
       ctx.font = `500 ${safeFontPx}px "ＭＳ ゴシック", "MS Gothic", monospace`;
       ctx.textBaseline = "middle";
+      const textW = ctx.measureText(text).width;
+      const padX = 5 * Math.min(1.25, Math.max(0.8, invZoom));
+      const halfH = safeFontPx * 0.72;
+
+      if (itemId) {
+        state.tagBoundsMap.set(itemId, {
+          x: x - padX,
+          y: y - halfH,
+          w: textW + padX * 2,
+          h: halfH * 2
+        });
+      }
+
       if (isSelected) {
-        const w = ctx.measureText(text).width;
-        const pad = 2.5 * Math.min(1.2, Math.max(0.7, invZoom));
-        const halfH = safeFontPx * 0.6;
+        ctx.fillStyle = "rgba(250, 204, 21, 0.14)";
+        ctx.fillRect(x - padX, y - halfH, textW + padX * 2, halfH * 2);
         ctx.strokeStyle = "#facc15";
-        ctx.lineWidth = 1.0;
+        ctx.lineWidth = 1.2;
         ctx.setLineDash([3, 2]);
-        ctx.strokeRect(x - pad, y - halfH, w + pad * 2, halfH * 2);
+        ctx.strokeRect(x - padX, y - halfH, textW + padX * 2, halfH * 2);
         ctx.setLineDash([]);
+        // Draw small drag handle pill on the left of selected tag
+        const handleW = Math.max(8, safeFontPx * 0.65);
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(x - padX - handleW, y - halfH, handleW, halfH * 2);
+        ctx.fillStyle = "#0f172a";
+        ctx.font = `bold ${Math.max(8, safeFontPx * 0.7)}px sans-serif`;
+        ctx.fillText("✥", x - padX - handleW + 1, y);
+        ctx.font = `500 ${safeFontPx}px "ＭＳ ゴシック", "MS Gothic", monospace`;
       }
       ctx.fillStyle = rgbaColor;
       ctx.fillText(text, x, y);
@@ -2443,22 +2465,36 @@
       );
 
       if (checkTagFirst) {
+        const scaleToDispX = dispW / (overlay.width || 1);
+        const scaleToDispY = dispH / (overlay.height || 1);
+        const touchSlopPx = 10; // Generous hit padding around the entire tag text for finger/stylus/mouse
         for (let i = pageItems.length - 1; i >= 0; i--) {
           const it = pageItems[i];
           if (it.kind === "count" && (it.qty || 1) < 2) continue;
-          const basePt = it.kind === "count"
-            ? { x: it.x + 0.009, y: it.y - 0.007 }
-            : it.points[Math.floor(it.points.length / 2)];
-          const txPx = (it.tagX ?? basePt.x) * dispW;
-          const tyPx = (it.tagY ?? basePt.y) * dispH;
-          if (clickPxX >= txPx - 6 && clickPxX <= txPx + 54 && Math.abs(clickPxY - tyPx) <= 10) {
-            return { item: it, hitType: "tag" };
+          const b = state.tagBoundsMap.get(it.id);
+          if (b) {
+            const bx = b.x * scaleToDispX - 14; // include left drag handle area
+            const by = b.y * scaleToDispY - touchSlopPx;
+            const bw = b.w * scaleToDispX + 14 + touchSlopPx;
+            const bh = b.h * scaleToDispY + touchSlopPx * 2;
+            if (clickPxX >= bx && clickPxX <= bx + bw && clickPxY >= by && clickPxY <= by + bh) {
+              return { item: it, hitType: "tag" };
+            }
+          } else {
+            const basePt = it.kind === "count"
+              ? { x: it.x + 0.009, y: it.y - 0.007 }
+              : it.points[Math.floor(it.points.length / 2)];
+            const txPx = (it.tagX ?? basePt.x) * dispW;
+            const tyPx = (it.tagY ?? basePt.y) * dispH;
+            if (clickPxX >= txPx - 12 && clickPxX <= txPx + 96 && Math.abs(clickPxY - tyPx) <= 14) {
+              return { item: it, hitType: "tag" };
+            }
           }
         }
       }
 
-      const COUNT_HIT_PX = 7;
-      const WIRE_HIT_PX = 6;
+      const COUNT_HIT_PX = 8;
+      const WIRE_HIT_PX = 7;
       let bestHit = null;
       let bestDist = Infinity;
 
@@ -2470,7 +2506,7 @@
             bestDist = dPx;
             bestHit = { item: it, hitType: "marker" };
           }
-        } else if ((it.kind === "wire" || it.kind === "rack") && it.points?.length >= 2) {
+        } else if ((it.kind === "wire" || it.kind === "rack") && Array.isArray(it.points)) {
           for (let j = 1; j < it.points.length; j++) {
             const dPx = distPointToSegmentPx(
               clickPxX, clickPxY,
@@ -2492,13 +2528,6 @@
     const wireFloatingBarEl = document.getElementById("wireTouchFloatingBar");
     const zoomHudBarEl = document.getElementById("zoomHudBar");
 
-    [wireFloatingBarEl, zoomHudBarEl].forEach(el => {
-      if (!el) return;
-      ["pointerdown", "pointermove", "pointerup", "click", "touchstart"].forEach(evtName => {
-        el.addEventListener(evtName, (ev) => ev.stopPropagation());
-      });
-    });
-
     const activePointers = new Map();
     let initialPinchDist = 0;
     let initialPinchZoom = 1;
@@ -2506,6 +2535,13 @@
     let lastTapTime = 0;
     let lastTapPos = null;
     let lastStylusActivityTime = 0;
+
+    [wireFloatingBarEl, zoomHudBarEl].forEach(el => {
+      if (!el) return;
+      ["pointerdown", "pointermove", "pointerup", "click", "touchstart"].forEach(evtName => {
+        el.addEventListener(evtName, (ev) => ev.stopPropagation());
+      });
+    });
 
     function isTouchBlockedByPalmGuard(e) {
       if (e.pointerType !== "touch") return false;
@@ -3039,6 +3075,11 @@
         return;
       }
 
+      if (state.tool === "select" && !lastPanCenter && activePointers.size === 0) {
+        const hoverHit = findItemHit(norm, true);
+        workspaceEl.style.cursor = hoverHit?.hitType === "tag" ? "grab" : (hoverHit ? "pointer" : "default");
+      }
+
       if (lastPanCenter && activePointers.size === 1) {
         state.panX += e.clientX - lastPanCenter.x;
         state.panY += e.clientY - lastPanCenter.y;
@@ -3489,17 +3530,41 @@
             });
           }
           const w = wireMap.get(key);
+          const wCnt = Math.max(1, Number(w.wireCount || 1));
+          const cCnt = Math.max(0, Number(w.conduitCount || 0));
           const hLen = Number(it.horizontalLength || 0);
           if (hLen > 0) {
-            w.horizParts.push(hLen.toFixed(1));
-            w.totalHoriz += hLen;
+            const hStr = hLen.toFixed(1);
+            w.horizParts.push(wCnt > 1 ? `${hStr}*${wCnt}` : hStr);
+            w.totalHoriz += hLen * wCnt;
+            if (!w.conduitHorizParts) {
+              w.conduitHorizParts = [];
+              w.totalConduitHoriz = 0;
+              w.conduitVertParts = [];
+              w.totalConduitVert = 0;
+            }
+            if (cCnt > 0) {
+              w.conduitHorizParts.push(cCnt > 1 ? `${hStr}*${cCnt}` : hStr);
+              w.totalConduitHoriz += hLen * cCnt;
+            }
           }
 
           const vLen = Number(it.verticalLength || 0);
           if (vLen > 0) {
-            w.vertParts.push(vLen.toFixed(1));
-            w.totalVert += vLen;
+            const vStr = vLen.toFixed(1);
+            w.vertParts.push(wCnt > 1 ? `${vStr}*${wCnt}` : vStr);
+            w.totalVert += vLen * wCnt;
             w.vertPoints += 1;
+            if (!w.conduitVertParts) {
+              w.conduitHorizParts = [];
+              w.totalConduitHoriz = 0;
+              w.conduitVertParts = [];
+              w.totalConduitVert = 0;
+            }
+            if (cCnt > 0) {
+              w.conduitVertParts.push(cCnt > 1 ? `${vStr}*${cCnt}` : vStr);
+              w.totalConduitVert += vLen * cCnt;
+            }
           }
         } else if (it.kind === "rack") {
           const rCnt = Math.max(1, Number(it.rackCount || 1));
@@ -3636,16 +3701,23 @@
       XLSX.utils.book_append_sheet(wb, wsCount, "個数もの(集計)");
 
       const wireRows = [
-        ["システム", "区分(1次側/一般)", "回路・区間", "棟・階・区分け", "電線種別", "サイズ", "条数", "配線・配管方法", "管種", "管条数", "実測長(m)内訳", "実測長合計(m)", "立上り(m)内訳", "立上り合計(m)", "立上り箇所(箇所)"]
+        ["システム", "区分(1次側/一般)", "回路・区間", "棟・階・区分け", "電線種別", "サイズ", "条数", "配線・配管方法", "電線実測長(m)内訳", "電線実測長合計(m)", "電線立上り(m)内訳", "電線立上り合計(m)", "管種", "管条数", "配管実測長(m)内訳", "配管実測長合計(m)", "配管立上り(m)内訳", "配管立上り合計(m)", "立上り箇所(箇所)"]
       ];
       for (const w of wires) {
         const horizExpr = w.horizParts.join("+");
         const vertExpr = w.vertParts.join("+");
+        const cHorizExpr = (w.conduitHorizParts || []).join("+");
+        const cVertExpr = (w.conduitVertParts || []).join("+");
+        const cTotalH = Number((w.totalConduitHoriz || 0).toFixed(2));
+        const cTotalV = Number((w.totalConduitVert || 0).toFixed(2));
         wireRows.push([
           w.system, w.sideType, w.circuitName, w.areaStr, w.wireType, w.wireSize, w.wireCount,
-          w.methodTag, w.conduitType, w.conduitCount,
+          w.methodTag,
           toExcelFormulaCell(horizExpr, Number(w.totalHoriz.toFixed(2))), Number(w.totalHoriz.toFixed(2)),
           toExcelFormulaCell(vertExpr, Number(w.totalVert.toFixed(2))), Number(w.totalVert.toFixed(2)),
+          w.conduitType, w.conduitCount,
+          toExcelFormulaCell(cHorizExpr, cTotalH), cTotalH,
+          toExcelFormulaCell(cVertExpr, cTotalV), cTotalV,
           w.vertPoints
         ]);
       }
@@ -6232,7 +6304,9 @@
         loadingBubble.textContent = answer;
       } catch (err) {
         console.error("AI Q&A error:", err);
-        loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        if (loadingBubble?.parentElement) {
+          loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        }
         loadingBubble.textContent = `❌ ${err.message}`;
       }
     });
