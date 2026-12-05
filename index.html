@@ -8,14 +8,14 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
-      background-color: #020617; color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+    body {
+      font-family: "Inter", "Noto Sans Thai", "Noto Sans JP", sans-serif;
     }
     .font-gothic {
       font-family: "ＭＳ ゴシック", "MS Gothic", "Osaka-Mono", monospace;
@@ -5901,7 +5901,24 @@
       drawer.classList.remove("flex");
     }
 
-    function captureBlueprintCropDataUrl(normBox = null) {
+    function isDuplicateMasterRow(row) {
+      if (!row) return true;
+      if (row.kind === "wire") {
+        const hasWt = !row.wireType || state.masterDb.wireTypes.includes(row.wireType);
+        const hasWs = !row.wireSize || state.masterDb.wireSizes.includes(row.wireSize);
+        const hasCt = !row.conduitType || state.masterDb.conduitTypes.includes(row.conduitType);
+        return hasWt && hasWs && hasCt;
+      }
+      return state.masterDb.catalog.some(c =>
+        (c.category || "") === (row.category || "") &&
+        (c.name || "") === (row.name || "") &&
+        (c.spec1 || "") === (row.spec1 || "") &&
+        (c.spec2 || "") === (row.spec2 || "") &&
+        (c.spec3 || "") === (row.spec3 || "")
+      );
+    }
+
+    function captureBlueprintCropDataUrl(normBox = null, options = {}) {
       const pdfCanvas = document.getElementById("pdfRenderCanvas");
       if (!pdfCanvas || !pdfCanvas.width || !pdfCanvas.height) return null;
       const box = normBox || { xMin: 0, yMin: 0, xMax: 1, yMax: 1 };
@@ -5910,7 +5927,7 @@
       const sw = Math.max(16, Math.floor((box.xMax - box.xMin) * pdfCanvas.width));
       const sh = Math.max(16, Math.floor((box.yMax - box.yMin) * pdfCanvas.height));
 
-      const maxDim = 1800;
+      const maxDim = options.maxDim || 1800;
       const scale = Math.min(1, maxDim / Math.max(sw, sh));
       const tmp = document.createElement("canvas");
       tmp.width = Math.max(1, Math.round(sw * scale));
@@ -5919,7 +5936,33 @@
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, tmp.width, tmp.height);
       ctx.drawImage(pdfCanvas, sx, sy, sw, sh, 0, 0, tmp.width, tmp.height);
-      return tmp.toDataURL("image/jpeg", 0.90);
+
+      // Optional subtle normalized coordinate grid overlay to improve AI spatial placement accuracy
+      if (options.withCoordGrid) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(147, 51, 234, 0.22)";
+        ctx.fillStyle = "rgba(126, 34, 206, 0.55)";
+        ctx.lineWidth = 1;
+        ctx.font = "bold 11px monospace";
+        for (let step = 1; step <= 9; step++) {
+          const t = step / 10;
+          const gx = Math.round(t * tmp.width);
+          const gy = Math.round(t * tmp.height);
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, tmp.height);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(tmp.width, gy);
+          ctx.stroke();
+          ctx.fillText(t.toFixed(1), gx + 2, 12);
+          ctx.fillText(t.toFixed(1), 3, gy - 2);
+        }
+        ctx.restore();
+      }
+
+      return tmp.toDataURL("image/jpeg", 0.92);
     }
 
     function enterAiRegionSelectionMode(mode) {
@@ -6035,7 +6078,7 @@
         return;
       }
       const box = normBox || { xMin: 0, yMin: 0, xMax: 1, yMax: 1 };
-      const targetCropUrl = captureBlueprintCropDataUrl(box);
+      const targetCropUrl = captureBlueprintCropDataUrl(box, { maxDim: 2400, withCoordGrid: true });
       if (!targetCropUrl) return;
 
       const eqId = document.getElementById("selectAiTargetEquipment").value;
@@ -6044,7 +6087,7 @@
       };
       const targetDesc = [eq.category, eq.name, eq.spec1, eq.spec2, eq.spec3].filter(Boolean).join(" / ");
 
-      const fullPageUrl = normBox ? captureBlueprintCropDataUrl(null) : null;
+      const fullPageUrl = normBox ? captureBlueprintCropDataUrl(null, { maxDim: 2000 }) : null;
       const imageList = [];
       let imageRoleNote = "";
 
@@ -6053,22 +6096,22 @@
         imageList.push(targetCropUrl);
         imageRoleNote =
           "Image 1 is the REFERENCE LEGEND (凡例) showing exact symbol graphics and their official names. " +
-          "Image 2 is the TARGET BLUEPRINT AREA where you must locate and count ONLY the symbols that strictly match the requested item in Image 1.";
+          "Image 2 is the TARGET BLUEPRINT AREA (with a subtle purple 0.1–0.9 coordinate grid for exact positioning) where you must locate and count ONLY the symbols that strictly match the requested item in Image 1.";
       } else if (fullPageUrl) {
         imageList.push(fullPageUrl);
         imageList.push(targetCropUrl);
         imageRoleNote =
-          "Image 1 is the FULL BLUEPRINT PAGE (check its Legend/凡例 table first to confirm the exact graphical shape of the requested equipment). " +
-          "Image 2 is the CROPPED TARGET AREA where you must return normalized (x, y) coordinates for ONLY that confirmed symbol.";
+          "Image 1 is the FULL BLUEPRINT PAGE (check its Legend/凡例 table first to confirm the exact graphical shape and sub-tag of the requested equipment). " +
+          "Image 2 is the CROPPED TARGET AREA (with a subtle purple 0.1–0.9 coordinate grid) where you must return normalized (x, y) coordinates for ONLY that confirmed symbol.";
       } else {
         imageList.push(targetCropUrl);
         imageRoleNote =
-          "Image 1 is the BLUEPRINT PAGE. First inspect any Legend (凡例) on the sheet to verify the exact symbol graphic corresponding to the requested equipment name, then mark ONLY matching floor-plan placements.";
+          "Image 1 is the BLUEPRINT PAGE (with a subtle purple 0.1–0.9 coordinate grid). First inspect the Legend (凡例) on the sheet to verify the exact symbol graphic and sub-tag corresponding to the requested equipment name, then mark ONLY matching floor-plan placements.";
       }
 
       const catalogContext = state.masterDb.catalog
-        .slice(0, 40)
-        .map(c => `- [${c.category || "一般"}] ${c.name} ${c.spec1 || ""} ${c.spec2 || ""}`.trim())
+        .slice(0, 50)
+        .map(c => `- [${c.category || "一般"}] ${c.name} ${c.spec1 || ""} ${c.spec2 || ""} ${c.spec3 || ""}`.trim())
         .join("\n");
 
       appendAiChatBubble("user", `📍 ช่วยนับอุปกรณ์: ${eq.name} (${normBox ? "เฉพาะโซนที่เลือก" : "ทั้งหน้า"}${aiAssistantState.legendRefDataUrl ? " + เทียบ Legend" : ""})`);
@@ -6079,39 +6122,48 @@
           imageDataUrls: imageList,
           systemPrompt:
             "You are a precision Japanese electrical CAD blueprint estimator (電気設備拾い出し). " +
-            "CRITICAL RULE: Never confuse similar-looking electrical symbols. Always cross-check the Legend (凡例) first to verify the exact symbol graphic, sub-letter/tag, and specification that corresponds to the requested equipment name. " +
-            "Note that Japanese CAD text may use half-width Katakana (半角カタカナ e.g. ﾀﾞｳﾝﾗｲﾄ, ｺﾝｾﾝﾄ, ｽｲｯﾁ) or full-width characters. " +
-            "Return ONLY valid JSON with this exact schema: " +
-            '{"matchedLegendName":"exact name seen in legend or requested","symbolDescription":"brief visual description of the symbol shape","points":[{"x":0.5,"y":0.5,"qty":1}],"note":"brief summary in Thai/Japanese"} ' +
-            "where x and y are normalized coordinates between 0.0 and 1.0 relative to the TARGET image (the last image provided; 0,0 is top-left, 1,1 is bottom-right), placed at the exact center of each matching symbol.",
+            "CRITICAL ACCURACY RULES:\n" +
+            "1. Never guess or confuse similar-looking symbols (e.g., ○ vs ●, single vs double outlets, normal vs emergency/waterproof/earth symbols, or symbols with different letter suffixes like A/B/E/ET/WP).\n" +
+            "2. Always cross-check the Legend (凡例) first to verify the exact graphical outline, internal lines/shading, and adjacent symbol code/letter that corresponds to the requested equipment.\n" +
+            "3. Japanese CAD text often uses half-width Katakana (半角カタカナ e.g. ﾀﾞｳﾝﾗｲﾄ, ｺﾝｾﾝﾄ, ｽｲｯﾁ) or full-width characters.\n" +
+            "4. Use the purple 0.1–0.9 coordinate grid lines on the TARGET image to place each (x, y) coordinate at the EXACT geometric center of the symbol graphic (not on nearby text labels or leader lines).\n" +
+            "5. Return ONLY valid JSON with this exact schema: " +
+            '{"matchedLegendName":"exact name seen in legend or requested","symbolDescription":"exact visual features of the symbol (shape, fill, letters)","points":[{"x":0.5,"y":0.5,"qty":1,"confidence":"high"}],"note":"brief summary in Thai/Japanese"} ' +
+            "where x and y are normalized coordinates between 0.0 and 1.0 relative to the TARGET image (the last image provided; 0,0 is top-left, 1,1 is bottom-right).",
           userPrompt:
             `${imageRoleNote}\n\n` +
             `Target Equipment Requested: ${targetDesc}\n` +
-            `Known Project Catalog (for disambiguation against other symbols):\n${catalogContext}\n\n` +
-            `Task: 1) Identify the exact graphical symbol for "${targetDesc}" from the Legend (凡例). ` +
-            `2) Find and mark EVERY occurrence of ONLY that exact symbol inside the TARGET image. ` +
-            `3) Exclude symbols inside the Legend box or Title block, and exclude other equipment types with different shapes or letters.`
+            `Known Project Catalog (other distinct symbols to NOT confuse with target):\n${catalogContext}\n\n` +
+            `Task:\n` +
+            `Step 1: Locate "${targetDesc}" in the Legend (凡例) and note its exact symbol shape, internal strokes, and letter/number tag.\n` +
+            `Step 2: Scan the TARGET image systematically and record ONLY symbols whose graphic and letter tag match Step 1.\n` +
+            `Step 3: Exclude symbols inside the Legend box, Title block, or notes, and avoid placing two points on the same symbol.`
         });
 
         const parsed = extractJsonFromAiReply(reply);
-        const pts = Array.isArray(parsed.points) ? parsed.points : [];
+        const rawPts = Array.isArray(parsed.points) ? parsed.points : [];
         const legendInfo = parsed.matchedLegendName
           ? ` (Legend: ${parsed.matchedLegendName}${parsed.symbolDescription ? ` — ${parsed.symbolDescription}` : ""})`
           : "";
 
-        if (pts.length === 0) {
+        if (rawPts.length === 0) {
           loadingBubble.textContent = `⚠️ ไม่พบสัญลักษณ์ "${eq.name}"${legendInfo} ในพื้นที่ที่เลือก\n${parsed.note || ""}`;
           return;
         }
 
         const perClick = Math.max(1, parseInt(document.getElementById("inputCountPerClick").value || "1", 10));
         const createdIds = [];
-        for (const p of pts) {
+        const placedGlobalPts = [];
+        for (const p of rawPts) {
+          if (String(p.confidence || "high").toLowerCase() === "low") continue;
           const rx = Math.min(1, Math.max(0, Number(p.x)));
           const ry = Math.min(1, Math.max(0, Number(p.y)));
           if (Number.isNaN(rx) || Number.isNaN(ry)) continue;
           const globalX = box.xMin + rx * (box.xMax - box.xMin);
           const globalY = box.yMin + ry * (box.yMax - box.yMin);
+          // Skip near-duplicate points placed on the exact same symbol
+          if (placedGlobalPts.some(prev => Math.hypot(prev.x - globalX, prev.y - globalY) < 0.0035)) continue;
+          placedGlobalPts.push({ x: globalX, y: globalY });
           const newItem = {
             id: `cnt_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             kind: "count",
@@ -6143,7 +6195,7 @@
         showToast(`AI ปักหมุดนับ "${eq.name}" จำนวน ${createdIds.length} จุด`, "success");
       } catch (err) {
         console.error("AI AutoCount error:", err);
-        if (loadingBubble.parentElement) {
+        if (loadingBubble?.parentElement) {
           loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
         }
         loadingBubble.textContent = `❌ ไม่สำเร็จ: ${err.message}`;
@@ -6264,7 +6316,7 @@
         showToast(`AI ลากเส้นเดินสาย ${createdIds.length} เส้น (${totalAddedMeters.toFixed(2)}m)`, "success");
       } catch (err) {
         console.error("AI AutoWire error:", err);
-        if (loadingBubble.parentElement) {
+        if (loadingBubble?.parentElement) {
           loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
         }
         loadingBubble.textContent = `❌ ไม่สำเร็จ: ${err.message}`;
@@ -6301,37 +6353,51 @@
           return;
         }
 
-        aiAssistantState.scannedLegendRows = rows.map(r => {
-          if (r.kind === "wire") {
-            return {
-              kind: "wire",
-              wireType: toHalfWidthKatakana(r.wireType || ""),
-              wireSize: toHalfWidthKatakana(r.wireSize || ""),
-              conduitType: toHalfWidthKatakana(r.conduitType || "")
-            };
-          }
-          return {
-            kind: "equipment",
-            category: toHalfWidthKatakana(r.category || "一般"),
-            name: toHalfWidthKatakana(r.name || ""),
-            spec1: toHalfWidthKatakana(r.spec1 || ""),
-            spec2: toHalfWidthKatakana(r.spec2 || ""),
-            spec3: toHalfWidthKatakana(r.spec3 || "")
-          };
-        });
+        const dedupedBatch = [];
+        const batchKeys = new Set();
+        for (const r of rows) {
+          const normalized = r.kind === "wire"
+            ? {
+                kind: "wire",
+                wireType: toHalfWidthKatakana(r.wireType || ""),
+                wireSize: toHalfWidthKatakana(r.wireSize || ""),
+                conduitType: toHalfWidthKatakana(r.conduitType || "")
+              }
+            : {
+                kind: "equipment",
+                category: toHalfWidthKatakana(r.category || "一般"),
+                name: toHalfWidthKatakana(r.name || ""),
+                spec1: toHalfWidthKatakana(r.spec1 || ""),
+                spec2: toHalfWidthKatakana(r.spec2 || ""),
+                spec3: toHalfWidthKatakana(r.spec3 || "")
+              };
+          if (normalized.kind === "equipment" && !normalized.name) continue;
+          const bKey = normalized.kind === "wire"
+            ? `W|${normalized.wireType}|${normalized.wireSize}|${normalized.conduitType}`
+            : `E|${normalized.category}|${normalized.name}|${normalized.spec1}|${normalized.spec2}|${normalized.spec3}`;
+          if (batchKeys.has(bKey)) continue;
+          batchKeys.add(bKey);
+          normalized.alreadyExists = isDuplicateMasterRow(normalized);
+          dedupedBatch.push(normalized);
+        }
 
-        const previewLines = aiAssistantState.scannedLegendRows.slice(0, 15).map((r, idx) =>
-          r.kind === "wire"
-            ? `${idx + 1}. [สาย/ท่อ] ${r.wireType} ${r.wireSize} ${r.conduitType}`
-            : `${idx + 1}. [${r.category}] ${r.name} ${r.spec1}`
-        ).join("\n");
+        aiAssistantState.scannedLegendRows = dedupedBatch;
+        const newCount = dedupedBatch.filter(r => !r.alreadyExists).length;
+        const dupCount = dedupedBatch.length - newCount;
 
-        document.getElementById("aiLegendPreviewSummary").textContent = `สแกนพบ ${aiAssistantState.scannedLegendRows.length} รายการ`;
+        const previewLines = dedupedBatch.slice(0, 15).map((r, idx) => {
+          const dupTag = r.alreadyExists ? " (มีในฐานข้อมูลแล้ว)" : " [ใหม่]";
+          return r.kind === "wire"
+            ? `${idx + 1}. [สาย/ท่อ] ${r.wireType} ${r.wireSize} ${r.conduitType}${dupTag}`
+            : `${idx + 1}. [${r.category}] ${r.name} ${r.spec1}${dupTag}`;
+        }).join("\n");
+
+        document.getElementById("aiLegendPreviewSummary").textContent = `พบ ${dedupedBatch.length} รายการ (ใหม่ ${newCount} / ซ้ำ ${dupCount})`;
         document.getElementById("aiLegendPreviewBox").classList.remove("hidden");
-        loadingBubble.textContent = `✅ สแกนพบ ${aiAssistantState.scannedLegendRows.length} รายการ (และบันทึกภาพ Legend อ้างอิงไว้แล้ว):\n${previewLines}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อเพิ่มเข้าระบบ`;
+        loadingBubble.textContent = `✅ สแกนพบ ${dedupedBatch.length} รายการ (รายการใหม่ ${newCount}, ซ้ำในฐานข้อมูล ${dupCount}):\n${previewLines}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อเพิ่มเฉพาะรายการใหม่`;
       } catch (err) {
         console.error("AI Legend scan error:", err);
-        if (loadingBubble.parentElement) {
+        if (loadingBubble?.parentElement) {
           loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
         }
         loadingBubble.textContent = `❌ สแกน Legend ไม่สำเร็จ: ${err.message}`;
@@ -6443,14 +6509,21 @@
 
     document.getElementById("btnAiSaveScannedLegend").addEventListener("click", async () => {
       let addedCount = 0;
+      let skippedDupCount = 0;
       for (const r of aiAssistantState.scannedLegendRows) {
         if (r.kind === "wire") {
-          if (r.wireType && !state.masterDb.wireTypes.includes(r.wireType)) { state.masterDb.wireTypes.push(r.wireType); addedCount++; }
-          if (r.wireSize && !state.masterDb.wireSizes.includes(r.wireSize)) { state.masterDb.wireSizes.push(r.wireSize); addedCount++; }
-          if (r.conduitType && !state.masterDb.conduitTypes.includes(r.conduitType)) { state.masterDb.conduitTypes.push(r.conduitType); addedCount++; }
+          let addedAnyWireField = false;
+          if (r.wireType && !state.masterDb.wireTypes.includes(r.wireType)) { state.masterDb.wireTypes.push(r.wireType); addedCount++; addedAnyWireField = true; }
+          if (r.wireSize && !state.masterDb.wireSizes.includes(r.wireSize)) { state.masterDb.wireSizes.push(r.wireSize); addedCount++; addedAnyWireField = true; }
+          if (r.conduitType && !state.masterDb.conduitTypes.includes(r.conduitType)) { state.masterDb.conduitTypes.push(r.conduitType); addedCount++; addedAnyWireField = true; }
+          if (!addedAnyWireField) skippedDupCount++;
         } else if (r.name) {
           const dup = state.masterDb.catalog.some(c =>
-            c.category === r.category && c.name === r.name && c.spec1 === r.spec1 && c.spec2 === r.spec2 && c.spec3 === r.spec3
+            (c.category || "") === (r.category || "") &&
+            (c.name || "") === (r.name || "") &&
+            (c.spec1 || "") === (r.spec1 || "") &&
+            (c.spec2 || "") === (r.spec2 || "") &&
+            (c.spec3 || "") === (r.spec3 || "")
           );
           if (!dup) {
             state.masterDb.catalog.push({
@@ -6458,27 +6531,22 @@
               category: r.category, name: r.name, spec1: r.spec1, spec2: r.spec2, spec3: r.spec3
             });
             addedCount++;
+          } else {
+            skippedDupCount++;
           }
         }
       }
-      await saveAndSyncMasterDb();
-      syncAiEquipmentSelect();
+      if (addedCount > 0) {
+        await saveAndSyncMasterDb();
+        syncAiEquipmentSelect();
+      }
       document.getElementById("aiLegendPreviewBox").classList.add("hidden");
-      appendAiChatBubble("assistant", `💾 บันทึกรายการใหม่ ${addedCount} รายการเข้าฐานข้อมูลกลางและซิงค์ Cloud เรียบร้อยแล้ว`);
-      showToast(`เพิ่มรายการใหม่จาก AI เข้าฐานข้อมูลกลาง ${addedCount} รายการ`, "success");
-    });
-
-    document.querySelectorAll(".ai-quick-prompt").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.getElementById("inputAiQaPrompt").value = btn.dataset.aiprompt;
-        document.getElementById("btnAiSendQa").click();
-      });
-    });
-
-    document.getElementById("inputAiQaPrompt").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        document.getElementById("btnAiSendQa").click();
+      if (addedCount === 0) {
+        appendAiChatBubble("assistant", `ℹ️ ทุกรายการที่สแกน (${skippedDupCount} รายการ) มีอยู่ในฐานข้อมูลแล้ว จึงไม่ได้บันทึกซ้ำ`);
+        showToast("ข้อมูลทั้งหมดมีอยู่ในฐานข้อมูลแล้ว (ไม่บันทึกซ้ำ)", "warn");
+      } else {
+        appendAiChatBubble("assistant", `💾 บันทึกรายการใหม่ ${addedCount} รายการเข้าฐานข้อมูลกลางเรียบร้อย (ข้ามรายการซ้ำ ${skippedDupCount} รายการ)`);
+        showToast(`เพิ่มรายการใหม่ ${addedCount} รายการ (ข้ามซ้ำ ${skippedDupCount})`, "success");
       }
     });
 
