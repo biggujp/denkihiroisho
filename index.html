@@ -1619,6 +1619,7 @@
         return `<option value="${c.id}">${escapeHtml(label)}</option>`;
       }).join("");
       if (filtered.some(c => c.id === prevEquipId)) equipSel.value = prevEquipId;
+      if (typeof syncAiEquipmentSelect === "function") syncAiEquipmentSelect();
 
       const tbody = document.getElementById("masterCatalogTableBody");
       tbody.innerHTML = state.masterDb.catalog.map(c => `
@@ -5878,91 +5879,50 @@
     function syncAiEquipmentSelect() {
       const sel = document.getElementById("selectAiTargetEquipment");
       if (!sel) return;
+      const prevAiVal = sel.value;
       const mainSel = document.getElementById("selectCountEquipment");
       sel.innerHTML = state.masterDb.catalog.map(c => {
         const label = [c.category ? `[${c.category}]` : "", c.name, c.spec1].filter(Boolean).join(" / ");
         return `<option value="${c.id}">${escapeHtml(label)}</option>`;
       }).join("");
-      if (mainSel && mainSel.value) sel.value = mainSel.value;
+      if (prevAiVal && state.masterDb.catalog.some(c => c.id === prevAiVal)) {
+        sel.value = prevAiVal;
+      } else if (mainSel && mainSel.value && state.masterDb.catalog.some(c => c.id === mainSel.value)) {
+        sel.value = mainSel.value;
+      }
     }
 
     function openAiChatDrawer() {
-      syncAiEquipmentSelect();
-      document.getElementById("rightSidebar").classList.add("hidden");
-      document.getElementById("rightSidebar").classList.remove("flex");
       const drawer = document.getElementById("aiChatDrawer");
-      drawer.classList.remove("hidden");
-      drawer.classList.add("flex");
+      const rs = document.getElementById("rightSidebar");
+      if (rs) {
+        rs.classList.add("hidden");
+        rs.classList.remove("flex");
+      }
+      if (drawer) {
+        drawer.classList.remove("hidden");
+        drawer.classList.add("flex");
+      }
+      syncAiEquipmentSelect();
+      if (!aiAssistantState.apiKey) {
+        document.getElementById("aiApiSettingsPanel")?.classList.remove("hidden");
+      }
     }
 
     function closeAiChatDrawer() {
       const drawer = document.getElementById("aiChatDrawer");
-      drawer.classList.add("hidden");
-      drawer.classList.remove("flex");
+      if (drawer) {
+        drawer.classList.add("hidden");
+        drawer.classList.remove("flex");
+      }
     }
 
-    function isDuplicateMasterRow(row) {
-      if (!row) return true;
-      if (row.kind === "wire") {
-        const hasWt = !row.wireType || state.masterDb.wireTypes.includes(row.wireType);
-        const hasWs = !row.wireSize || state.masterDb.wireSizes.includes(row.wireSize);
-        const hasCt = !row.conduitType || state.masterDb.conduitTypes.includes(row.conduitType);
-        return hasWt && hasWs && hasCt;
-      }
-      return state.masterDb.catalog.some(c =>
-        (c.category || "") === (row.category || "") &&
-        (c.name || "") === (row.name || "") &&
-        (c.spec1 || "") === (row.spec1 || "") &&
-        (c.spec2 || "") === (row.spec2 || "") &&
-        (c.spec3 || "") === (row.spec3 || "")
-      );
-    }
-
-    function captureBlueprintCropDataUrl(normBox = null, options = {}) {
-      const pdfCanvas = document.getElementById("pdfRenderCanvas");
-      if (!pdfCanvas || !pdfCanvas.width || !pdfCanvas.height) return null;
-      const box = normBox || { xMin: 0, yMin: 0, xMax: 1, yMax: 1 };
-      const sx = Math.floor(box.xMin * pdfCanvas.width);
-      const sy = Math.floor(box.yMin * pdfCanvas.height);
-      const sw = Math.max(16, Math.floor((box.xMax - box.xMin) * pdfCanvas.width));
-      const sh = Math.max(16, Math.floor((box.yMax - box.yMin) * pdfCanvas.height));
-
-      const maxDim = options.maxDim || 1800;
-      const scale = Math.min(1, maxDim / Math.max(sw, sh));
-      const tmp = document.createElement("canvas");
-      tmp.width = Math.max(1, Math.round(sw * scale));
-      tmp.height = Math.max(1, Math.round(sh * scale));
-      const ctx = tmp.getContext("2d");
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, tmp.width, tmp.height);
-      ctx.drawImage(pdfCanvas, sx, sy, sw, sh, 0, 0, tmp.width, tmp.height);
-
-      // Optional subtle normalized coordinate grid overlay to improve AI spatial placement accuracy
-      if (options.withCoordGrid) {
-        ctx.save();
-        ctx.strokeStyle = "rgba(147, 51, 234, 0.22)";
-        ctx.fillStyle = "rgba(126, 34, 206, 0.55)";
-        ctx.lineWidth = 1;
-        ctx.font = "bold 11px monospace";
-        for (let step = 1; step <= 9; step++) {
-          const t = step / 10;
-          const gx = Math.round(t * tmp.width);
-          const gy = Math.round(t * tmp.height);
-          ctx.beginPath();
-          ctx.moveTo(gx, 0);
-          ctx.lineTo(gx, tmp.height);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(0, gy);
-          ctx.lineTo(tmp.width, gy);
-          ctx.stroke();
-          ctx.fillText(t.toFixed(1), gx + 2, 12);
-          ctx.fillText(t.toFixed(1), 3, gy - 2);
-        }
-        ctx.restore();
-      }
-
-      return tmp.toDataURL("image/jpeg", 0.92);
+    function exitAiRegionSelectionMode() {
+      state.aiRegionMode = null;
+      state.aiRegionStartNorm = null;
+      state.aiRegionCurrentNorm = null;
+      document.getElementById("aiRegionBanner")?.classList.add("hidden");
+      renderOverlay();
     }
 
     function enterAiRegionSelectionMode(mode) {
@@ -5970,209 +5930,239 @@
         showToast("กรุณาเปิดไฟล์ PDF ก่อนใช้งานผู้ช่วย AI", "warn");
         return;
       }
-      if (mode !== "snapchat" && !aiAssistantState.apiKey) {
-        document.getElementById("aiApiSettingsPanel").classList.remove("hidden");
-        showToast("กรุณากรอก API Key และกดบันทึกก่อน", "warn");
+      if (mode !== "snapchat" && mode !== "legendref" && !aiAssistantState.apiKey) {
+        document.getElementById("aiApiSettingsPanel")?.classList.remove("hidden");
+        showToast("กรุณากรอก API Key และกดบันทึกก่อนใช้งาน", "warn");
         return;
       }
       resetRoutingState();
+      state.calibrating2Pt = false;
       state.aiRegionMode = mode;
       state.aiRegionStartNorm = null;
       state.aiRegionCurrentNorm = null;
       const bannerTexts = {
-        autocount: "🤖 ลากกรอบคลุมโซนที่ต้องการให้ AI นับอุปกรณ์",
-        autowire: "〰️ ลากกรอบคลุมโซนเส้นเดินสาย/ท่อที่ต้องการให้ AI ลากเส้นถอดปริมาณ",
-        legend: "🤖 ลากกรอบคลุมตาราง Legend บนแบบแปลนเพื่อดึงเข้าฐานข้อมูล",
-        legendref: "🎯 ลากกรอบคลุมตาราง Legend เพื่อใช้เป็นภาพอ้างอิงเทียบสัญลักษณ์",
-        snapchat: "✂️ ลากกรอบแคปภาพโซนที่ต้องการส่งเข้าช่องแชต AI"
+        autocount: "🤖 ลากกรอบสี่เหลี่ยมคลุมโซนที่ต้องการให้ AI นับอุปกรณ์",
+        autowire: "〰️ ลากกรอบสี่เหลี่ยมคลุมโซนที่ต้องการให้ AI ลากเส้นเดินสายไฟ/ท่อ",
+        legend: "📥 ลากกรอบสี่เหลี่ยมคลุมตารางสัญลักษณ์ (Legend) เพื่อนำเข้าฐานข้อมูล",
+        legendref: "🎯 ลากกรอบสี่เหลี่ยมคลุมตาราง Legend เพื่อใช้เป็นภาพอ้างอิงเทียบสัญลักษณ์",
+        snapchat: "✂️ ลากกรอบสี่เหลี่ยมแคปโซนบนแบบแปลนใส่ช่องแชต AI"
       };
       document.getElementById("aiRegionBannerText").textContent = bannerTexts[mode] || bannerTexts.autocount;
-      document.getElementById("aiRegionBanner").classList.remove("hidden");
+      document.getElementById("aiRegionBanner")?.classList.remove("hidden");
       renderOverlay();
     }
 
-    function exitAiRegionSelectionMode() {
-      state.aiRegionMode = null;
-      state.aiRegionStartNorm = null;
-      state.aiRegionCurrentNorm = null;
-      document.getElementById("aiRegionBanner").classList.add("hidden");
-      renderOverlay();
+    function captureBlueprintCropDataUrl(normBox = null, options = {}) {
+      const pdfCanvas = document.getElementById("pdfRenderCanvas");
+      if (!pdfCanvas || !pdfCanvas.width || !pdfCanvas.height) return null;
+
+      const xMin = normBox ? Math.max(0, Math.min(1, normBox.xMin)) : 0;
+      const yMin = normBox ? Math.max(0, Math.min(1, normBox.yMin)) : 0;
+      const xMax = normBox ? Math.max(0, Math.min(1, normBox.xMax)) : 1;
+      const yMax = normBox ? Math.max(0, Math.min(1, normBox.yMax)) : 1;
+
+      const sx = Math.floor(xMin * pdfCanvas.width);
+      const sy = Math.floor(yMin * pdfCanvas.height);
+      const sw = Math.max(10, Math.floor((xMax - xMin) * pdfCanvas.width));
+      const sh = Math.max(10, Math.floor((yMax - yMin) * pdfCanvas.height));
+
+      const maxDim = options.maxDim || 1800;
+      const scale = Math.min(1.5, maxDim / Math.max(sw, sh));
+      const outW = Math.max(16, Math.round(sw * scale));
+      const outH = Math.max(16, Math.round(sh * scale));
+
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = outW;
+      tempCanvas.height = outH;
+      const tCtx = tempCanvas.getContext("2d");
+      tCtx.fillStyle = "#ffffff";
+      tCtx.fillRect(0, 0, outW, outH);
+      tCtx.drawImage(pdfCanvas, sx, sy, sw, sh, 0, 0, outW, outH);
+
+      if (options.withCoordGrid) {
+        tCtx.save();
+        tCtx.strokeStyle = "rgba(220, 38, 38, 0.28)";
+        tCtx.fillStyle = "rgba(185, 28, 28, 0.75)";
+        tCtx.lineWidth = 1;
+        tCtx.font = "bold 11px monospace";
+        for (let i = 1; i <= 9; i++) {
+          const frac = i / 10;
+          const gx = Math.round(frac * outW);
+          const gy = Math.round(frac * outH);
+          tCtx.beginPath();
+          tCtx.moveTo(gx, 0);
+          tCtx.lineTo(gx, outH);
+          tCtx.stroke();
+          tCtx.beginPath();
+          tCtx.moveTo(0, gy);
+          tCtx.lineTo(outW, gy);
+          tCtx.stroke();
+          tCtx.fillText(frac.toFixed(1), gx + 2, 12);
+          tCtx.fillText(frac.toFixed(1), 3, gy - 2);
+        }
+        tCtx.restore();
+      }
+
+      return tempCanvas.toDataURL("image/jpeg", 0.90);
     }
 
-    async function callCustomVisionAi({ systemPrompt, userPrompt, imageDataUrl, imageDataUrls = [], history = [] }) {
-      const apiKey = aiAssistantState.apiKey.trim();
-      if (!apiKey) throw new Error("กรุณากรอก API Key ในเมนู ⚙️ API ก่อนใช้งาน");
+    function isDuplicateMasterRow(row) {
+      const cat = toHalfWidthKatakana(row.category || "");
+      const name = toHalfWidthKatakana(row.name || "");
+      const s1 = toHalfWidthKatakana(row.spec1 || "");
+      const s2 = toHalfWidthKatakana(row.spec2 || "");
+      const s3 = toHalfWidthKatakana(row.spec3 || "");
+      return state.masterDb.catalog.some(c =>
+        c.category === cat && c.name === name && c.spec1 === s1 && c.spec2 === s2 && c.spec3 === s3
+      );
+    }
 
+    async function callCustomVisionAi(messages, expectJson = false) {
+      if (!aiAssistantState.apiKey) {
+        throw new Error("ยังไม่ได้กรอก API Key (กดปุ่ม ⚙️ API ด้านบนขวา)");
+      }
       let endpointUrl = AI_PROVIDER_ENDPOINTS[aiAssistantState.provider] || AI_PROVIDER_ENDPOINTS.openrouter;
       if (aiAssistantState.provider === "custom") {
-        const rawUrl = aiAssistantState.customEndpoint.trim();
-        if (!rawUrl) throw new Error("กรุณากรอก Custom Endpoint URL ในเมนู ⚙️ API");
-        endpointUrl = rawUrl.endsWith("/chat/completions")
-          ? rawUrl
-          : `${rawUrl.replace(/\/+$/, "")}/chat/completions`;
+        const rawUrl = (aiAssistantState.customEndpoint || "").trim().replace(/\/+$/, "");
+        if (!rawUrl) throw new Error("กรุณากรอก Custom Endpoint URL ในหน้าตั้งค่า ⚙️ API");
+        endpointUrl = rawUrl.endsWith("/chat/completions") ? rawUrl : `${rawUrl}/chat/completions`;
       }
 
-      const model = aiAssistantState.model.trim() || "google/gemini-3.8-flash";
-      const userContent = [{ type: "text", text: userPrompt }];
-      const allImages = [
-        ...(imageDataUrl ? [imageDataUrl] : []),
-        ...(Array.isArray(imageDataUrls) ? imageDataUrls : [])
-      ];
-      for (const imgUrl of allImages) {
-        if (imgUrl) {
-          userContent.push({ type: "image_url", image_url: { url: imgUrl } });
-        }
-      }
-
-      const sanitizedHistory = history.slice(-6).map(m => ({
-        role: m.role,
-        content: typeof m.content === "string" ? m.content : JSON.stringify(m.content)
-      }));
-
-      const messages = [
-        { role: "system", content: systemPrompt },
-        ...sanitizedHistory,
-        { role: "user", content: userContent }
-      ];
-
+      const model = (aiAssistantState.model || "").trim() || "google/gemini-3.8-flash";
       const headers = {
-        "Authorization": `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${aiAssistantState.apiKey}`
       };
       if (aiAssistantState.provider === "openrouter") {
-        headers["HTTP-Referer"] = window.location.href;
-        headers["X-Title"] = "Hiroisho Pro Electrical Takeoff";
+        headers["HTTP-Referer"] = window.location.origin;
+        headers["X-Title"] = "Hiroisho Pro Takeoff";
       }
+
+      const payload = {
+        model,
+        messages,
+        temperature: expectJson ? 0.1 : 0.35
+      };
 
       const res = await fetch(endpointUrl, {
         method: "POST",
         headers,
-        body: JSON.stringify({ model, temperature: 0.15, messages })
+        body: JSON.stringify(payload)
       });
 
       if (!res.ok) {
-        const errBody = await res.text();
-        throw new Error(`AI API (${res.status}): ${errBody.slice(0, 220)}`);
+        let errDetail = await res.text();
+        try {
+          const parsedErr = JSON.parse(errDetail);
+          if (parsedErr.error?.message) errDetail = parsedErr.error.message;
+        } catch (_) {}
+        throw new Error(`AI API (${res.status}): ${errDetail}`);
       }
-      const data = await res.json();
-      const content = data?.choices?.[0]?.message?.content;
-      if (!content) throw new Error("ไม่ได้รับคำตอบจากโมเดล AI");
-      return content;
-    }
 
-    function extractJsonFromAiReply(text) {
-      const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-      const candidate = fenced ? fenced[1].trim() : text.trim();
-      const firstBrace = candidate.search(/[\[{]/);
-      const lastBrace = Math.max(candidate.lastIndexOf("}"), candidate.lastIndexOf("]"));
-      const jsonSlice = (firstBrace >= 0 && lastBrace >= firstBrace)
-        ? candidate.slice(firstBrace, lastBrace + 1)
-        : candidate;
-      return JSON.parse(jsonSlice);
+      const data = await res.json();
+      const content = data.choices?.[0]?.message?.content || "";
+      if (!expectJson) return content;
+
+      const jsonMatch = content.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+      if (!jsonMatch) {
+        throw new Error("AI ไม่ได้ตอบกลับเป็นรูปแบบ JSON ที่อ่านได้ กรุณาลองใหม่อีกครั้ง");
+      }
+      return JSON.parse(jsonMatch[0]);
     }
 
     async function runAiAutoCount(normBox = null) {
       const pdf = getActivePdf();
-      if (!pdf) {
-        showToast("กรุณาเปิดไฟล์ PDF ก่อนใช้งาน", "warn");
+      if (!pdf) return;
+      const eqId = document.getElementById("selectAiTargetEquipment")?.value || document.getElementById("selectCountEquipment")?.value;
+      const eq = state.masterDb.catalog.find(c => c.id === eqId);
+      if (!eq) {
+        showToast("กรุณาเลือกอุปกรณ์เป้าหมายก่อนสั่ง AI นับ", "warn");
         return;
       }
-      const box = normBox || { xMin: 0, yMin: 0, xMax: 1, yMax: 1 };
-      const targetCropUrl = captureBlueprintCropDataUrl(box, { maxDim: 2400, withCoordGrid: true });
-      if (!targetCropUrl) return;
 
-      const eqId = document.getElementById("selectAiTargetEquipment").value;
-      const eq = state.masterDb.catalog.find(c => c.id === eqId) || {
-        id: "custom", category: "一般", name: "ｳｫｰﾙｺﾝｾﾝﾄ", spec1: "", spec2: "", spec3: ""
-      };
-      const targetDesc = [eq.category, eq.name, eq.spec1, eq.spec2, eq.spec3].filter(Boolean).join(" / ");
+      const targetImgUrl = captureBlueprintCropDataUrl(normBox, { maxDim: 2400, withCoordGrid: true });
+      if (!targetImgUrl) return;
 
-      const fullPageUrl = normBox ? captureBlueprintCropDataUrl(null, { maxDim: 2000 }) : null;
-      const imageList = [];
-      let imageRoleNote = "";
-
-      if (aiAssistantState.legendRefDataUrl) {
-        imageList.push(aiAssistantState.legendRefDataUrl);
-        imageList.push(targetCropUrl);
-        imageRoleNote =
-          "Image 1 is the REFERENCE LEGEND (凡例) showing exact symbol graphics and their official names. " +
-          "Image 2 is the TARGET BLUEPRINT AREA (with a subtle purple 0.1–0.9 coordinate grid for exact positioning) where you must locate and count ONLY the symbols that strictly match the requested item in Image 1.";
-      } else if (fullPageUrl) {
-        imageList.push(fullPageUrl);
-        imageList.push(targetCropUrl);
-        imageRoleNote =
-          "Image 1 is the FULL BLUEPRINT PAGE (check its Legend/凡例 table first to confirm the exact graphical shape and sub-tag of the requested equipment). " +
-          "Image 2 is the CROPPED TARGET AREA (with a subtle purple 0.1–0.9 coordinate grid) where you must return normalized (x, y) coordinates for ONLY that confirmed symbol.";
-      } else {
-        imageList.push(targetCropUrl);
-        imageRoleNote =
-          "Image 1 is the BLUEPRINT PAGE (with a subtle purple 0.1–0.9 coordinate grid). First inspect the Legend (凡例) on the sheet to verify the exact symbol graphic and sub-tag corresponding to the requested equipment name, then mark ONLY matching floor-plan placements.";
-      }
-
-      const catalogContext = state.masterDb.catalog
-        .slice(0, 50)
-        .map(c => `- [${c.category || "一般"}] ${c.name} ${c.spec1 || ""} ${c.spec2 || ""} ${c.spec3 || ""}`.trim())
-        .join("\n");
-
-      appendAiChatBubble("user", `📍 ช่วยนับอุปกรณ์: ${eq.name} (${normBox ? "เฉพาะโซนที่เลือก" : "ทั้งหน้า"}${aiAssistantState.legendRefDataUrl ? " + เทียบ Legend" : ""})`);
-      const loadingBubble = appendAiChatBubble("assistant", `⏳ กำลังตรวจสอบสัญลักษณ์กับ Legend และตรวจจับ "${eq.name}"...`);
+      const eqFullLabel = [eq.category, eq.name, eq.spec1, eq.spec2, eq.spec3].filter(Boolean).join(" / ");
+      const scopeText = normBox ? "ในโซนที่เลือก" : "ทั้งหน้าแบบแปลน";
+      appendAiChatBubble("user", `📍 สั่ง AI นับอุปกรณ์ ${scopeText}: ${eqFullLabel}`);
+      const loadingBubble = appendAiChatBubble("assistant", "⏳ AI กำลังวิเคราะห์สัญลักษณ์เทียบกับ Legend และหาพิกัดตำแหน่ง...");
 
       try {
-        const reply = await callCustomVisionAi({
-          imageDataUrls: imageList,
-          systemPrompt:
-            "You are a precision Japanese electrical CAD blueprint estimator (電気設備拾い出し). " +
-            "CRITICAL ACCURACY RULES:\n" +
-            "1. Never guess or confuse similar-looking symbols (e.g., ○ vs ●, single vs double outlets, normal vs emergency/waterproof/earth symbols, or symbols with different letter suffixes like A/B/E/ET/WP).\n" +
-            "2. Always cross-check the Legend (凡例) first to verify the exact graphical outline, internal lines/shading, and adjacent symbol code/letter that corresponds to the requested equipment.\n" +
-            "3. Japanese CAD text often uses half-width Katakana (半角カタカナ e.g. ﾀﾞｳﾝﾗｲﾄ, ｺﾝｾﾝﾄ, ｽｲｯﾁ) or full-width characters.\n" +
-            "4. Use the purple 0.1–0.9 coordinate grid lines on the TARGET image to place each (x, y) coordinate at the EXACT geometric center of the symbol graphic (not on nearby text labels or leader lines).\n" +
-            "5. Return ONLY valid JSON with this exact schema: " +
-            '{"matchedLegendName":"exact name seen in legend or requested","symbolDescription":"exact visual features of the symbol (shape, fill, letters)","points":[{"x":0.5,"y":0.5,"qty":1,"confidence":"high"}],"note":"brief summary in Thai/Japanese"} ' +
-            "where x and y are normalized coordinates between 0.0 and 1.0 relative to the TARGET image (the last image provided; 0,0 is top-left, 1,1 is bottom-right).",
-          userPrompt:
-            `${imageRoleNote}\n\n` +
-            `Target Equipment Requested: ${targetDesc}\n` +
-            `Known Project Catalog (other distinct symbols to NOT confuse with target):\n${catalogContext}\n\n` +
-            `Task:\n` +
-            `Step 1: Locate "${targetDesc}" in the Legend (凡例) and note its exact symbol shape, internal strokes, and letter/number tag.\n` +
-            `Step 2: Scan the TARGET image systematically and record ONLY symbols whose graphic and letter tag match Step 1.\n` +
-            `Step 3: Exclude symbols inside the Legend box, Title block, or notes, and avoid placing two points on the same symbol.`
-        });
+        const userContent = [];
+        let legendInstruction = "";
+        if (aiAssistantState.legendRefDataUrl) {
+          userContent.push({
+            type: "text",
+            text: "IMAGE 1 (LEGEND REFERENCE TABLE / 凡例表): Use this table to identify the exact CAD symbol shape and text label for the target equipment."
+          });
+          userContent.push({ type: "image_url", image_url: { url: aiAssistantState.legendRefDataUrl } });
+          legendInstruction = "Compare every candidate symbol against IMAGE 1 (Legend Reference) first. ";
+        }
 
-        const parsed = extractJsonFromAiReply(reply);
-        const rawPts = Array.isArray(parsed.points) ? parsed.points : [];
-        const legendInfo = parsed.matchedLegendName
-          ? ` (Legend: ${parsed.matchedLegendName}${parsed.symbolDescription ? ` — ${parsed.symbolDescription}` : ""})`
-          : "";
+        const otherCatalogNames = state.masterDb.catalog
+          .filter(c => c.id !== eq.id)
+          .map(c => [c.name, c.spec1].filter(Boolean).join(" "))
+          .slice(0, 25)
+          .join(", ");
 
-        if (rawPts.length === 0) {
-          loadingBubble.textContent = `⚠️ ไม่พบสัญลักษณ์ "${eq.name}"${legendInfo} ในพื้นที่ที่เลือก\n${parsed.note || ""}`;
+        const promptText =
+          `You are an expert Japanese electrical CAD blueprint takeoff engineer (電気設備拾い出し).\n` +
+          `${legendInstruction}Analyze the target blueprint image with the 0.1 red reference coordinate grid (0.0 to 1.0 on X and Y axes).\n` +
+          `TARGET EQUIPMENT TO COUNT ONLY:\n` +
+          `- Category (工種): ${eq.category || "-"}\n` +
+          `- Name (名称): ${eq.name}\n` +
+          `- Specs (仕様): ${[eq.spec1, eq.spec2, eq.spec3].filter(Boolean).join(" / ") || "-"}\n` +
+          (otherCatalogNames ? `DO NOT confuse this with other equipment types such as: ${otherCatalogNames}.\n` : "") +
+          `STRICT RULES:\n` +
+          `1. Verify 3 things for each symbol: (a) exact geometric shape & internal fill/lines, (b) adjacent sub-symbol/alphabet tag matching the target equipment, (c) do NOT count legend table rows themselves if visible.\n` +
+          `2. Return the exact center (x, y) normalized coordinates (0.000 to 1.000) using the red grid lines as precision ruler.\n` +
+          `3. Only include items with confidence "high" or "medium". Exclude "low" confidence guesses.\n` +
+          `4. Respond ONLY with valid JSON in this exact format:\n` +
+          `{"matched_symbol_desc": "short description", "points": [{"x": 0.245, "y": 0.512, "confidence": "high"}]}`;
+
+        userContent.push({ type: "text", text: promptText });
+        userContent.push({ type: "image_url", image_url: { url: targetImgUrl } });
+
+        const result = await callCustomVisionAi([{ role: "user", content: userContent }], true);
+        const rawPoints = Array.isArray(result?.points) ? result.points : (Array.isArray(result) ? result : []);
+
+        const xMin = normBox ? normBox.xMin : 0;
+        const yMin = normBox ? normBox.yMin : 0;
+        const xSpan = normBox ? (normBox.xMax - normBox.xMin) : 1;
+        const ySpan = normBox ? (normBox.yMax - normBox.yMin) : 1;
+
+        const acceptedPts = [];
+        for (const pt of rawPoints) {
+          if (pt.confidence === "low") continue;
+          const rx = Number(pt.x);
+          const ry = Number(pt.y);
+          if (Number.isNaN(rx) || Number.isNaN(ry) || rx < 0 || rx > 1 || ry < 0 || ry > 1) continue;
+          const pageX = xMin + rx * xSpan;
+          const pageY = yMin + ry * ySpan;
+          const tooClose = acceptedPts.some(existing => Math.hypot(existing.x - pageX, existing.y - pageY) < 0.005);
+          if (!tooClose) {
+            acceptedPts.push({ x: pageX, y: pageY });
+          }
+        }
+
+        if (acceptedPts.length === 0) {
+          loadingBubble.textContent = `ℹ️ AI ไม่พบสัญลักษณ์ของ "${eq.name}" ในพื้นที่ที่เลือก (หากสัญลักษณ์มีหลายแบบ แนะนำกด "🎯 จับภาพ Legend" ก่อนนับครับ)`;
           return;
         }
 
-        const perClick = Math.max(1, parseInt(document.getElementById("inputCountPerClick").value || "1", 10));
-        const createdIds = [];
-        const placedGlobalPts = [];
-        for (const p of rawPts) {
-          if (String(p.confidence || "high").toLowerCase() === "low") continue;
-          const rx = Math.min(1, Math.max(0, Number(p.x)));
-          const ry = Math.min(1, Math.max(0, Number(p.y)));
-          if (Number.isNaN(rx) || Number.isNaN(ry)) continue;
-          const globalX = box.xMin + rx * (box.xMax - box.xMin);
-          const globalY = box.yMin + ry * (box.yMax - box.yMin);
-          // Skip near-duplicate points placed on the exact same symbol
-          if (placedGlobalPts.some(prev => Math.hypot(prev.x - globalX, prev.y - globalY) < 0.0035)) continue;
-          placedGlobalPts.push({ x: globalX, y: globalY });
+        const perClick = Math.max(1, parseInt(document.getElementById("inputCountPerClick")?.value || "1", 10));
+        const newIds = [];
+        for (const pt of acceptedPts) {
           const newItem = {
-            id: `cnt_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            id: `cnt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             kind: "count",
             system: state.project.activeSystem,
             pdfId: pdf.id,
             page: state.project.activePage,
-            x: globalX,
-            y: globalY,
-            qty: Math.max(1, Number(p.qty || perClick)),
+            x: pt.x,
+            y: pt.y,
+            qty: perClick,
             color: state.selectedColor,
             equipment: { ...eq },
             area: { ...state.project.activeArea },
@@ -6180,37 +6170,37 @@
             createdByName: `${state.userName} (AI)`
           };
           state.project.items.push(newItem);
-          createdIds.push(newItem.id);
+          newIds.push(newItem.id);
           if (state.roomId && fbDb && state.user) syncSingleItemToRoom(newItem);
         }
 
-        aiAssistantState.lastAutoCountIds = createdIds;
-        document.getElementById("aiLastBatchCount").textContent = String(createdIds.length);
-        document.getElementById("btnAiUndoLastBatch").classList.remove("hidden");
+        aiAssistantState.lastAutoCountIds = newIds;
+        const undoBtn = document.getElementById("btnAiUndoLastBatch");
+        if (undoBtn) {
+          undoBtn.classList.remove("hidden");
+          document.getElementById("aiLastBatchCount").textContent = String(newIds.length);
+        }
 
         renderOverlay();
         renderPageItemsSidebar();
-        await saveProjectToLocalHistory();
-        loadingBubble.textContent = `✅ ปักหมุดนับ "${eq.name}"${legendInfo} สำเร็จ ${createdIds.length} จุด\n${parsed.note || ""}`;
-        showToast(`AI ปักหมุดนับ "${eq.name}" จำนวน ${createdIds.length} จุด`, "success");
+        saveProjectToLocalHistory();
+        loadingBubble.textContent = `✅ AI นับ "${eq.name}" พบทั้งหมด ${acceptedPts.length} จุด (${acceptedPts.length * perClick} ตัว) และปักหมุดลงแบบแปลนเรียบร้อยแล้ว`;
+        showToast(`AI ปักหมุด "${eq.name}" จำนวน ${acceptedPts.length} จุดเรียบร้อย`, "success");
       } catch (err) {
         console.error("AI AutoCount error:", err);
         if (loadingBubble?.parentElement) {
           loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
         }
-        loadingBubble.textContent = `❌ ไม่สำเร็จ: ${err.message}`;
+        loadingBubble.textContent = `❌ นับอุปกรณ์ไม่สำเร็จ: ${err.message}`;
       }
     }
 
     async function runAiAutoWire(normBox = null) {
       const pdf = getActivePdf();
-      if (!pdf) {
-        showToast("กรุณาเปิดไฟล์ PDF ก่อนใช้งาน", "warn");
-        return;
-      }
-      const box = normBox || { xMin: 0, yMin: 0, xMax: 1, yMax: 1 };
-      const targetCropUrl = captureBlueprintCropDataUrl(box);
-      if (!targetCropUrl) return;
+      if (!pdf) return;
+
+      const targetImgUrl = captureBlueprintCropDataUrl(normBox, { maxDim: 2400, withCoordGrid: true });
+      if (!targetImgUrl) return;
 
       const wireSideType = document.getElementById("selectWireSideType")?.value || "一般";
       const circuitName = toHalfWidthKatakana(document.getElementById("inputWireCircuitName")?.value || "");
@@ -6222,56 +6212,50 @@
       const conduitType = document.getElementById("selectConduitType")?.value || "E19";
       const conduitCount = Math.max(0, parseInt(document.getElementById("inputConduitCount")?.value || "0", 10));
 
-      const specSummary = `${wireType} ${wireSize} (${wireCount}本) / ${formatWireMethodTag(wiringMethod, conduitMethod)}${conduitCount > 0 ? ` / ${conduitType} (${conduitCount}本)` : ""}`;
-      appendAiChatBubble("user", `〰️ ช่วยลากเส้นเดินสาย/ท่อ: ${specSummary} (${normBox ? "เฉพาะโซนที่เลือก" : "ทั้งหน้า"})`);
-      const loadingBubble = appendAiChatBubble("assistant", `⏳ กำลังวิเคราะห์แนวเส้นเดินสาย/ท่อบนแบบแปลน...`);
+      const scopeText = normBox ? "ในโซนที่เลือก" : "ทั้งหน้าแบบแปลน";
+      appendAiChatBubble("user", `〰️ สั่ง AI ลากเส้นเดินสาย/ท่อ ${scopeText} (${wireType} ${wireSize} x${wireCount})`);
+      const loadingBubble = appendAiChatBubble("assistant", "⏳ AI กำลังวิเคราะห์แนวเส้นเดินสายไฟบนแบบแปลน...");
 
       try {
-        const reply = await callCustomVisionAi({
-          imageDataUrls: [targetCropUrl],
-          systemPrompt:
-            "You are a precision Japanese electrical CAD blueprint estimator (電気設備拾い出し). " +
-            "Analyze the provided electrical plan image and trace the electrical wiring / conduit routing lines connecting panels, junction boxes, switches, outlets, and lighting fixtures. " +
-            "Return ONLY valid JSON with this exact schema: " +
-            '{"routes":[{"label":"brief route description","points":[{"x":0.1,"y":0.2},{"x":0.5,"y":0.2}]}],"note":"brief summary in Thai/Japanese"} ' +
-            "Rules: " +
-            "1) Each route must be an ordered polyline array of vertices (x, y) normalized between 0.0 and 1.0 relative to the provided image (0,0 top-left, 1,1 bottom-right). " +
-            "2) Follow orthogonal / architectural CAD wiring paths accurately along the drawn lines/arcs between devices. " +
-            "3) Exclude title block borders, dimension lines, and wall outlines that are not electrical wiring routes.",
-          userPrompt:
-            `Target Cable/Conduit Spec: ${specSummary}${circuitName ? ` (Circuit: ${circuitName})` : ""}\n` +
-            `Trace all electrical wiring/conduit polyline paths visible in this blueprint area and return their ordered vertex coordinates.`
-        });
+        const promptText =
+          `You are an expert Japanese electrical CAD blueprint takeoff engineer.\n` +
+          `Trace the electrical wiring/conduit routing polylines shown in this blueprint image (which has a 0.1 red reference coordinate grid from 0.0 to 1.0).\n` +
+          `Each continuous wire run connecting outlets/lights/switches/panels should be returned as an ordered array of vertex coordinates [{"x": 0.12, "y": 0.34}, {"x": 0.45, "y": 0.34}].\n` +
+          `Respond ONLY with valid JSON in this exact format:\n` +
+          `{"routes": [[{"x": 0.12, "y": 0.34}, {"x": 0.45, "y": 0.34}]]}`;
 
-        const parsed = extractJsonFromAiReply(reply);
-        const routes = Array.isArray(parsed.routes) ? parsed.routes : [];
-        if (routes.length === 0) {
-          loadingBubble.textContent = `⚠️ ไม่พบแนวเส้นเดินสายไฟในพื้นที่ที่เลือก\n${parsed.note || ""}`;
-          return;
-        }
+        const result = await callCustomVisionAi([
+          {
+            role: "user",
+            content: [
+              { type: "text", text: promptText },
+              { type: "image_url", image_url: { url: targetImgUrl } }
+            ]
+          }
+        ], true);
 
-        const createdIds = [];
+        const routes = Array.isArray(result?.routes) ? result.routes : [];
+        const xMin = normBox ? normBox.xMin : 0;
+        const yMin = normBox ? normBox.yMin : 0;
+        const xSpan = normBox ? (normBox.xMax - normBox.xMin) : 1;
+        const ySpan = normBox ? (normBox.yMax - normBox.yMin) : 1;
+
+        const newIds = [];
         let totalAddedMeters = 0;
 
-        for (const r of routes) {
-          if (!Array.isArray(r.points) || r.points.length < 2) continue;
-          const mappedPts = [];
-          for (const p of r.points) {
-            const rx = Math.min(1, Math.max(0, Number(p.x)));
-            const ry = Math.min(1, Math.max(0, Number(p.y)));
-            if (Number.isNaN(rx) || Number.isNaN(ry)) continue;
-            mappedPts.push({
-              x: box.xMin + rx * (box.xMax - box.xMin),
-              y: box.yMin + ry * (box.yMax - box.yMin)
-            });
-          }
-          if (mappedPts.length < 2) continue;
+        for (const rPts of routes) {
+          if (!Array.isArray(rPts) || rPts.length < 2) continue;
+          const mappedPts = rPts
+            .map(p => ({ x: Number(p.x), y: Number(p.y) }))
+            .filter(p => !Number.isNaN(p.x) && !Number.isNaN(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)
+            .map(p => ({ x: xMin + p.x * xSpan, y: yMin + p.y * ySpan }));
 
-          const hMeters = calcPolylineHorizontalMeters(mappedPts);
-          if (hMeters <= 0.01) continue;
+          if (mappedPts.length < 2) continue;
+          const hLen = calcPolylineHorizontalMeters(mappedPts);
+          if (hLen <= 0.05) continue;
 
           const newItem = {
-            id: `wire_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            id: `wire_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             kind: "wire",
             system: state.project.activeSystem,
             pdfId: pdf.id,
@@ -6286,7 +6270,7 @@
             conduitMethod,
             conduitType,
             conduitCount,
-            horizontalLength: hMeters,
+            horizontalLength: hLen,
             verticalLength: 0,
             verticalDir: "↑",
             color: state.selectedColor,
@@ -6295,114 +6279,145 @@
             createdByName: `${state.userName} (AI)`
           };
           state.project.items.push(newItem);
-          createdIds.push(newItem.id);
-          totalAddedMeters += hMeters;
+          newIds.push(newItem.id);
+          totalAddedMeters += hLen;
           if (state.roomId && fbDb && state.user) syncSingleItemToRoom(newItem);
         }
 
-        if (createdIds.length === 0) {
-          loadingBubble.textContent = `⚠️ ไม่สามารถสร้างเส้นเดินสายที่ถูกต้องได้\n${parsed.note || ""}`;
+        if (newIds.length === 0) {
+          loadingBubble.textContent = "ℹ️ AI ไม่พบแนวเส้นเดินสายไฟที่ชัดเจนในพื้นที่ที่เลือก";
           return;
         }
 
-        aiAssistantState.lastAutoCountIds = createdIds;
-        document.getElementById("aiLastBatchCount").textContent = String(createdIds.length);
-        document.getElementById("btnAiUndoLastBatch").classList.remove("hidden");
+        aiAssistantState.lastAutoCountIds = newIds;
+        const undoBtn = document.getElementById("btnAiUndoLastBatch");
+        if (undoBtn) {
+          undoBtn.classList.remove("hidden");
+          document.getElementById("aiLastBatchCount").textContent = String(newIds.length);
+        }
 
         renderOverlay();
         renderPageItemsSidebar();
-        await saveProjectToLocalHistory();
-        loadingBubble.textContent = `✅ ลากเส้นเดินสาย "${specSummary}" สำเร็จ ${createdIds.length} เส้น (รวมแนวราบ ${totalAddedMeters.toFixed(2)} m)\n${parsed.note || ""}`;
-        showToast(`AI ลากเส้นเดินสาย ${createdIds.length} เส้น (${totalAddedMeters.toFixed(2)}m)`, "success");
+        saveProjectToLocalHistory();
+        loadingBubble.textContent = `✅ AI ลากเส้นเดินสายสำเร็จ ${newIds.length} เส้น (รวมระยะแนวราบ ${totalAddedMeters.toFixed(2)}m)`;
+        showToast(`AI ลากเส้นเดินสาย ${newIds.length} เส้นเรียบร้อย`, "success");
       } catch (err) {
         console.error("AI AutoWire error:", err);
         if (loadingBubble?.parentElement) {
           loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
         }
-        loadingBubble.textContent = `❌ ไม่สำเร็จ: ${err.message}`;
+        loadingBubble.textContent = `❌ ลากสายอัตโนมัติไม่สำเร็จ: ${err.message}`;
       }
     }
 
     async function runAiLegendScan(normBox) {
-      const imgDataUrl = captureBlueprintCropDataUrl(normBox);
-      if (!imgDataUrl) return;
-      aiAssistantState.legendRefDataUrl = imgDataUrl;
-      document.getElementById("aiLegendRefStatus").textContent = `📌 ภาพ Legend อ้างอิง: บันทึกจากกรอบล่าสุด (หน้า ${state.project.activePage})`;
+      const cropUrl = captureBlueprintCropDataUrl(normBox, { maxDim: 2200 });
+      if (!cropUrl) return;
+
+      aiAssistantState.legendRefDataUrl = cropUrl;
+      document.getElementById("aiLegendRefStatus").textContent = `📌 ภาพ Legend อ้างอิง: บันทึกจากสแกนล่าสุด (หน้า ${state.project.activePage})`;
       document.getElementById("aiLegendRefStatus").className = "text-[10px] text-emerald-300 font-semibold truncate";
       document.getElementById("btnAiClearLegendRef").classList.remove("hidden");
 
-      appendAiChatBubble("user", "📥 สแกนตาราง Legend ในโซนที่เลือก");
-      const loadingBubble = appendAiChatBubble("assistant", "⏳ กำลังอ่านตารางสัญลักษณ์ (Legend)...");
+      appendAiChatBubble("user", "📥 สแกนตาราง Legend / สัญลักษณ์อุปกรณ์เข้าฐานข้อมูล", false, [cropUrl]);
+      const loadingBubble = appendAiChatBubble("assistant", "⏳ AI กำลังอ่านรายการอุปกรณ์และสเปคจากตาราง Legend...");
 
       try {
-        const reply = await callCustomVisionAi({
-          imageDataUrl: imgDataUrl,
-          systemPrompt:
-            "You are an expert Japanese electrical estimator (電気設備積算). Extract every single row of equipment symbols, cables, or conduits from this legend/schedule image. " +
-            "Preserve exact symbol codes/subscripts and Japanese names/specifications. " +
-            "Return ONLY valid JSON: " +
-            '{"items":[{"kind":"equipment","category":"照明器具","name":"ﾀﾞｳﾝﾗｲﾄ","spec1":"LED100W","spec2":"","spec3":""},{"kind":"wire","wireType":"VV-F","wireSize":"1.6-2C","conduitType":"PF16"}]} ' +
-            'Use kind="equipment" for devices/fixtures/outlets/switches/panels and kind="wire" for cable/conduit specs.',
-          userPrompt: "Extract all rows from this legend or schedule image accurately, matching each symbol graphic to its exact name and specification."
-        });
+        const promptText =
+          `Extract all electrical equipment items from this Japanese CAD Legend table (凡例表).\n` +
+          `Convert all Japanese katakana and alphanumeric characters to standard Japanese electrical format.\n` +
+          `Return ONLY valid JSON in this exact format:\n` +
+          `{"items": [{"category": "照明器具", "name": "ﾀﾞｳﾝﾗｲﾄ", "spec1": "LED", "spec2": "100V", "spec3": ""}]}`;
 
-        const parsed = extractJsonFromAiReply(reply);
-        const rows = Array.isArray(parsed.items) ? parsed.items : [];
-        if (rows.length === 0) {
-          loadingBubble.textContent = "⚠️ ไม่พบรายการอุปกรณ์หรือสายไฟในกรอบที่เลือก";
+        const result = await callCustomVisionAi([
+          {
+            role: "user",
+            content: [
+              { type: "text", text: promptText },
+              { type: "image_url", image_url: { url: cropUrl } }
+            ]
+          }
+        ], true);
+
+        const rawItems = Array.isArray(result?.items) ? result.items : [];
+        const normalizedRows = [];
+        const seenBatch = new Set();
+        let dupCount = 0;
+
+        for (const r of rawItems) {
+          const category = toHalfWidthKatakana(r.category || "一般");
+          const name = toHalfWidthKatakana(r.name || "");
+          const spec1 = toHalfWidthKatakana(r.spec1 || "");
+          const spec2 = toHalfWidthKatakana(r.spec2 || "");
+          const spec3 = toHalfWidthKatakana(r.spec3 || "");
+          if (!name) continue;
+          const key = `${category}|${name}|${spec1}|${spec2}|${spec3}`;
+          if (seenBatch.has(key)) continue;
+          seenBatch.add(key);
+
+          const isDup = isDuplicateMasterRow({ category, name, spec1, spec2, spec3 });
+          if (isDup) dupCount++;
+          normalizedRows.push({ category, name, spec1, spec2, spec3, isDup });
+        }
+
+        aiAssistantState.scannedLegendRows = normalizedRows;
+        const previewBox = document.getElementById("aiLegendPreviewBox");
+        const newOnlyCount = normalizedRows.filter(r => !r.isDup).length;
+
+        if (normalizedRows.length === 0) {
+          previewBox.classList.add("hidden");
+          loadingBubble.textContent = "ℹ️ ไม่พบรายการอุปกรณ์ในกรอบที่เลือก กรุณาลองลากกรอบให้ครอบคลุมตาราง Legend ชัดเจนขึ้น";
           return;
         }
 
-        const dedupedBatch = [];
-        const batchKeys = new Set();
-        for (const r of rows) {
-          const normalized = r.kind === "wire"
-            ? {
-                kind: "wire",
-                wireType: toHalfWidthKatakana(r.wireType || ""),
-                wireSize: toHalfWidthKatakana(r.wireSize || ""),
-                conduitType: toHalfWidthKatakana(r.conduitType || "")
-              }
-            : {
-                kind: "equipment",
-                category: toHalfWidthKatakana(r.category || "一般"),
-                name: toHalfWidthKatakana(r.name || ""),
-                spec1: toHalfWidthKatakana(r.spec1 || ""),
-                spec2: toHalfWidthKatakana(r.spec2 || ""),
-                spec3: toHalfWidthKatakana(r.spec3 || "")
-              };
-          if (normalized.kind === "equipment" && !normalized.name) continue;
-          const bKey = normalized.kind === "wire"
-            ? `W|${normalized.wireType}|${normalized.wireSize}|${normalized.conduitType}`
-            : `E|${normalized.category}|${normalized.name}|${normalized.spec1}|${normalized.spec2}|${normalized.spec3}`;
-          if (batchKeys.has(bKey)) continue;
-          batchKeys.add(bKey);
-          normalized.alreadyExists = isDuplicateMasterRow(normalized);
-          dedupedBatch.push(normalized);
-        }
+        previewBox.classList.remove("hidden");
+        document.getElementById("aiLegendPreviewSummary").textContent =
+          `พบ ${normalizedRows.length} รายการ (ใหม่ ${newOnlyCount} / ซ้ำ ${dupCount})`;
 
-        aiAssistantState.scannedLegendRows = dedupedBatch;
-        const newCount = dedupedBatch.filter(r => !r.alreadyExists).length;
-        const dupCount = dedupedBatch.length - newCount;
-
-        const previewLines = dedupedBatch.slice(0, 15).map((r, idx) => {
-          const dupTag = r.alreadyExists ? " (มีในฐานข้อมูลแล้ว)" : " [ใหม่]";
-          return r.kind === "wire"
-            ? `${idx + 1}. [สาย/ท่อ] ${r.wireType} ${r.wireSize} ${r.conduitType}${dupTag}`
-            : `${idx + 1}. [${r.category}] ${r.name} ${r.spec1}${dupTag}`;
-        }).join("\n");
-
-        document.getElementById("aiLegendPreviewSummary").textContent = `พบ ${dedupedBatch.length} รายการ (ใหม่ ${newCount} / ซ้ำ ${dupCount})`;
-        document.getElementById("aiLegendPreviewBox").classList.remove("hidden");
-        loadingBubble.textContent = `✅ สแกนพบ ${dedupedBatch.length} รายการ (รายการใหม่ ${newCount}, ซ้ำในฐานข้อมูล ${dupCount}):\n${previewLines}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อเพิ่มเฉพาะรายการใหม่`;
+        const listLines = normalizedRows.map((r, idx) =>
+          `${idx + 1}. ${r.isDup ? "(มีในฐานข้อมูลแล้ว)" : "[ใหม่]"} [${r.category}] ${r.name} ${[r.spec1, r.spec2, r.spec3].filter(Boolean).join(" / ")}`
+        ).join("\n");
+        loadingBubble.textContent = `📋 ผลการสแกน Legend:\n${listLines}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อเพิ่มรายการใหม่ (ข้ามรายการซ้ำอัตโนมัติ)`;
       } catch (err) {
-        console.error("AI Legend scan error:", err);
+        console.error("AI Legend Scan error:", err);
         if (loadingBubble?.parentElement) {
           loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
         }
         loadingBubble.textContent = `❌ สแกน Legend ไม่สำเร็จ: ${err.message}`;
       }
     }
+
+    document.getElementById("btnAiSaveScannedLegend").addEventListener("click", async () => {
+      const rows = aiAssistantState.scannedLegendRows || [];
+      if (rows.length === 0) return;
+      let addedCount = 0;
+      let skippedCount = 0;
+
+      for (const r of rows) {
+        if (isDuplicateMasterRow(r)) {
+          skippedCount++;
+          continue;
+        }
+        state.masterDb.catalog.push({
+          id: `cat_${Date.now()}_${addedCount}_${Math.random().toString(36).slice(2, 5)}`,
+          category: r.category,
+          name: r.name,
+          spec1: r.spec1,
+          spec2: r.spec2,
+          spec3: r.spec3
+        });
+        addedCount++;
+      }
+
+      aiAssistantState.scannedLegendRows = [];
+      document.getElementById("aiLegendPreviewBox").classList.add("hidden");
+      if (addedCount > 0) {
+        await saveAndSyncMasterDb();
+        showToast(`บันทึกอุปกรณ์ใหม่ ${addedCount} รายการเข้าฐานข้อมูลกลางแล้ว (ข้ามซ้ำ ${skippedCount})`, "success");
+      } else {
+        showToast(`ทุกรายการ (${skippedCount} รายการ) มีอยู่ในฐานข้อมูลแล้ว ไม่มีการบันทึกซ้ำ`, "info");
+      }
+    });
 
     document.getElementById("btnOpenAiAssistant").addEventListener("click", () => {
       const drawer = document.getElementById("aiChatDrawer");
@@ -6413,48 +6428,59 @@
     document.getElementById("btnToggleAiApiSettings").addEventListener("click", () => {
       document.getElementById("aiApiSettingsPanel").classList.toggle("hidden");
     });
-    document.getElementById("btnClearAiChat").addEventListener("click", () => {
-      aiAssistantState.chatHistory = [];
-      document.getElementById("aiChatMessagesList").innerHTML = `
-        <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-[11px] leading-relaxed">
-          ล้างประวัติการสนทนาแล้ว พิมพ์คำถามใหม่ได้เลยครับ
-        </div>
-      `;
-    });
-    document.getElementById("btnCancelAiRegion").addEventListener("click", exitAiRegionSelectionMode);
-
     document.getElementById("selectAiProvider").addEventListener("change", (e) => {
-      const prov = e.target.value;
-      document.getElementById("aiCustomEndpointGroup").classList.toggle("hidden", prov !== "custom");
-      const modelInp = document.getElementById("inputAiModelName");
-      if (prov === "openai" && modelInp.value.startsWith("google/")) modelInp.value = "gpt-4o";
-      else if (prov === "gemini" && modelInp.value.includes("/")) modelInp.value = "gemini-2.5-flash";
-      else if (prov === "openrouter" && !modelInp.value.includes("/")) modelInp.value = "google/gemini-3.8-flash";
+      document.getElementById("aiCustomEndpointGroup").classList.toggle("hidden", e.target.value !== "custom");
     });
 
     document.getElementById("btnSaveOpenRouterConfig").addEventListener("click", () => {
-      const provider = document.getElementById("selectAiProvider").value;
-      const customEndpoint = document.getElementById("inputAiCustomEndpoint").value.trim();
-      const key = document.getElementById("inputOpenRouterApiKey").value.trim();
-      const model = document.getElementById("inputAiModelName").value.trim() || "google/gemini-3.8-flash";
+      aiAssistantState.provider = document.getElementById("selectAiProvider").value;
+      aiAssistantState.customEndpoint = document.getElementById("inputAiCustomEndpoint").value.trim();
+      aiAssistantState.apiKey = document.getElementById("inputOpenRouterApiKey").value.trim();
+      aiAssistantState.model = document.getElementById("inputAiModelName").value.trim() || "google/gemini-3.8-flash";
 
-      aiAssistantState.provider = provider;
-      aiAssistantState.customEndpoint = customEndpoint;
-      aiAssistantState.apiKey = key;
-      aiAssistantState.model = model;
+      localStorage.setItem("hiroisho_ai_provider", aiAssistantState.provider);
+      localStorage.setItem("hiroisho_ai_custom_endpoint", aiAssistantState.customEndpoint);
+      localStorage.setItem("hiroisho_openrouter_key", aiAssistantState.apiKey);
+      localStorage.setItem("hiroisho_openrouter_model", aiAssistantState.model);
 
-      localStorage.setItem("hiroisho_ai_provider", provider);
-      localStorage.setItem("hiroisho_ai_custom_endpoint", customEndpoint);
-      localStorage.setItem("hiroisho_openrouter_key", key);
-      localStorage.setItem("hiroisho_openrouter_model", model);
       document.getElementById("aiApiSettingsPanel").classList.add("hidden");
       showToast("บันทึกการตั้งค่า AI เรียบร้อย", "success");
     });
 
+    document.getElementById("selectAiTargetEquipment").addEventListener("change", (e) => {
+      const chosenId = e.target.value;
+      const eq = state.masterDb.catalog.find(c => c.id === chosenId);
+      if (!eq) return;
+      const catFilterEl = document.getElementById("selectCatalogCategoryFilter");
+      if (catFilterEl && catFilterEl.value && catFilterEl.value !== (eq.category || "")) {
+        catFilterEl.value = "";
+        refreshMasterDbUI();
+      }
+      const mainSel = document.getElementById("selectCountEquipment");
+      if (mainSel && mainSel.value !== chosenId) {
+        mainSel.value = chosenId;
+      }
+    });
+
+    document.getElementById("selectCountEquipment").addEventListener("change", (e) => {
+      const aiSel = document.getElementById("selectAiTargetEquipment");
+      if (aiSel && e.target.value && aiSel.value !== e.target.value) {
+        aiSel.value = e.target.value;
+      }
+    });
+
     document.getElementById("btnAiStartRegionCount").addEventListener("click", () => enterAiRegionSelectionMode("autocount"));
-    document.getElementById("btnAiFullPageCount").addEventListener("click", () => runAiAutoCount(null));
+    document.getElementById("btnAiFullPageCount").addEventListener("click", () => {
+      if (!getActivePdf()) { showToast("กรุณาเปิดไฟล์ PDF ก่อน", "warn"); return; }
+      if (!aiAssistantState.apiKey) { document.getElementById("aiApiSettingsPanel").classList.remove("hidden"); showToast("กรุณากรอก API Key ก่อน", "warn"); return; }
+      runAiAutoCount(null);
+    });
     document.getElementById("btnAiStartRegionWire").addEventListener("click", () => enterAiRegionSelectionMode("autowire"));
-    document.getElementById("btnAiFullPageWire").addEventListener("click", () => runAiAutoWire(null));
+    document.getElementById("btnAiFullPageWire").addEventListener("click", () => {
+      if (!getActivePdf()) { showToast("กรุณาเปิดไฟล์ PDF ก่อน", "warn"); return; }
+      if (!aiAssistantState.apiKey) { document.getElementById("aiApiSettingsPanel").classList.remove("hidden"); showToast("กรุณากรอก API Key ก่อน", "warn"); return; }
+      runAiAutoWire(null);
+    });
     document.getElementById("btnAiStartRegionLegend").addEventListener("click", () => enterAiRegionSelectionMode("legend"));
     document.getElementById("btnAiSetLegendRef").addEventListener("click", () => enterAiRegionSelectionMode("legendref"));
     document.getElementById("btnAiClearLegendRef").addEventListener("click", () => {
@@ -6465,162 +6491,171 @@
       showToast("ล้างภาพ Legend อ้างอิงแล้ว", "info");
     });
     document.getElementById("btnAiSnapToChat").addEventListener("click", () => enterAiRegionSelectionMode("snapchat"));
+    document.getElementById("btnCancelAiRegion").addEventListener("click", exitAiRegionSelectionMode);
+
+    document.getElementById("btnAiUndoLastBatch").addEventListener("click", () => {
+      const ids = aiAssistantState.lastAutoCountIds || [];
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      state.project.items = state.project.items.filter(it => !idSet.has(it.id));
+      aiAssistantState.lastAutoCountIds = [];
+      document.getElementById("btnAiUndoLastBatch").classList.add("hidden");
+      renderOverlay();
+      renderPageItemsSidebar();
+      triggerAutoSave(null, ids);
+      showToast(`ยกเลิกรายการ AI ล่าสุด (${ids.length} รายการ) เรียบร้อย`, "info");
+    });
 
     document.getElementById("inputAiAttachFiles").addEventListener("change", async (e) => {
       await processFilesForAiAttachment(e.target.files);
       e.target.value = "";
     });
-
     document.getElementById("aiChatAttachmentsBar").addEventListener("click", (e) => {
-      const rmBtn = e.target.closest("[data-rmaiatt]");
-      if (!rmBtn) return;
-      aiAssistantState.pendingAttachments.splice(Number(rmBtn.dataset.rmaiatt), 1);
+      const btn = e.target.closest("[data-rmaiatt]");
+      if (!btn) return;
+      aiAssistantState.pendingAttachments.splice(Number(btn.dataset.rmaiatt), 1);
       renderAiChatAttachments();
     });
-
     document.getElementById("inputAiQaPrompt").addEventListener("paste", async (e) => {
       const items = e.clipboardData?.items;
       if (!items) return;
-      const pastedFiles = [];
+      const imageFiles = [];
       for (const item of items) {
-        if (item.kind === "file") {
+        if (item.type.startsWith("image/")) {
           const f = item.getAsFile();
-          if (f) pastedFiles.push(f);
+          if (f) imageFiles.push(f);
         }
       }
-      if (pastedFiles.length > 0) {
+      if (imageFiles.length > 0) {
         e.preventDefault();
-        await processFilesForAiAttachment(pastedFiles);
+        await processFilesForAiAttachment(imageFiles);
+        showToast("วางภาพจากคลิปบอร์ดลงช่องแชต AI แล้ว", "success");
       }
     });
 
-    document.getElementById("btnAiUndoLastBatch").addEventListener("click", async () => {
-      if (aiAssistantState.lastAutoCountIds.length === 0) return;
-      const delIds = [...aiAssistantState.lastAutoCountIds];
-      const delSet = new Set(delIds);
-      state.project.items = state.project.items.filter(it => !delSet.has(it.id));
-      aiAssistantState.lastAutoCountIds = [];
-      document.getElementById("btnAiUndoLastBatch").classList.add("hidden");
-      renderOverlay();
-      renderPageItemsSidebar();
-      triggerAutoSave(null, delIds);
-      showToast(`ลบจุดที่ AI ปักล่าสุด (${delIds.length} จุด) เรียบร้อย`, "info");
+    document.getElementById("btnClearAiChat").addEventListener("click", () => {
+      aiAssistantState.chatHistory = [];
+      aiAssistantState.pendingAttachments = [];
+      renderAiChatAttachments();
+      document.getElementById("aiChatMessagesList").innerHTML = `
+        <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-[11px] leading-relaxed">
+          ล้างประวัติสนทนาแล้ว พิมพ์ถามเกี่ยวกับแบบแปลนหน้านี้หรือแนบภาพเพื่อวิเคราะห์ได้เลยครับ
+        </div>
+      `;
     });
 
-    document.getElementById("btnAiSaveScannedLegend").addEventListener("click", async () => {
-      let addedCount = 0;
-      let skippedDupCount = 0;
-      for (const r of aiAssistantState.scannedLegendRows) {
-        if (r.kind === "wire") {
-          let addedAnyWireField = false;
-          if (r.wireType && !state.masterDb.wireTypes.includes(r.wireType)) { state.masterDb.wireTypes.push(r.wireType); addedCount++; addedAnyWireField = true; }
-          if (r.wireSize && !state.masterDb.wireSizes.includes(r.wireSize)) { state.masterDb.wireSizes.push(r.wireSize); addedCount++; addedAnyWireField = true; }
-          if (r.conduitType && !state.masterDb.conduitTypes.includes(r.conduitType)) { state.masterDb.conduitTypes.push(r.conduitType); addedCount++; addedAnyWireField = true; }
-          if (!addedAnyWireField) skippedDupCount++;
-        } else if (r.name) {
-          const dup = state.masterDb.catalog.some(c =>
-            (c.category || "") === (r.category || "") &&
-            (c.name || "") === (r.name || "") &&
-            (c.spec1 || "") === (r.spec1 || "") &&
-            (c.spec2 || "") === (r.spec2 || "") &&
-            (c.spec3 || "") === (r.spec3 || "")
-          );
-          if (!dup) {
-            state.masterDb.catalog.push({
-              id: `cat_ai_${Date.now()}_${addedCount}`,
-              category: r.category, name: r.name, spec1: r.spec1, spec2: r.spec2, spec3: r.spec3
-            });
-            addedCount++;
-          } else {
-            skippedDupCount++;
-          }
-        }
-      }
-      if (addedCount > 0) {
-        await saveAndSyncMasterDb();
-        syncAiEquipmentSelect();
-      }
-      document.getElementById("aiLegendPreviewBox").classList.add("hidden");
-      if (addedCount === 0) {
-        appendAiChatBubble("assistant", `ℹ️ ทุกรายการที่สแกน (${skippedDupCount} รายการ) มีอยู่ในฐานข้อมูลแล้ว จึงไม่ได้บันทึกซ้ำ`);
-        showToast("ข้อมูลทั้งหมดมีอยู่ในฐานข้อมูลแล้ว (ไม่บันทึกซ้ำ)", "warn");
-      } else {
-        appendAiChatBubble("assistant", `💾 บันทึกรายการใหม่ ${addedCount} รายการเข้าฐานข้อมูลกลางเรียบร้อย (ข้ามรายการซ้ำ ${skippedDupCount} รายการ)`);
-        showToast(`เพิ่มรายการใหม่ ${addedCount} รายการ (ข้ามซ้ำ ${skippedDupCount})`, "success");
+    document.querySelectorAll(".ai-quick-prompt").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.getElementById("inputAiQaPrompt").value = btn.dataset.aiprompt || "";
+        document.getElementById("btnAiSendQa").click();
+      });
+    });
+
+    document.getElementById("inputAiQaPrompt").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById("btnAiSendQa").click();
       }
     });
 
     document.getElementById("btnAiSendQa").addEventListener("click", async () => {
       const inp = document.getElementById("inputAiQaPrompt");
-      const rawPrompt = inp.value.trim();
+      const question = inp.value.trim();
       const attachments = [...aiAssistantState.pendingAttachments];
-      if (!rawPrompt && attachments.length === 0) return;
-      const q = rawPrompt || "ช่วยวิเคราะห์รูปภาพ/แบบแปลนที่แนบมานี้ และสรุปรายการอุปกรณ์หรือสเปคสำหรับถอดแบบไฟฟ้าให้หน่อย";
+      if (!question && attachments.length === 0) return;
+
+      if (!aiAssistantState.apiKey) {
+        document.getElementById("aiApiSettingsPanel").classList.remove("hidden");
+        showToast("กรุณากรอก API Key และกดบันทึกก่อนสนทนา", "warn");
+        return;
+      }
+
       inp.value = "";
       aiAssistantState.pendingAttachments = [];
       renderAiChatAttachments();
 
-      const attachImg = document.getElementById("chkAiAttachBlueprint").checked;
-      const pdf = getActivePdf();
-      const blueprintUrl = (attachImg && pdf) ? captureBlueprintCropDataUrl(null) : null;
-      const allImageUrls = [
-        ...(blueprintUrl ? [blueprintUrl] : []),
-        ...attachments.map(a => a.dataUrl)
-      ];
-      const pageItems = pdf
-        ? state.project.items.filter(it => it.pdfId === pdf.id && it.page === state.project.activePage)
-        : [];
-      const summaryContext = pageItems.slice(0, 60).map(it => {
-        if (it.kind === "count") return `- Count: ${it.equipment?.name} x${it.qty}`;
-        if (it.kind === "rack") return `- CR Rack: ${it.rackSpec} H=${it.horizontalLength}m V=${it.verticalLength || 0}m`;
-        return `- Wire: ${it.wireType} ${it.wireSize} H=${it.horizontalLength}m V=${it.verticalLength || 0}m`;
-      }).join("\n");
-
-      const displayLabel = attachments.length > 0
-        ? `${q}\n(แนบ ${attachments.length} ไฟล์: ${attachments.map(a => a.name).join(", ")})`
-        : q;
-      appendAiChatBubble("user", displayLabel, false, attachments.map(a => a.dataUrl));
-      const loadingBubble = appendAiChatBubble("assistant", "⏳ กำลังวิเคราะห์ภาพและข้อมูล...");
+      const thumbs = attachments.map(a => a.dataUrl);
+      appendAiChatBubble("user", question || "(ส่งไฟล์แนบให้ AI วิเคราะห์)", false, thumbs);
+      const loadingBubble = appendAiChatBubble("assistant", "⏳ AI กำลังวิเคราะห์ข้อมูล...");
 
       try {
-        const answer = await callCustomVisionAi({
-          imageDataUrls: allImageUrls,
-          history: aiAssistantState.chatHistory,
-          systemPrompt:
-            "You are a senior electrical engineering estimator assistant (ผู้ช่วยวิศวกรถอดแบบไฟฟ้า) fluent in Thai and Japanese electrical CAD conventions (半角カタカナ, 拾い出し). Analyze any attached screenshots, photos, or PDF drawings thoroughly to assist with electrical quantity takeoff.",
-          userPrompt: `Current page takeoff items (${pageItems.length} total):\n${summaryContext || "(None yet)"}\n\nUser Question: ${q}`
-        });
-        aiAssistantState.chatHistory.push({ role: "user", content: q });
-        aiAssistantState.chatHistory.push({ role: "assistant", content: answer });
-        loadingBubble.textContent = answer;
+        const userContent = [];
+        const activePdf = getActivePdf();
+        const pageItems = activePdf
+          ? state.project.items.filter(it => it.pdfId === activePdf.id && it.page === state.project.activePage)
+          : [];
+        const takeoffSummary = pageItems.length > 0
+          ? pageItems.map(it => it.kind === "count"
+              ? `- [นับ] ${it.equipment?.name || ""} x${it.qty}`
+              : it.kind === "rack"
+              ? `- [รางCR] ${it.rackSpec} 水平${it.horizontalLength}m`
+              : `- [สายไฟ] ${it.wireType} ${it.wireSize} (${it.wireCount}本) ราบ${it.horizontalLength}m`
+            ).join("\n")
+          : "ยังไม่มีรายการถอดแบบในหน้านี้";
+
+        const systemContext =
+          `คุณคือผู้ช่วยวิศวกรถอดแบบระบบไฟฟ้า (電気設備拾い出し - Hiroisho Pro) ตอบเป็นภาษาไทยที่กระชับ ชัดเจน และคงศัพท์เทคนิค/รหัสอุปกรณ์ภาษาญี่ปุ่นตามแบบแปลน\n` +
+          `สรุปรายการที่ถอดแบบไปแล้วในหน้าปัจจุบัน:\n${takeoffSummary}`;
+
+        userContent.push({ type: "text", text: `${systemContext}\n\nคำถามจากผู้ใช้: ${question || "ช่วยวิเคราะห์ภาพ/แบบแปลนที่แนบมานี้เพื่อใช้ถอดแบบระบบไฟฟ้า"}` });
+
+        if (document.getElementById("chkAiAttachBlueprint")?.checked && activePdf) {
+          const bpUrl = captureBlueprintCropDataUrl(null, { maxDim: 1800 });
+          if (bpUrl) {
+            userContent.push({ type: "image_url", image_url: { url: bpUrl } });
+          }
+        }
+        if (aiAssistantState.legendRefDataUrl) {
+          userContent.push({ type: "text", text: "ภาพตาราง Legend อ้างอิงของโครงการ:" });
+          userContent.push({ type: "image_url", image_url: { url: aiAssistantState.legendRefDataUrl } });
+        }
+        for (const att of attachments) {
+          userContent.push({ type: "image_url", image_url: { url: att.dataUrl } });
+        }
+
+        const sanitizedHistory = aiAssistantState.chatHistory
+          .slice(-6)
+          .filter(m => m && typeof m.content === "string")
+          .map(m => ({ role: m.role, content: m.content }));
+
+        const messages = [
+          ...sanitizedHistory,
+          { role: "user", content: userContent }
+        ];
+
+        const reply = await callCustomVisionAi(messages, false);
+        aiAssistantState.chatHistory.push({ role: "user", content: question || "[แนบภาพ]" });
+        aiAssistantState.chatHistory.push({ role: "assistant", content: reply });
+        loadingBubble.textContent = reply;
       } catch (err) {
-        console.error("AI Q&A error:", err);
+        console.error("AI Chat error:", err);
         if (loadingBubble?.parentElement) {
           loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
         }
-        loadingBubble.textContent = `❌ ${err.message}`;
+        loadingBubble.textContent = `❌ เกิดข้อผิดพลาด: ${err.message}`;
       }
     });
 
     // ==================== 15. INITIALIZATION ====================
     window.addEventListener("DOMContentLoaded", async () => {
-      lucide.createIcons();
+      if (window.lucide) lucide.createIcons();
+      document.getElementById("collabUserNameInput").value = state.userName;
+      document.getElementById("startupJoinUserNameInput").value = state.userName;
+
+      renderFavoriteColorsUI();
+      loadLocalMasterDb();
+      updateConduitAutoDefaults();
+      refreshProjectUI();
       initGoogleDriveUI();
       initAiAssistantUI();
-      renderFavoriteColorsUI();
-      updateConduitAutoDefaults();
-      loadLocalMasterDb();
       await renderSavedProjectsTable();
-      refreshProjectUI();
 
-      document.getElementById("startupJoinUserNameInput").value = state.userName;
-      document.getElementById("collabUserNameInput").value = state.userName;
-
-      const params = new URLSearchParams(window.location.search);
-      const roomParam = params.get("room");
+      const urlParams = new URLSearchParams(window.location.search);
+      const roomParam = urlParams.get("room");
       if (roomParam) {
-        state.pendingRoomJoinCode = roomParam.toUpperCase();
+        state.pendingRoomJoinCode = roomParam.trim().toUpperCase();
         document.getElementById("startupJoinRoomCodeInput").value = state.pendingRoomJoinCode;
+        document.getElementById("joinRoomCodeInput").value = state.pendingRoomJoinCode;
       }
 
       await initFirebase();
