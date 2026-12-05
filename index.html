@@ -600,12 +600,25 @@
 
       <!-- Bottom Chat Input Bar -->
       <div class="p-2 border-t border-slate-800 bg-slate-950 shrink-0 space-y-1.5">
-        <label class="flex items-center gap-1.5 text-[10px] text-slate-400 cursor-pointer select-none">
-          <input type="checkbox" id="chkAiAttachBlueprint" checked class="rounded bg-slate-800 border-slate-600 text-purple-500 focus:ring-0" />
-          <span>แนบภาพแบบแปลนหน้าปัจจุบันไปกับข้อความ</span>
-        </label>
+        <div class="flex items-center justify-between gap-1">
+          <label class="flex items-center gap-1.5 text-[10px] text-slate-400 cursor-pointer select-none truncate">
+            <input type="checkbox" id="chkAiAttachBlueprint" checked class="rounded bg-slate-800 border-slate-600 text-purple-500 focus:ring-0" />
+            <span class="truncate">แนบภาพหน้า PDF ปัจจุบัน</span>
+          </label>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="btnAiSnapToChat" type="button" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-300 text-[10px] font-semibold" title="ลากกรอบแคปภาพจากแบบแปลนใส่ช่องแชต">
+              ✂️ แคปโซน
+            </button>
+            <label class="cursor-pointer px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[10px] font-semibold" title="แนบไฟล์รูปภาพ หรือ PDF (รองรับวางภาพ Ctrl+V)">
+              📎 แนบไฟล์
+              <input type="file" id="inputAiAttachFiles" accept="image/*,application/pdf" multiple class="hidden" />
+            </label>
+          </div>
+        </div>
+        <!-- Pending Chat Attachments Preview Strip -->
+        <div id="aiChatAttachmentsBar" class="hidden flex flex-wrap gap-1.5 max-h-20 overflow-y-auto p-1 rounded-lg bg-slate-900/90 border border-slate-800"></div>
         <div class="flex items-end gap-1.5">
-          <textarea id="inputAiQaPrompt" rows="2" placeholder="พิมพ์พูดคุยกับ AI..." class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white resize-none focus:border-purple-400 focus:outline-none"></textarea>
+          <textarea id="inputAiQaPrompt" rows="2" placeholder="พิมพ์พูดคุยกับ AI หรือวางภาพ (Ctrl+V)..." class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white resize-none focus:border-purple-400 focus:outline-none"></textarea>
           <button id="btnAiSendQa" type="button" class="shrink-0 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs">
             ส่ง
           </button>
@@ -1304,8 +1317,9 @@
       isDraggingRiser: false,
       mousePosNorm: null,
       pointerDownNorm: null,
+      pointerDownClient: null,
       isDraggingSegment: false,
-      aiRegionMode: null, // null | 'autocount' | 'legend'
+      aiRegionMode: null, // null | 'autocount' | 'legend' | 'snapchat'
       aiRegionStartNorm: null,
       aiRegionCurrentNorm: null,
       // Project & Multi-System State
@@ -1438,8 +1452,20 @@
 
     // ==================== 3. FIREBASE INIT & CLOUD MASTER DB ====================
     async function initFirebase(customConfig = null) {
-      const savedCfgStr = localStorage.getItem("hiroisho_firebase_config");
-      let cfg = customConfig || (savedCfgStr ? JSON.parse(savedCfgStr) : DEFAULT_FIREBASE_CONFIG);
+      let cfg = DEFAULT_FIREBASE_CONFIG;
+      if (customConfig) {
+        cfg = customConfig;
+      } else {
+        const savedCfgStr = localStorage.getItem("hiroisho_firebase_config");
+        if (savedCfgStr) {
+          try {
+            cfg = JSON.parse(savedCfgStr);
+          } catch (_) {
+            localStorage.removeItem("hiroisho_firebase_config");
+            cfg = DEFAULT_FIREBASE_CONFIG;
+          }
+        }
+      }
       document.getElementById("firebaseConfigTextarea").value = JSON.stringify(cfg, null, 2);
 
       try {
@@ -3076,6 +3102,18 @@
           runAiAutoCount(box);
         } else if (completedMode === "legend") {
           runAiLegendScan(box);
+        } else if (completedMode === "snapchat") {
+          const snapUrl = captureBlueprintCropDataUrl(box);
+          if (snapUrl) {
+            addAiChatAttachment({
+              id: `snap_${Date.now()}`,
+              name: `Snap_P${state.project.activePage}.jpg`,
+              type: "image",
+              dataUrl: snapUrl
+            });
+            document.getElementById("inputAiQaPrompt").focus();
+            showToast("แคปโซนใส่ช่องแชต AI เรียบร้อย", "success");
+          }
         }
         return;
       }
@@ -3087,6 +3125,11 @@
       state.isDraggingRiser = false;
       state.isDraggingSegment = false;
       state.pointerDownClient = null;
+      if (state.aiRegionMode && state.aiRegionStartNorm) {
+        state.aiRegionStartNorm = null;
+        state.aiRegionCurrentNorm = null;
+        renderOverlay();
+      }
       if (activePointers.size < 2) {
         initialPinchDist = 0;
         lastPanCenter = null;
@@ -5604,26 +5647,110 @@
       apiKey: localStorage.getItem("hiroisho_openrouter_key") || "",
       model: localStorage.getItem("hiroisho_openrouter_model") || "google/gemini-2.5-flash",
       chatHistory: [],
+      pendingAttachments: [],
       lastAutoCountIds: [],
       scannedLegendRows: []
     };
 
-    function openAiChatDrawer() {
-      initAiAssistantUI();
-      document.getElementById("rightSidebar").classList.add("hidden");
-      document.getElementById("rightSidebar").classList.remove("flex");
-      const drawer = document.getElementById("aiChatDrawer");
-      drawer.classList.remove("hidden");
-      drawer.classList.add("flex");
-      if (!aiAssistantState.apiKey) {
-        document.getElementById("aiApiSettingsPanel").classList.remove("hidden");
+    function renderAiChatAttachments() {
+      const bar = document.getElementById("aiChatAttachmentsBar");
+      if (!bar) return;
+      if (aiAssistantState.pendingAttachments.length === 0) {
+        bar.classList.add("hidden");
+        bar.innerHTML = "";
+        return;
       }
+      bar.classList.remove("hidden");
+      bar.innerHTML = aiAssistantState.pendingAttachments.map((att, idx) => `
+        <div class="flex items-center gap-1.5 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[10px] text-slate-200 max-w-[140px]">
+          <img src="${att.dataUrl}" alt="" class="w-6 h-6 object-cover rounded shrink-0 bg-white" />
+          <span class="truncate flex-1">${escapeHtml(att.name)}</span>
+          <button type="button" data-rmaiatt="${idx}" class="text-rose-400 hover:text-rose-300 font-bold shrink-0">✕</button>
+        </div>
+      `).join("");
     }
 
-    function closeAiChatDrawer() {
-      const drawer = document.getElementById("aiChatDrawer");
-      drawer.classList.add("hidden");
-      drawer.classList.remove("flex");
+    function addAiChatAttachment(att) {
+      aiAssistantState.pendingAttachments.push(att);
+      renderAiChatAttachments();
+    }
+
+    async function processFilesForAiAttachment(fileList) {
+      if (!fileList || fileList.length === 0) return;
+      for (const file of fileList) {
+        if (file.type.startsWith("image/")) {
+          const dataUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.readAsDataURL(file);
+          });
+          addAiChatAttachment({
+            id: `att_img_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            name: file.name || "image.png",
+            type: "image",
+            dataUrl
+          });
+        } else if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+          showToast(`⏳ กำลังแปลงไฟล์ PDF "${file.name}" สำหรับ AI...`, "info");
+          try {
+            const buf = await file.arrayBuffer();
+            const pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+            const pagesToRender = Math.min(pdfDoc.numPages, 4);
+            for (let p = 1; p <= pagesToRender; p++) {
+              const page = await pdfDoc.getPage(p);
+              const vp = page.getViewport({ scale: 1.5 });
+              const c = document.createElement("canvas");
+              c.width = vp.width;
+              c.height = vp.height;
+              const ctx = c.getContext("2d");
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(0, 0, c.width, c.height);
+              await page.render({ canvasContext: ctx, viewport: vp }).promise;
+              addAiChatAttachment({
+                id: `att_pdf_${Date.now()}_${p}`,
+                name: `${file.name} (P.${p})`,
+                type: "image",
+                dataUrl: c.toDataURL("image/jpeg", 0.88)
+              });
+            }
+            if (pdfDoc.numPages > 4) {
+              showToast(`แปลง 4 หน้าแรกของ "${file.name}" เรียบร้อย`, "warn");
+            } else {
+              showToast(`แนบไฟล์ PDF "${file.name}" (${pagesToRender} หน้า) เรียบร้อย`, "success");
+            }
+          } catch (err) {
+            showToast(`อ่านไฟล์ PDF ไม่สำเร็จ: ${err.message}`, "error");
+          }
+        }
+      }
+    }
+    function appendAiChatBubble(role, text, isError = false, attachmentThumbs = []) {
+      const list = document.getElementById("aiChatMessagesList");
+      const bubble = document.createElement("div");
+      if (role === "user") {
+        bubble.className = "ml-6 p-2.5 rounded-xl bg-purple-600/25 border border-purple-500/40 text-purple-100 whitespace-pre-wrap leading-relaxed";
+      } else if (isError) {
+        bubble.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+      } else {
+        bubble.className = "mr-3 p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 whitespace-pre-wrap leading-relaxed font-gothic";
+      }
+      if (attachmentThumbs.length > 0) {
+        const thumbsWrap = document.createElement("div");
+        thumbsWrap.className = "flex flex-wrap gap-1 mb-1.5";
+        attachmentThumbs.forEach(src => {
+          const img = document.createElement("img");
+          img.src = src;
+          img.className = "w-12 h-12 object-cover rounded-lg border border-purple-400/40 bg-white";
+          thumbsWrap.appendChild(img);
+        });
+        bubble.appendChild(thumbsWrap);
+      }
+      const textSpan = document.createElement("div");
+      textSpan.textContent = text;
+      bubble.appendChild(textSpan);
+      list.appendChild(bubble);
+      list.scrollTop = list.scrollHeight;
+      return textSpan;
     }
 
     function initAiAssistantUI() {
@@ -5646,20 +5773,19 @@
       if (mainSel && mainSel.value) sel.value = mainSel.value;
     }
 
-    function appendAiChatBubble(role, text, isError = false) {
-      const list = document.getElementById("aiChatMessagesList");
-      const bubble = document.createElement("div");
-      if (role === "user") {
-        bubble.className = "ml-6 p-2.5 rounded-xl bg-purple-600/25 border border-purple-500/40 text-purple-100 whitespace-pre-wrap leading-relaxed";
-      } else if (isError) {
-        bubble.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
-      } else {
-        bubble.className = "mr-3 p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 whitespace-pre-wrap leading-relaxed font-gothic";
-      }
-      bubble.textContent = text;
-      list.appendChild(bubble);
-      list.scrollTop = list.scrollHeight;
-      return bubble;
+    function openAiChatDrawer() {
+      syncAiEquipmentSelect();
+      document.getElementById("rightSidebar").classList.add("hidden");
+      document.getElementById("rightSidebar").classList.remove("flex");
+      const drawer = document.getElementById("aiChatDrawer");
+      drawer.classList.remove("hidden");
+      drawer.classList.add("flex");
+    }
+
+    function closeAiChatDrawer() {
+      const drawer = document.getElementById("aiChatDrawer");
+      drawer.classList.add("hidden");
+      drawer.classList.remove("flex");
     }
 
     function captureBlueprintCropDataUrl(normBox = null) {
@@ -5688,7 +5814,7 @@
         showToast("กรุณาเปิดไฟล์ PDF ก่อนใช้งานผู้ช่วย AI", "warn");
         return;
       }
-      if (!aiAssistantState.apiKey) {
+      if (mode !== "snapchat" && !aiAssistantState.apiKey) {
         document.getElementById("aiApiSettingsPanel").classList.remove("hidden");
         showToast("กรุณากรอก API Key และกดบันทึกก่อน", "warn");
         return;
@@ -5697,9 +5823,12 @@
       state.aiRegionMode = mode;
       state.aiRegionStartNorm = null;
       state.aiRegionCurrentNorm = null;
-      document.getElementById("aiRegionBannerText").textContent = mode === "autocount"
-        ? "🤖 ลากกรอบคลุมโซนที่ต้องการให้ AI นับอุปกรณ์"
-        : "🤖 ลากกรอบคลุมตาราง Legend บนแบบแปลน";
+      const bannerTexts = {
+        autocount: "🤖 ลากกรอบคลุมโซนที่ต้องการให้ AI นับอุปกรณ์",
+        legend: "🤖 ลากกรอบคลุมตาราง Legend บนแบบแปลน",
+        snapchat: "✂️ ลากกรอบแคปภาพโซนที่ต้องการส่งเข้าช่องแชต AI"
+      };
+      document.getElementById("aiRegionBannerText").textContent = bannerTexts[mode] || bannerTexts.autocount;
       document.getElementById("aiRegionBanner").classList.remove("hidden");
       renderOverlay();
     }
@@ -5712,7 +5841,7 @@
       renderOverlay();
     }
 
-    async function callCustomVisionAi({ systemPrompt, userPrompt, imageDataUrl, history = [] }) {
+    async function callCustomVisionAi({ systemPrompt, userPrompt, imageDataUrl, imageDataUrls = [], history = [] }) {
       const apiKey = aiAssistantState.apiKey.trim();
       if (!apiKey) throw new Error("กรุณากรอก API Key ในเมนู ⚙️ API ก่อนใช้งาน");
 
@@ -5727,8 +5856,14 @@
 
       const model = aiAssistantState.model.trim() || "google/gemini-2.5-flash";
       const userContent = [{ type: "text", text: userPrompt }];
-      if (imageDataUrl) {
-        userContent.push({ type: "image_url", image_url: { url: imageDataUrl } });
+      const allImages = [
+        ...(imageDataUrl ? [imageDataUrl] : []),
+        ...(Array.isArray(imageDataUrls) ? imageDataUrls : [])
+      ];
+      for (const imgUrl of allImages) {
+        if (imgUrl) {
+          userContent.push({ type: "image_url", image_url: { url: imgUrl } });
+        }
       }
 
       const messages = [
@@ -5850,7 +5985,9 @@
         showToast(`AI ปักหมุดนับ "${eq.name}" จำนวน ${createdIds.length} จุด`, "success");
       } catch (err) {
         console.error("AI AutoCount error:", err);
-        loadingBubble.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        if (loadingBubble.parentElement) {
+          loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        }
         loadingBubble.textContent = `❌ ไม่สำเร็จ: ${err.message}`;
       }
     }
@@ -5909,7 +6046,9 @@
         loadingBubble.textContent = `✅ สแกนพบ ${aiAssistantState.scannedLegendRows.length} รายการ:\n${previewLines}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อเพิ่มเข้าระบบ`;
       } catch (err) {
         console.error("AI Legend scan error:", err);
-        loadingBubble.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        if (loadingBubble.parentElement) {
+          loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        }
         loadingBubble.textContent = `❌ สแกน Legend ไม่สำเร็จ: ${err.message}`;
       }
     }
@@ -5964,6 +6103,35 @@
     document.getElementById("btnAiStartRegionCount").addEventListener("click", () => enterAiRegionSelectionMode("autocount"));
     document.getElementById("btnAiFullPageCount").addEventListener("click", () => runAiAutoCount(null));
     document.getElementById("btnAiStartRegionLegend").addEventListener("click", () => enterAiRegionSelectionMode("legend"));
+    document.getElementById("btnAiSnapToChat").addEventListener("click", () => enterAiRegionSelectionMode("snapchat"));
+
+    document.getElementById("inputAiAttachFiles").addEventListener("change", async (e) => {
+      await processFilesForAiAttachment(e.target.files);
+      e.target.value = "";
+    });
+
+    document.getElementById("aiChatAttachmentsBar").addEventListener("click", (e) => {
+      const rmBtn = e.target.closest("[data-rmaiatt]");
+      if (!rmBtn) return;
+      aiAssistantState.pendingAttachments.splice(Number(rmBtn.dataset.rmaiatt), 1);
+      renderAiChatAttachments();
+    });
+
+    document.getElementById("inputAiQaPrompt").addEventListener("paste", async (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const pastedFiles = [];
+      for (const item of items) {
+        if (item.kind === "file") {
+          const f = item.getAsFile();
+          if (f) pastedFiles.push(f);
+        }
+      }
+      if (pastedFiles.length > 0) {
+        e.preventDefault();
+        await processFilesForAiAttachment(pastedFiles);
+      }
+    });
 
     document.getElementById("btnAiUndoLastBatch").addEventListener("click", async () => {
       if (aiAssistantState.lastAutoCountIds.length === 0) return;
@@ -6021,13 +6189,21 @@
 
     document.getElementById("btnAiSendQa").addEventListener("click", async () => {
       const inp = document.getElementById("inputAiQaPrompt");
-      const q = inp.value.trim();
-      if (!q) return;
+      const rawPrompt = inp.value.trim();
+      const attachments = [...aiAssistantState.pendingAttachments];
+      if (!rawPrompt && attachments.length === 0) return;
+      const q = rawPrompt || "ช่วยวิเคราะห์รูปภาพ/แบบแปลนที่แนบมานี้ และสรุปรายการอุปกรณ์หรือสเปคสำหรับถอดแบบไฟฟ้าให้หน่อย";
       inp.value = "";
+      aiAssistantState.pendingAttachments = [];
+      renderAiChatAttachments();
 
       const attachImg = document.getElementById("chkAiAttachBlueprint").checked;
       const pdf = getActivePdf();
-      const imgDataUrl = (attachImg && pdf) ? captureBlueprintCropDataUrl(null) : null;
+      const blueprintUrl = (attachImg && pdf) ? captureBlueprintCropDataUrl(null) : null;
+      const allImageUrls = [
+        ...(blueprintUrl ? [blueprintUrl] : []),
+        ...attachments.map(a => a.dataUrl)
+      ];
       const pageItems = pdf
         ? state.project.items.filter(it => it.pdfId === pdf.id && it.page === state.project.activePage)
         : [];
@@ -6037,15 +6213,18 @@
         return `- Wire: ${it.wireType} ${it.wireSize} H=${it.horizontalLength}m V=${it.verticalLength || 0}m`;
       }).join("\n");
 
-      appendAiChatBubble("user", q);
-      const loadingBubble = appendAiChatBubble("assistant", "⏳ กำลังคิด...");
+      const displayLabel = attachments.length > 0
+        ? `${q}\n(แนบ ${attachments.length} ไฟล์: ${attachments.map(a => a.name).join(", ")})`
+        : q;
+      appendAiChatBubble("user", displayLabel, false, attachments.map(a => a.dataUrl));
+      const loadingBubble = appendAiChatBubble("assistant", "⏳ กำลังวิเคราะห์ภาพและข้อมูล...");
 
       try {
         const answer = await callCustomVisionAi({
-          imageDataUrl: imgDataUrl,
+          imageDataUrls: allImageUrls,
           history: aiAssistantState.chatHistory,
           systemPrompt:
-            "You are a senior electrical engineering estimator assistant (ผู้ช่วยวิศวกรถอดแบบไฟฟ้า) fluent in Thai and Japanese electrical CAD conventions (半角カタカナ, 拾い出し). Answer clearly, concisely, and practically.",
+            "You are a senior electrical engineering estimator assistant (ผู้ช่วยวิศวกรถอดแบบไฟฟ้า) fluent in Thai and Japanese electrical CAD conventions (半角カタカナ, 拾い出し). Analyze any attached screenshots, photos, or PDF drawings thoroughly to assist with electrical quantity takeoff.",
           userPrompt: `Current page takeoff items (${pageItems.length} total):\n${summaryContext || "(None yet)"}\n\nUser Question: ${q}`
         });
         aiAssistantState.chatHistory.push({ role: "user", content: q });
@@ -6053,7 +6232,7 @@
         loadingBubble.textContent = answer;
       } catch (err) {
         console.error("AI Q&A error:", err);
-        loadingBubble.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
+        loadingBubble.parentElement.className = "mr-3 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 whitespace-pre-wrap leading-relaxed font-gothic";
         loadingBubble.textContent = `❌ ${err.message}`;
       }
     });
