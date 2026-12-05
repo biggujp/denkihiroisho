@@ -546,6 +546,7 @@
           <div class="flex gap-1">
             <input type="text" id="inputAiModelName" list="aiModelSuggestions" placeholder="เช่น google/gemini-2.5-flash" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-amber-300 font-mono focus:border-purple-400 focus:outline-none" />
             <datalist id="aiModelSuggestions">
+              <option value="google/gemini-3.8-flash"></option>
               <option value="google/gemini-2.5-flash"></option>
               <option value="google/gemini-2.5-pro"></option>
               <option value="gemini-2.5-flash"></option>
@@ -575,12 +576,22 @@
           <button type="button" data-aiprompt="สรุปรายการหมายเหตุ (特記事項) และสเปคท่อ/สายไฟที่ระบุในแบบแปลนหน้านี้ให้หน่อย" class="ai-quick-prompt px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]">
             📋 อ่านสเปคในแบบ
           </button>
-          <button type="button" data-aiprompt="ตรวจสอบรายการที่ถอดแบบไปแล้วในหน้านี้ เทียบกับแบบแปลนว่ามีจุดไหนน่าจะตกหล่นบ้าง" class="ai-quick-prompt px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]">
-            🔍 เช็กตกหล่น
+          <button type="button" data-aiprompt="ตรวจสอบรายการที่ถอดแบบไปแล้วในหน้านี้ เทียบกับแบบแปลนและ Legend ว่ามีจุดไหนชื่อไม่ตรงหรือตกหล่นบ้าง" class="ai-quick-prompt px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]">
+            🔍 เช็กตกหล่น/ชื่อตรง Legend
           </button>
           <button id="btnAiUndoLastBatch" type="button" class="hidden px-2 py-1 rounded-lg bg-rose-900/80 hover:bg-rose-800 text-rose-200 font-semibold text-[10px]">
             ↩ ลบจุด AI (<span id="aiLastBatchCount">0</span>)
           </button>
+        </div>
+        <!-- Legend Reference Image Option for Accurate Auto-Counting -->
+        <div class="flex items-center justify-between gap-1 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-800">
+          <span id="aiLegendRefStatus" class="text-[10px] text-slate-400 truncate">📌 ภาพ Legend อ้างอิง: ยังไม่ได้เลือก (แนะนำให้แคปเพื่อความแม่นยำ)</span>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="btnAiSetLegendRef" type="button" class="px-1.5 py-0.5 rounded bg-amber-600/80 hover:bg-amber-500 text-white font-semibold text-[10px]" title="ลากกรอบเลือกภาพตาราง Legend เพื่อใช้เทียบสัญลักษณ์ก่อนนับ">
+              🎯 จับภาพ Legend
+            </button>
+            <button id="btnAiClearLegendRef" type="button" class="hidden px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 text-[10px]" title="ล้างภาพ Legend อ้างอิง">✕</button>
+          </div>
         </div>
         <!-- Compact Scanned Legend Save Strip -->
         <div id="aiLegendPreviewBox" class="hidden p-1.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 flex items-center justify-between gap-1.5">
@@ -2600,12 +2611,12 @@
       state.riserCurrentNorm = null;
       state.isDraggingRiser = false;
       state.pointerDownNorm = null;
+      state.pointerDownClient = null;
       state.isDraggingSegment = false;
-      hideWireFloatingBar();
-      renderOverlay();
-    }
-
-    function syncRiserDirectionButtons() {
+      state.aiRegionMode = null; // null | 'autocount' | 'legend' | 'legendref' | 'snapchat'
+      state.aiRegionStartNorm = null;
+      state.aiRegionCurrentNorm = null;
+      // Project & Multi-System State
       const isUp = state.riserDir === "↑";
       document.getElementById("btnRiserDirUp").className = isUp
         ? "px-2 py-1.5 rounded-lg bg-sky-600 text-white text-[11px] font-bold flex items-center justify-center gap-1"
@@ -3143,6 +3154,15 @@
           runAiAutoCount(box);
         } else if (completedMode === "legend") {
           runAiLegendScan(box);
+        } else if (completedMode === "legendref") {
+          const refUrl = captureBlueprintCropDataUrl(box);
+          if (refUrl) {
+            aiAssistantState.legendRefDataUrl = refUrl;
+            document.getElementById("aiLegendRefStatus").textContent = `📌 ภาพ Legend อ้างอิง: บันทึกแล้ว (หน้า ${state.project.activePage})`;
+            document.getElementById("aiLegendRefStatus").className = "text-[10px] text-emerald-300 font-semibold truncate";
+            document.getElementById("btnAiClearLegendRef").classList.remove("hidden");
+            showToast("บันทึกภาพ Legend อ้างอิงสำเร็จ ระบบจะใช้เทียบสัญลักษณ์ก่อนนับทุกครั้ง", "success");
+          }
         } else if (completedMode === "snapchat") {
           const snapUrl = captureBlueprintCropDataUrl(box);
           if (snapUrl) {
@@ -5717,9 +5737,10 @@
       provider: localStorage.getItem("hiroisho_ai_provider") || "openrouter",
       customEndpoint: localStorage.getItem("hiroisho_ai_custom_endpoint") || "",
       apiKey: localStorage.getItem("hiroisho_openrouter_key") || "",
-      model: localStorage.getItem("hiroisho_openrouter_model") || "google/gemini-2.5-flash",
+      model: localStorage.getItem("hiroisho_openrouter_model") || "google/gemini-3.8-flash",
       chatHistory: [],
       pendingAttachments: [],
+      legendRefDataUrl: null,
       lastAutoCountIds: [],
       scannedLegendRows: []
     };
@@ -5897,7 +5918,8 @@
       state.aiRegionCurrentNorm = null;
       const bannerTexts = {
         autocount: "🤖 ลากกรอบคลุมโซนที่ต้องการให้ AI นับอุปกรณ์",
-        legend: "🤖 ลากกรอบคลุมตาราง Legend บนแบบแปลน",
+        legend: "🤖 ลากกรอบคลุมตาราง Legend บนแบบแปลนเพื่อดึงเข้าฐานข้อมูล",
+        legendref: "🎯 ลากกรอบคลุมตาราง Legend เพื่อใช้เป็นภาพอ้างอิงเทียบสัญลักษณ์",
         snapchat: "✂️ ลากกรอบแคปภาพโซนที่ต้องการส่งเข้าช่องแชต AI"
       };
       document.getElementById("aiRegionBannerText").textContent = bannerTexts[mode] || bannerTexts.autocount;
@@ -5926,7 +5948,7 @@
           : `${rawUrl.replace(/\/+$/, "")}/chat/completions`;
       }
 
-      const model = aiAssistantState.model.trim() || "google/gemini-2.5-flash";
+      const model = aiAssistantState.model.trim() || "google/gemini-3.8-flash";
       const userContent = [{ type: "text", text: userPrompt }];
       const allImages = [
         ...(imageDataUrl ? [imageDataUrl] : []),
@@ -5938,9 +5960,14 @@
         }
       }
 
+      const sanitizedHistory = history.slice(-6).map(m => ({
+        role: m.role,
+        content: typeof m.content === "string" ? m.content : JSON.stringify(m.content)
+      }));
+
       const messages = [
         { role: "system", content: systemPrompt },
-        ...history.slice(-6),
+        ...sanitizedHistory,
         { role: "user", content: userContent }
       ];
 
@@ -5987,8 +6014,8 @@
         return;
       }
       const box = normBox || { xMin: 0, yMin: 0, xMax: 1, yMax: 1 };
-      const imgDataUrl = captureBlueprintCropDataUrl(box);
-      if (!imgDataUrl) return;
+      const targetCropUrl = captureBlueprintCropDataUrl(box);
+      if (!targetCropUrl) return;
 
       const eqId = document.getElementById("selectAiTargetEquipment").value;
       const eq = state.masterDb.catalog.find(c => c.id === eqId) || {
@@ -5996,25 +6023,63 @@
       };
       const targetDesc = [eq.category, eq.name, eq.spec1, eq.spec2, eq.spec3].filter(Boolean).join(" / ");
 
-      appendAiChatBubble("user", `📍 ช่วยนับอุปกรณ์: ${eq.name} (${normBox ? "เฉพาะโซนที่เลือก" : "ทั้งหน้า"})`);
-      const loadingBubble = appendAiChatBubble("assistant", `⏳ กำลังตรวจจับสัญลักษณ์ "${eq.name}"...`);
+      const fullPageUrl = normBox ? captureBlueprintCropDataUrl(null) : null;
+      const imageList = [];
+      let imageRoleNote = "";
+
+      if (aiAssistantState.legendRefDataUrl) {
+        imageList.push(aiAssistantState.legendRefDataUrl);
+        imageList.push(targetCropUrl);
+        imageRoleNote =
+          "Image 1 is the REFERENCE LEGEND (凡例) showing exact symbol graphics and their official names. " +
+          "Image 2 is the TARGET BLUEPRINT AREA where you must locate and count ONLY the symbols that strictly match the requested item in Image 1.";
+      } else if (fullPageUrl) {
+        imageList.push(fullPageUrl);
+        imageList.push(targetCropUrl);
+        imageRoleNote =
+          "Image 1 is the FULL BLUEPRINT PAGE (check its Legend/凡例 table first to confirm the exact graphical shape of the requested equipment). " +
+          "Image 2 is the CROPPED TARGET AREA where you must return normalized (x, y) coordinates for ONLY that confirmed symbol.";
+      } else {
+        imageList.push(targetCropUrl);
+        imageRoleNote =
+          "Image 1 is the BLUEPRINT PAGE. First inspect any Legend (凡例) on the sheet to verify the exact symbol graphic corresponding to the requested equipment name, then mark ONLY matching floor-plan placements.";
+      }
+
+      const catalogContext = state.masterDb.catalog
+        .slice(0, 40)
+        .map(c => `- [${c.category || "一般"}] ${c.name} ${c.spec1 || ""} ${c.spec2 || ""}`.trim())
+        .join("\n");
+
+      appendAiChatBubble("user", `📍 ช่วยนับอุปกรณ์: ${eq.name} (${normBox ? "เฉพาะโซนที่เลือก" : "ทั้งหน้า"}${aiAssistantState.legendRefDataUrl ? " + เทียบ Legend" : ""})`);
+      const loadingBubble = appendAiChatBubble("assistant", `⏳ กำลังตรวจสอบสัญลักษณ์กับ Legend และตรวจจับ "${eq.name}"...`);
 
       try {
         const reply = await callCustomVisionAi({
-          imageDataUrl: imgDataUrl,
+          imageDataUrls: imageList,
           systemPrompt:
-            "You are an expert Japanese electrical CAD blueprint takeoff assistant (電気設備拾い出し). " +
-            "Detect all occurrences of the requested electrical symbol in the provided blueprint image. " +
+            "You are a precision Japanese electrical CAD blueprint estimator (電気設備拾い出し). " +
+            "CRITICAL RULE: Never confuse similar-looking electrical symbols. Always cross-check the Legend (凡例) first to verify the exact symbol graphic, sub-letter/tag, and specification that corresponds to the requested equipment name. " +
+            "Note that Japanese CAD text may use half-width Katakana (半角カタカナ e.g. ﾀﾞｳﾝﾗｲﾄ, ｺﾝｾﾝﾄ, ｽｲｯﾁ) or full-width characters. " +
             "Return ONLY valid JSON with this exact schema: " +
-            '{"points":[{"x":0.5,"y":0.5,"qty":1}],"note":"brief summary"} ' +
-            "where x and y are normalized coordinates between 0.0 and 1.0 relative to the provided image (0,0 is top-left, 1,1 is bottom-right), placed at the exact center of each symbol.",
-          userPrompt: `Find and mark every symbol matching: ${targetDesc}. Do not include legend/title block examples unless they are actual floor-plan placements.`
+            '{"matchedLegendName":"exact name seen in legend or requested","symbolDescription":"brief visual description of the symbol shape","points":[{"x":0.5,"y":0.5,"qty":1}],"note":"brief summary in Thai/Japanese"} ' +
+            "where x and y are normalized coordinates between 0.0 and 1.0 relative to the TARGET image (the last image provided; 0,0 is top-left, 1,1 is bottom-right), placed at the exact center of each matching symbol.",
+          userPrompt:
+            `${imageRoleNote}\n\n` +
+            `Target Equipment Requested: ${targetDesc}\n` +
+            `Known Project Catalog (for disambiguation against other symbols):\n${catalogContext}\n\n` +
+            `Task: 1) Identify the exact graphical symbol for "${targetDesc}" from the Legend (凡例). ` +
+            `2) Find and mark EVERY occurrence of ONLY that exact symbol inside the TARGET image. ` +
+            `3) Exclude symbols inside the Legend box or Title block, and exclude other equipment types with different shapes or letters.`
         });
 
         const parsed = extractJsonFromAiReply(reply);
         const pts = Array.isArray(parsed.points) ? parsed.points : [];
+        const legendInfo = parsed.matchedLegendName
+          ? ` (Legend: ${parsed.matchedLegendName}${parsed.symbolDescription ? ` — ${parsed.symbolDescription}` : ""})`
+          : "";
+
         if (pts.length === 0) {
-          loadingBubble.textContent = `⚠️ ไม่พบสัญลักษณ์ "${eq.name}" ในพื้นที่ที่เลือก\n${parsed.note || ""}`;
+          loadingBubble.textContent = `⚠️ ไม่พบสัญลักษณ์ "${eq.name}"${legendInfo} ในพื้นที่ที่เลือก\n${parsed.note || ""}`;
           return;
         }
 
@@ -6053,7 +6118,7 @@
         renderOverlay();
         renderPageItemsSidebar();
         await saveProjectToLocalHistory();
-        loadingBubble.textContent = `✅ ปักหมุดนับ "${eq.name}" สำเร็จ ${createdIds.length} จุด\n${parsed.note || ""}`;
+        loadingBubble.textContent = `✅ ปักหมุดนับ "${eq.name}"${legendInfo} สำเร็จ ${createdIds.length} จุด\n${parsed.note || ""}`;
         showToast(`AI ปักหมุดนับ "${eq.name}" จำนวน ${createdIds.length} จุด`, "success");
       } catch (err) {
         console.error("AI AutoCount error:", err);
@@ -6067,6 +6132,11 @@
     async function runAiLegendScan(normBox) {
       const imgDataUrl = captureBlueprintCropDataUrl(normBox);
       if (!imgDataUrl) return;
+      aiAssistantState.legendRefDataUrl = imgDataUrl;
+      document.getElementById("aiLegendRefStatus").textContent = `📌 ภาพ Legend อ้างอิง: บันทึกจากกรอบล่าสุด (หน้า ${state.project.activePage})`;
+      document.getElementById("aiLegendRefStatus").className = "text-[10px] text-emerald-300 font-semibold truncate";
+      document.getElementById("btnAiClearLegendRef").classList.remove("hidden");
+
       appendAiChatBubble("user", "📥 สแกนตาราง Legend ในโซนที่เลือก");
       const loadingBubble = appendAiChatBubble("assistant", "⏳ กำลังอ่านตารางสัญลักษณ์ (Legend)...");
 
@@ -6074,11 +6144,12 @@
         const reply = await callCustomVisionAi({
           imageDataUrl: imgDataUrl,
           systemPrompt:
-            "You are an expert Japanese electrical estimator (電気設備積算). Extract all equipment symbols, cables, or conduits from this legend/schedule crop. " +
+            "You are an expert Japanese electrical estimator (電気設備積算). Extract every single row of equipment symbols, cables, or conduits from this legend/schedule image. " +
+            "Preserve exact symbol codes/subscripts and Japanese names/specifications. " +
             "Return ONLY valid JSON: " +
             '{"items":[{"kind":"equipment","category":"照明器具","name":"ﾀﾞｳﾝﾗｲﾄ","spec1":"LED100W","spec2":"","spec3":""},{"kind":"wire","wireType":"VV-F","wireSize":"1.6-2C","conduitType":"PF16"}]} ' +
             'Use kind="equipment" for devices/fixtures/outlets/switches/panels and kind="wire" for cable/conduit specs.',
-          userPrompt: "Extract all rows from this legend or schedule image accurately."
+          userPrompt: "Extract all rows from this legend or schedule image accurately, matching each symbol graphic to its exact name and specification."
         });
 
         const parsed = extractJsonFromAiReply(reply);
@@ -6107,7 +6178,7 @@
           };
         });
 
-        const previewLines = aiAssistantState.scannedLegendRows.slice(0, 12).map((r, idx) =>
+        const previewLines = aiAssistantState.scannedLegendRows.slice(0, 15).map((r, idx) =>
           r.kind === "wire"
             ? `${idx + 1}. [สาย/ท่อ] ${r.wireType} ${r.wireSize} ${r.conduitType}`
             : `${idx + 1}. [${r.category}] ${r.name} ${r.spec1}`
@@ -6115,7 +6186,7 @@
 
         document.getElementById("aiLegendPreviewSummary").textContent = `สแกนพบ ${aiAssistantState.scannedLegendRows.length} รายการ`;
         document.getElementById("aiLegendPreviewBox").classList.remove("hidden");
-        loadingBubble.textContent = `✅ สแกนพบ ${aiAssistantState.scannedLegendRows.length} รายการ:\n${previewLines}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อเพิ่มเข้าระบบ`;
+        loadingBubble.textContent = `✅ สแกนพบ ${aiAssistantState.scannedLegendRows.length} รายการ (และบันทึกภาพ Legend อ้างอิงไว้แล้ว):\n${previewLines}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อเพิ่มเข้าระบบ`;
       } catch (err) {
         console.error("AI Legend scan error:", err);
         if (loadingBubble.parentElement) {
@@ -6150,14 +6221,14 @@
       const modelInp = document.getElementById("inputAiModelName");
       if (prov === "openai" && modelInp.value.startsWith("google/")) modelInp.value = "gpt-4o";
       else if (prov === "gemini" && modelInp.value.includes("/")) modelInp.value = "gemini-2.5-flash";
-      else if (prov === "openrouter" && !modelInp.value.includes("/")) modelInp.value = "google/gemini-2.5-flash";
+      else if (prov === "openrouter" && !modelInp.value.includes("/")) modelInp.value = "google/gemini-3.8-flash";
     });
 
     document.getElementById("btnSaveOpenRouterConfig").addEventListener("click", () => {
       const provider = document.getElementById("selectAiProvider").value;
       const customEndpoint = document.getElementById("inputAiCustomEndpoint").value.trim();
       const key = document.getElementById("inputOpenRouterApiKey").value.trim();
-      const model = document.getElementById("inputAiModelName").value.trim() || "google/gemini-2.5-flash";
+      const model = document.getElementById("inputAiModelName").value.trim() || "google/gemini-3.8-flash";
 
       aiAssistantState.provider = provider;
       aiAssistantState.customEndpoint = customEndpoint;
@@ -6175,6 +6246,14 @@
     document.getElementById("btnAiStartRegionCount").addEventListener("click", () => enterAiRegionSelectionMode("autocount"));
     document.getElementById("btnAiFullPageCount").addEventListener("click", () => runAiAutoCount(null));
     document.getElementById("btnAiStartRegionLegend").addEventListener("click", () => enterAiRegionSelectionMode("legend"));
+    document.getElementById("btnAiSetLegendRef").addEventListener("click", () => enterAiRegionSelectionMode("legendref"));
+    document.getElementById("btnAiClearLegendRef").addEventListener("click", () => {
+      aiAssistantState.legendRefDataUrl = null;
+      document.getElementById("aiLegendRefStatus").textContent = "📌 ภาพ Legend อ้างอิง: ยังไม่ได้เลือก (แนะนำให้แคปเพื่อความแม่นยำ)";
+      document.getElementById("aiLegendRefStatus").className = "text-[10px] text-slate-400 truncate";
+      document.getElementById("btnAiClearLegendRef").classList.add("hidden");
+      showToast("ล้างภาพ Legend อ้างอิงแล้ว", "info");
+    });
     document.getElementById("btnAiSnapToChat").addEventListener("click", () => enterAiRegionSelectionMode("snapchat"));
 
     document.getElementById("inputAiAttachFiles").addEventListener("change", async (e) => {
