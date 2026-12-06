@@ -264,7 +264,7 @@
           </div>
         </div>
 
-        <!-- Explicit Confirmation Buttons (Prevents accidental unconfirmed wire/conduit usage) -->
+        <!-- Explicit Confirmation Buttons -->
         <div class="grid grid-cols-2 gap-1.5">
           <button type="button" id="btnConfirmPrimaryWire" class="px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px]">
             ✔ ตั้งเป็นสายหลัก
@@ -307,7 +307,7 @@
           </div>
         </div>
 
-        <!-- Confirmed Wire & Conduit Preset Box (Auto-clears after completing a wire run) -->
+        <!-- Confirmed Wire & Conduit Preset Box -->
         <div id="confirmedWirePresetBox" class="p-2 rounded-lg bg-slate-900/95 border border-amber-500/45 space-y-1.5">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-bold text-amber-300">ชุดสาย/ท่อที่ยืนยันใช้งาน (กดยืนยันก่อนลาก)</span>
@@ -577,7 +577,6 @@
 
       <!-- Blueprint Action Bar -->
       <div class="p-2 border-b border-slate-800 bg-slate-950/80 space-y-1.5 shrink-0">
-        <!-- 1. Auto Count Equipment -->
         <div class="flex items-center gap-1">
           <select id="selectAiTargetEquipment" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-white font-gothic"></select>
           <button id="btnAiStartRegionCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]" title="ลากกรอบนับอุปกรณ์ที่เลือก">
@@ -588,7 +587,6 @@
           </button>
         </div>
 
-        <!-- 2. Smart Auto Wire & Conduit Takeoff (Separates wire types automatically) -->
         <div class="p-1.5 rounded-lg bg-sky-950/40 border border-sky-500/35 space-y-1">
           <div class="flex items-center justify-between gap-1">
             <span class="text-[10px] text-sky-300 font-bold truncate">〰️ AI ถอดสาย/ท่อแยกตามชนิดสายในแบบ</span>
@@ -603,7 +601,6 @@
           </div>
         </div>
 
-        <!-- 3. Scan Legend (Equipment + Wires + Conduits) -->
         <div class="flex flex-wrap items-center gap-1">
           <button id="btnAiStartRegionLegend" type="button" class="px-2 py-1 rounded-lg bg-emerald-700/85 hover:bg-emerald-600 text-white font-bold text-[10px]" title="สแกนตาราง 凡例 / シンボル (อุปกรณ์ + สายไฟ + ท่อ) ลงฐานข้อมูล">
             📥 สแกน Legend (อุปกรณ์/สาย/ท่อ)
@@ -616,18 +613,16 @@
           </button>
         </div>
 
-        <!-- 4. Reference Symbol Crop -->
         <div class="flex items-center justify-between gap-1 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-800">
           <span id="aiLegendRefStatus" class="text-[10px] text-slate-400 truncate">📌 ภาพ Legend อ้างอิง: ยังไม่ได้เลือก</span>
           <div class="flex items-center gap-1 shrink-0">
             <button id="btnAiSetLegendRef" type="button" class="px-1.5 py-0.5 rounded bg-amber-600/80 hover:bg-amber-500 text-white font-semibold text-[10px]">
               🎯 จับภาพ Legend
             </button>
-            <button id="btnAiClearLegendRef" type="button" class="hidden px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 text-[10px]">✕</button>
+            <button id="btnAiClearLegendRef" type="button" class="hidden px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 text-[10px]">✕</button>
           </div>
         </div>
 
-        <!-- 5. Scanned Legend Preview & Save to Master DBs -->
         <div id="aiLegendPreviewBox" class="hidden p-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/45 flex items-center justify-between gap-1.5">
           <span id="aiLegendPreviewSummary" class="text-[10px] text-emerald-200 truncate">พบ 0 รายการ</span>
           <button id="btnAiSaveScannedLegend" type="button" class="shrink-0 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px]">
@@ -1174,7 +1169,7 @@
 
       <div class="p-4 space-y-4 overflow-y-auto text-xs">
         <div class="flex items-center justify-between bg-slate-950 p-2.5 rounded-xl border border-slate-800">
-          <span class="text-slate-400">สถานะ Firebase:</span>
+          <span class="text-slate-400">สถานะระบบออนไลน์:</span>
           <span id="firebaseConnStatusBadge" class="font-bold text-amber-400">กำลังเชื่อมต่อ...</span>
         </div>
 
@@ -1184,12 +1179,12 @@
             <input type="text" id="collabUserNameInput" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white" />
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="btnCreateHostRoom" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold">
-              🚀 เปิดห้องแชร์งาน (เป็น Host)
+            <button id="btnCreateHostRoom" type="button" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center justify-center gap-1.5">
+              <span>🚀</span><span>เปิดห้องแชร์งาน (เป็น Host)</span>
             </button>
             <div class="flex gap-1.5">
               <input type="text" id="joinRoomCodeInput" placeholder="รหัสห้อง..." class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white uppercase font-mono" />
-              <button id="btnJoinRoom" class="shrink-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">เข้าร่วม</button>
+              <button id="btnJoinRoom" type="button" class="shrink-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">เข้าร่วม</button>
             </div>
           </div>
         </div>
@@ -1201,9 +1196,9 @@
               <div id="activeRoomCodeDisplay" class="text-base font-mono font-bold text-white tracking-wider">------</div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <button id="btnCopyRoomCode" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">คัดลอกรหัส</button>
-              <button id="btnCopyRoomLink" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">📋 Copy Link แชร์ห้อง</button>
-              <button id="btnCloseOrLeaveRoom" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium">ปิดห้องแชร์</button>
+              <button id="btnCopyRoomCode" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">คัดลอกรหัส</button>
+              <button id="btnCopyRoomLink" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">📋 Copy Link แชร์ห้อง</button>
+              <button id="btnCloseOrLeaveRoom" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium">ปิดห้องแชร์</button>
             </div>
           </div>
 
@@ -1217,7 +1212,7 @@
           <summary class="cursor-pointer text-slate-300 font-semibold">⚙️ ตั้งค่า / ทดสอบการเชื่อมต่อ Firebase Config</summary>
           <div class="mt-2.5 space-y-2">
             <textarea id="firebaseConfigTextarea" rows="5" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 font-mono text-[11px] text-emerald-300"></textarea>
-            <button id="btnSaveFirebaseConfig" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold">
+            <button id="btnSaveFirebaseConfig" type="button" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold">
               บันทึกและทดสอบการเชื่อมต่อใหม่
             </button>
           </div>
@@ -1271,26 +1266,28 @@
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
   <script type="module">
     import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
       initializeFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
-      collection, onSnapshot, query, setLogLevel
+      collection, onSnapshot, setLogLevel
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     setLogLevel("error");
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
     // ==================== 1. GLOBAL STATE ====================
-    const APP_ID = "hiroisho-pro-takeoff";
-    const DEFAULT_FIREBASE_CONFIG = {
-      apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
-      authDomain: "hiroisho-collab.firebaseapp.com",
-      projectId: "hiroisho-collab",
-      storageBucket: "hiroisho-collab.firebasestorage.app",
-      messagingSenderId: "797549581309",
-      appId: "1:797549581309:web:d91807232df6aefe27bf94",
-      measurementId: "G-0EEV3K4D97"
-    };
+    const APP_ID = typeof __app_id !== "undefined" ? __app_id : "hiroisho-pro-takeoff";
+    const DEFAULT_FIREBASE_CONFIG = (typeof __firebase_config !== "undefined" && __firebase_config)
+      ? JSON.parse(__firebase_config)
+      : {
+          apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
+          authDomain: "hiroisho-collab.firebaseapp.com",
+          projectId: "hiroisho-collab",
+          storageBucket: "hiroisho-collab.firebasestorage.app",
+          messagingSenderId: "797549581309",
+          appId: "1:797549581309:web:d91807232df6aefe27bf94",
+          measurementId: "G-0EEV3K4D97"
+        };
 
     const state = {
       tool: "select",
@@ -1304,6 +1301,11 @@
       favoriteColors: JSON.parse(localStorage.getItem("hiroisho_fav_colors") || '["#ef4444","#0ea5e9","#10b981","#f59e0b","#a855f7","#ec4899"]'),
 
       user: null,
+      clientUid: localStorage.getItem("hiroisho_client_uid") || (() => {
+        const id = `user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        localStorage.setItem("hiroisho_client_uid", id);
+        return id;
+      })(),
       userName: localStorage.getItem("hiroisho_username") || `ช่างเทคนิค_${Math.floor(100 + Math.random() * 899)}`,
       roomId: null,
       isHost: false,
@@ -1326,8 +1328,8 @@
       dragTagOffset: { x: 0, y: 0 },
       tagBoundsMap: new Map(),
 
-      // Confirmed Wire Preset & Bundled Wires (Must be confirmed before routing; auto-clears after commit)
-      confirmedWirePreset: null, // null | { wireType, wireSize, wireCount }
+      // Confirmed Wire Preset & Bundled Wires
+      confirmedWirePreset: null,
       extraWiresBuffer: [],
 
       // Routing Phase Machine
@@ -1377,9 +1379,30 @@
     };
 
     let fbApp = null, fbAuth = null, fbDb = null;
+    let fbInitPromise = null;
     let editingCatalogId = null;
     let editingRackSpecOldVal = null;
     let editingRackFittingOldVal = null;
+
+    function getActiveUserId() {
+      return state.user?.uid || state.clientUid;
+    }
+
+    function sanitizeFirestorePayload(obj) {
+      if (obj === null || obj === undefined) return null;
+      if (Array.isArray(obj)) {
+        return obj.map(v => sanitizeFirestorePayload(v)).filter(v => v !== undefined);
+      }
+      if (typeof obj === "object") {
+        const clean = {};
+        for (const [k, v] of Object.entries(obj)) {
+          if (v === undefined || typeof v === "function") continue;
+          clean[k] = sanitizeFirestorePayload(v);
+        }
+        return clean;
+      }
+      return obj;
+    }
 
     // ==================== 2. HALF-WIDTH KATAKANA & HELPERS ====================
     const ZEN_TO_HAN_MAP = {
@@ -1426,7 +1449,7 @@
       el.textContent = msg;
       el.classList.remove("hidden");
       clearTimeout(el._timer);
-      el._timer = setTimeout(() => el.classList.add("hidden"), 3200);
+      el._timer = setTimeout(() => el.classList.add("hidden"), 3600);
     }
 
     function hexToRgba(hex, alpha = 0.80) {
@@ -1476,52 +1499,115 @@
 
     // ==================== 3. FIREBASE INIT & CLOUD MASTER DB ====================
     async function initFirebase(customConfig = null) {
-      let cfg = DEFAULT_FIREBASE_CONFIG;
-      if (customConfig) {
-        cfg = customConfig;
-      } else {
-        const savedCfgStr = localStorage.getItem("hiroisho_firebase_config");
-        if (savedCfgStr) {
-          try {
-            cfg = JSON.parse(savedCfgStr);
-          } catch (_) {
-            localStorage.removeItem("hiroisho_firebase_config");
-            cfg = DEFAULT_FIREBASE_CONFIG;
+      if (fbInitPromise && !customConfig) return fbInitPromise;
+
+      fbInitPromise = (async () => {
+        let cfg = DEFAULT_FIREBASE_CONFIG;
+        if (customConfig) {
+          cfg = customConfig;
+        } else {
+          const savedCfgStr = localStorage.getItem("hiroisho_firebase_config");
+          if (savedCfgStr) {
+            try {
+              cfg = JSON.parse(savedCfgStr);
+            } catch (_) {
+              localStorage.removeItem("hiroisho_firebase_config");
+              cfg = DEFAULT_FIREBASE_CONFIG;
+            }
           }
         }
-      }
-      document.getElementById("firebaseConfigTextarea").value = JSON.stringify(cfg, null, 2);
+        const cfgTextarea = document.getElementById("firebaseConfigTextarea");
+        if (cfgTextarea) cfgTextarea.value = JSON.stringify(cfg, null, 2);
 
-      try {
-        if (getApps().length > 0) {
-          await Promise.all(getApps().map(app => deleteApp(app)));
+        const statusBadge = document.getElementById("firebaseConnStatusBadge");
+        if (statusBadge) {
+          statusBadge.textContent = "กำลังเชื่อมต่อ...";
+          statusBadge.className = "font-bold text-amber-400";
         }
-        fbApp = initializeApp(cfg);
-        fbAuth = getAuth(fbApp);
-        fbDb = initializeFirestore(fbApp, {
-          experimentalForceLongPolling: true,
-          useFetchStreams: false
-        });
 
-        onAuthStateChanged(fbAuth, (user) => {
-          if (user) {
-            state.user = user;
-            document.getElementById("firebaseConnStatusBadge").textContent = `🟢 เชื่อมต่อออนไลน์แล้ว (${cfg.projectId})`;
-            document.getElementById("firebaseConnStatusBadge").className = "font-bold text-emerald-400";
+        try {
+          if (getApps().length > 0) {
+            await Promise.all(getApps().map(app => deleteApp(app)));
+          }
+          fbApp = initializeApp(cfg);
+          fbAuth = getAuth(fbApp);
+          fbDb = initializeFirestore(fbApp, {
+            experimentalForceLongPolling: true,
+            useFetchStreams: false
+          });
+
+          onAuthStateChanged(fbAuth, (user) => {
+            if (user) {
+              state.user = user;
+              if (statusBadge) {
+                statusBadge.textContent = `🟢 เชื่อมต่อออนไลน์แล้ว (${cfg.projectId})`;
+                statusBadge.className = "font-bold text-emerald-400";
+              }
+              subscribeGlobalMasterDb();
+              if (state.pendingRoomJoinCode && !state.roomId) {
+                const codeToJoin = state.pendingRoomJoinCode;
+                state.pendingRoomJoinCode = null;
+                joinRoomByCode(codeToJoin, state.userName);
+              }
+            }
+          });
+
+          if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+            await signInWithCustomToken(fbAuth, __initial_auth_token);
+          } else {
+            await signInAnonymously(fbAuth);
+          }
+          return true;
+        } catch (err) {
+          console.warn("Firebase auth/init fallback:", err);
+          if (fbDb) {
+            if (statusBadge) {
+              statusBadge.textContent = `🟡 เชื่อมต่อฐานข้อมูลแล้ว (${cfg.projectId})`;
+              statusBadge.className = "font-bold text-amber-300";
+            }
             subscribeGlobalMasterDb();
             if (state.pendingRoomJoinCode && !state.roomId) {
               const codeToJoin = state.pendingRoomJoinCode;
               state.pendingRoomJoinCode = null;
               joinRoomByCode(codeToJoin, state.userName);
             }
+            return true;
           }
-        });
-        await signInAnonymously(fbAuth);
-      } catch (err) {
-        console.warn("Firebase offline mode:", err);
-        document.getElementById("firebaseConnStatusBadge").textContent = `🔴 เชื่อมต่อไม่สำเร็จ (${err.code || "Offline"})`;
-        document.getElementById("firebaseConnStatusBadge").className = "font-bold text-rose-400";
+          if (statusBadge) {
+            statusBadge.textContent = `🔴 เชื่อมต่อไม่สำเร็จ (${err.code || err.message || "Offline"})`;
+            statusBadge.className = "font-bold text-rose-400";
+          }
+          return false;
+        } finally {
+          fbInitPromise = null;
+        }
+      })();
+
+      return fbInitPromise;
+    }
+
+    async function ensureFirebaseReady() {
+      if (fbDb && (state.user || fbAuth?.currentUser)) {
+        if (!state.user && fbAuth?.currentUser) state.user = fbAuth.currentUser;
+        return true;
       }
+      if (!fbDb) {
+        await initFirebase();
+      }
+      if (fbAuth && !fbAuth.currentUser) {
+        try {
+          if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+            const cred = await signInWithCustomToken(fbAuth, __initial_auth_token);
+            state.user = cred.user;
+          } else {
+            const cred = await signInAnonymously(fbAuth);
+            state.user = cred.user;
+          }
+        } catch (authErr) {
+          console.warn("Anonymous auth fallback to clientUid:", authErr);
+        }
+      }
+      return Boolean(fbDb);
     }
 
     function loadLocalMasterDb() {
@@ -1543,10 +1629,10 @@
     async function saveAndSyncMasterDb() {
       localStorage.setItem("hiroisho_master_db", JSON.stringify(state.masterDb));
       refreshMasterDbUI();
-      if (fbDb && state.user) {
+      if (fbDb) {
         try {
           const ref = doc(fbDb, "artifacts", APP_ID, "public", "data", "global_master_db", "shared");
-          await setDoc(ref, {
+          await setDoc(ref, sanitizeFirestorePayload({
             catalog: state.masterDb.catalog,
             wireTypes: state.masterDb.wireTypes,
             wireSizes: state.masterDb.wireSizes,
@@ -1554,7 +1640,7 @@
             rackSpecs: state.masterDb.rackSpecs,
             rackFittings: state.masterDb.rackFittings,
             updatedAt: Date.now()
-          }, { merge: true });
+          }), { merge: true });
         } catch (e) {
           console.warn("Cloud master DB sync skipped:", e);
         }
@@ -1601,6 +1687,19 @@
       });
     }
 
+    function syncAiEquipmentSelect() {
+      const mainSel = document.getElementById("selectCountEquipment");
+      const aiSel = document.getElementById("selectAiTargetEquipment");
+      if (!mainSel || !aiSel) return;
+      const prevVal = aiSel.value;
+      aiSel.innerHTML = mainSel.innerHTML;
+      if (prevVal && [...aiSel.options].some(o => o.value === prevVal)) {
+        aiSel.value = prevVal;
+      } else if (mainSel.value) {
+        aiSel.value = mainSel.value;
+      }
+    }
+
     function refreshMasterDbUI() {
       const catFilterEl = document.getElementById("selectCatalogCategoryFilter");
       const currentCat = catFilterEl.value;
@@ -1617,7 +1716,7 @@
         return `<option value="${c.id}">${escapeHtml(label)}</option>`;
       }).join("");
       if (filtered.some(c => c.id === prevEquipId)) equipSel.value = prevEquipId;
-      if (typeof syncAiEquipmentSelect === "function") syncAiEquipmentSelect();
+      syncAiEquipmentSelect();
 
       const tbody = document.getElementById("masterCatalogTableBody");
       tbody.innerHTML = state.masterDb.catalog.map(c => `
@@ -1755,7 +1854,7 @@
 
     function triggerAutoSave(changedItem = null, deletedItemIds = []) {
       saveProjectToLocalHistory();
-      if (state.roomId && fbDb && state.user) {
+      if (state.roomId && fbDb) {
         if (changedItem) {
           syncSingleItemToRoom(changedItem);
         } else if (deletedItemIds.length > 0) {
@@ -1793,6 +1892,10 @@
     }
 
     async function loadProjectIntoWorkspace(projData) {
+      resetRoutingState();
+      state.selectedItemId = null;
+      state.checkedItemIds.clear();
+
       state.project = {
         id: projData.id || `proj_${Date.now()}`,
         driveFileId: projData.driveFileId || null,
@@ -1911,7 +2014,7 @@
       if (!fileList || fileList.length === 0) return;
       const newlyAddedPdfs = [];
       for (const file of fileList) {
-        if (file.type !== "application/pdf") continue;
+        if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) continue;
         const buf = await file.arrayBuffer();
         const base64 = arrayBufferToBase64(buf);
         const pdfDocObj = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
@@ -1929,6 +2032,7 @@
         state.project.activePage = 1;
         newlyAddedPdfs.push(newPdf);
       }
+      resetRoutingState();
       refreshProjectUI();
       await renderCurrentPdfPage();
       await saveProjectToLocalHistory();
@@ -1936,7 +2040,7 @@
         for (const p of newlyAddedPdfs) await uploadPdfChunksToRoom(state.roomId, p);
         await syncRoomMetadata();
       }
-      showToast(`โหลดไฟล์ PDF สำเร็จ (${fileList.length} ไฟล์)`, "success");
+      showToast(`โหลดไฟล์ PDF สำเร็จ (${newlyAddedPdfs.length} ไฟล์)`, "success");
     }
 
     async function renderCurrentPdfPage() {
@@ -2514,7 +2618,8 @@
       if (!item) return false;
       if (!state.roomId) return true;
       if (state.isHost) return true;
-      return state.user && item.createdByUid === state.user.uid;
+      const myUid = getActiveUserId();
+      return item.createdByUid === myUid || (state.user && item.createdByUid === state.user.uid);
     }
 
     function populateAreaEditorSelects(bId, fId, zId, areaObj = {}) {
@@ -2850,7 +2955,7 @@
           verticalDir: verticalDir || "↑",
           color: state.selectedColor,
           area: { ...state.project.activeArea },
-          createdByUid: state.user?.uid || "local",
+          createdByUid: getActiveUserId(),
           createdByName: state.userName
         };
       } else {
@@ -2892,7 +2997,7 @@
           verticalDir: verticalDir || "↑",
           color: state.selectedColor,
           area: { ...state.project.activeArea },
-          createdByUid: state.user?.uid || "local",
+          createdByUid: getActiveUserId(),
           createdByName: state.userName
         };
 
@@ -3122,7 +3227,7 @@
           color: state.selectedColor,
           equipment: { ...eq },
           area: { ...state.project.activeArea },
-          createdByUid: state.user?.uid || "local",
+          createdByUid: getActiveUserId(),
           createdByName: state.userName
         };
         state.project.items.push(newItem);
@@ -3578,7 +3683,7 @@
         if (state.checkedItemIds.has(it.id) && canModifyItem(it)) {
           it.area = { ...newArea };
           updatedCount++;
-          if (state.roomId && fbDb && state.user) syncSingleItemToRoom(it);
+          if (state.roomId && fbDb) syncSingleItemToRoom(it);
         }
       }
       updateSelectedItemInspector();
@@ -3920,7 +4025,7 @@
     function toExcelFormulaCell(exprStr, fallbackNum = 0) {
       const clean = String(exprStr || "").replace(/x/gi, "*").trim();
       if (!clean || clean === "0") return fallbackNum;
-      if (/^[0-9.+*\-\/()\s]+$/.test(clean)) {
+      if (/^[0-9.+*/\-()\s]+$/.test(clean)) {
         return { t: "n", f: clean, v: fallbackNum };
       }
       return fallbackNum;
@@ -4091,7 +4196,7 @@
       const filterVal = document.getElementById("selectHiroishoSystemFilter").value;
       try {
         const pdfDoc = await PDFLib.PDFDocument.load(base64ToUint8Array(activePdf.base64), { ignoreEncryption: true });
-        const { PDFName, PDFNumber, PDFString, PDFHexString, PDFArray } = PDFLib;
+        const { PDFName, PDFNumber, PDFHexString, PDFArray } = PDFLib;
         const pages = pdfDoc.getPages();
 
         const targetItems = state.project.items.filter(
@@ -4517,6 +4622,7 @@
       activePdf.numPages = pdfDocObj.numPages;
       activePdf.pdfDocObj = pdfDocObj;
       activePdf.revision = (activePdf.revision || 1) + 1;
+      resetRoutingState();
       refreshProjectUI();
       await renderCurrentPdfPage();
       await saveProjectToLocalHistory();
@@ -4526,6 +4632,7 @@
     });
 
     document.getElementById("selectActivePdf").addEventListener("change", async (e) => {
+      resetRoutingState();
       state.project.activePdfId = e.target.value;
       state.project.activePage = 1;
       await renderCurrentPdfPage();
@@ -4534,6 +4641,7 @@
     document.getElementById("btnPrevPage").addEventListener("click", async () => {
       const pdf = getActivePdf();
       if (!pdf || state.project.activePage <= 1) return;
+      resetRoutingState();
       state.project.activePage -= 1;
       await renderCurrentPdfPage();
     });
@@ -4541,6 +4649,7 @@
     document.getElementById("btnNextPage").addEventListener("click", async () => {
       const pdf = getActivePdf();
       if (!pdf || state.project.activePage >= pdf.numPages) return;
+      resetRoutingState();
       state.project.activePage += 1;
       await renderCurrentPdfPage();
     });
@@ -5248,18 +5357,21 @@
     document.getElementById("selectHiroishoSystemFilter").addEventListener("change", renderHiroishoModalTables);
 
     // Collab Modal & Actions
-    document.getElementById("btnOpenCollab").addEventListener("click", () => {
+    document.getElementById("btnOpenCollab").addEventListener("click", async () => {
       document.getElementById("collabUserNameInput").value = state.userName;
       document.getElementById("modalCollab").classList.remove("hidden");
+      if (!fbDb) {
+        await initFirebase();
+      }
     });
     document.getElementById("btnCloseCollab").addEventListener("click", () => {
       document.getElementById("modalCollab").classList.add("hidden");
     });
-    document.getElementById("btnSaveFirebaseConfig").addEventListener("click", () => {
+    document.getElementById("btnSaveFirebaseConfig").addEventListener("click", async () => {
       try {
         const cfg = JSON.parse(document.getElementById("firebaseConfigTextarea").value);
         localStorage.setItem("hiroisho_firebase_config", JSON.stringify(cfg));
-        initFirebase(cfg);
+        await initFirebase(cfg);
         showToast("บันทึก Firebase Config และทดสอบการเชื่อมต่อใหม่แล้ว", "success");
       } catch (e) {
         showToast("รูปแบบ JSON ไม่ถูกต้อง", "error");
@@ -5267,38 +5379,61 @@
     });
 
     document.getElementById("btnCreateHostRoom").addEventListener("click", async () => {
-      if (!fbDb || !state.user) {
-        showToast("กรุณาเชื่อมต่อ Firebase ก่อนเปิดห้องแชร์", "error");
-        return;
+      const btn = document.getElementById("btnCreateHostRoom");
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const originalHtml = btn.innerHTML;
+      btn.innerHTML = `<span>⏳</span><span>กำลังเปิดห้องแชร์...</span>`;
+
+      try {
+        const ready = await ensureFirebaseReady();
+        if (!ready || !fbDb) {
+          showToast("ไม่สามารถเชื่อมต่อระบบออนไลน์ได้ กรุณาตรวจสอบอินเทอร์เน็ตหรือ Firebase Config", "error");
+          return;
+        }
+
+        const myUid = getActiveUserId();
+        state.userName = document.getElementById("collabUserNameInput").value.trim() || state.userName;
+        localStorage.setItem("hiroisho_username", state.userName);
+
+        const code = generateRoomCode();
+        state.roomId = code;
+        state.isHost = true;
+
+        const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", code);
+        await setDoc(roomRef, sanitizeFirestorePayload({
+          hostUid: myUid,
+          status: "active",
+          projectName: state.project.name,
+          systems: state.project.systems,
+          areas: state.project.areas,
+          members: { [myUid]: { name: state.userName, joinedAt: Date.now() } },
+          updatedAt: Date.now()
+        }));
+
+        for (const pdf of state.project.pdfs) {
+          await uploadPdfChunksToRoom(code, pdf);
+        }
+        for (const it of state.project.items) {
+          await syncSingleItemToRoom(it);
+        }
+
+        document.getElementById("activeRoomCodeDisplay").textContent = code;
+        document.getElementById("collabBadgeText").textContent = `ห้อง: ${code}`;
+        document.getElementById("collabJoinOrCreatePanel").classList.add("hidden");
+        document.getElementById("collabActiveRoomPanel").classList.remove("hidden");
+        document.getElementById("btnCloseOrLeaveRoom").textContent = "ปิดห้องแชร์";
+        attachRoomListeners(code);
+        showToast(`เปิดห้องแชร์งานสำเร็จ รหัสห้อง: ${code}`, "success");
+      } catch (err) {
+        console.error("Create host room error:", err);
+        state.roomId = null;
+        state.isHost = false;
+        showToast(`เปิดห้องแชร์งานไม่สำเร็จ: ${err.message || err.code || "โปรดตรวจสอบสิทธิ์ Firestore"}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
       }
-      state.userName = document.getElementById("collabUserNameInput").value.trim() || state.userName;
-      localStorage.setItem("hiroisho_username", state.userName);
-
-      const code = generateRoomCode();
-      state.roomId = code;
-      state.isHost = true;
-
-      const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", code);
-      await setDoc(roomRef, {
-        hostUid: state.user.uid,
-        status: "active",
-        projectName: state.project.name,
-        systems: state.project.systems,
-        areas: state.project.areas,
-        members: { [state.user.uid]: { name: state.userName, joinedAt: Date.now() } },
-        updatedAt: Date.now()
-      });
-
-      for (const pdf of state.project.pdfs) await uploadPdfChunksToRoom(code, pdf);
-      for (const it of state.project.items) await syncSingleItemToRoom(it);
-
-      document.getElementById("activeRoomCodeDisplay").textContent = code;
-      document.getElementById("collabBadgeText").textContent = `ห้อง: ${code}`;
-      document.getElementById("collabJoinOrCreatePanel").classList.add("hidden");
-      document.getElementById("collabActiveRoomPanel").classList.remove("hidden");
-      document.getElementById("btnCloseOrLeaveRoom").textContent = "ปิดห้องแชร์";
-      attachRoomListeners(code);
-      showToast(`เปิดห้องแชร์งานสำเร็จ รหัสห้อง: ${code}`, "success");
     });
 
     async function joinRoomByCode(code, customName = null) {
@@ -5307,54 +5442,75 @@
         showToast("กรุณากรอกรหัสห้อง (Room ID)", "warn");
         return;
       }
-      if (!fbDb || !state.user) {
+
+      const ready = await ensureFirebaseReady();
+      if (!ready || !fbDb) {
         state.pendingRoomJoinCode = cleanCode;
-        showToast("กำลังเชื่อมต่อระบบ Cloud กรุณารอสักครู่...", "info");
+        showToast("กำลังเชื่อมต่อระบบออนไลน์ กรุณารอสักครู่...", "info");
         return;
       }
 
-      const finalName = (customName || "").trim() || state.userName;
-      state.userName = finalName;
-      localStorage.setItem("hiroisho_username", state.userName);
+      try {
+        const myUid = getActiveUserId();
+        const finalName = (customName || "").trim() || state.userName;
+        state.userName = finalName;
+        localStorage.setItem("hiroisho_username", state.userName);
 
-      const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", cleanCode);
-      const snap = await getDoc(roomRef);
-      if (!snap.exists() || snap.data().status === "closed") {
-        showToast("ไม่พบรหัสห้องนี้ หรือห้องถูกปิดไปแล้ว", "error");
-        return;
+        const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", cleanCode);
+        const snap = await getDoc(roomRef);
+        if (!snap.exists() || snap.data().status === "closed") {
+          showToast("ไม่พบรหัสห้องนี้ หรือห้องถูกปิดไปแล้ว", "error");
+          return;
+        }
+
+        state.roomId = cleanCode;
+        state.isHost = snap.data().hostUid === myUid;
+        state.project.pdfs = [];
+        state.project.activePdfId = null;
+        state.project.items = [];
+        state.loadedPdfIdsInRoom.clear();
+
+        await updateDoc(roomRef, sanitizeFirestorePayload({
+          [`members.${myUid}`]: { name: state.userName, joinedAt: Date.now() }
+        }));
+
+        document.getElementById("activeRoomCodeDisplay").textContent = cleanCode;
+        document.getElementById("collabBadgeText").textContent = `ห้อง: ${cleanCode}`;
+        document.getElementById("collabJoinOrCreatePanel").classList.add("hidden");
+        document.getElementById("collabActiveRoomPanel").classList.remove("hidden");
+        document.getElementById("btnCloseOrLeaveRoom").textContent = state.isHost ? "ปิดห้องแชร์" : "ออกจากห้อง";
+        document.getElementById("modalProjects").classList.add("hidden");
+        document.getElementById("modalCollab").classList.add("hidden");
+        attachRoomListeners(cleanCode);
+        showToast(`เข้าร่วมห้อง ${cleanCode} ในชื่อ "${state.userName}" สำเร็จ`, "success");
+      } catch (err) {
+        console.error("Join room error:", err);
+        showToast(`เข้าร่วมห้องไม่สำเร็จ: ${err.message || err.code || "Error"}`, "error");
       }
-
-      state.roomId = cleanCode;
-      state.isHost = snap.data().hostUid === state.user.uid;
-      state.project.pdfs = [];
-      state.project.activePdfId = null;
-      state.loadedPdfIdsInRoom.clear();
-
-      await updateDoc(roomRef, {
-        [`members.${state.user.uid}`]: { name: state.userName, joinedAt: Date.now() }
-      });
-
-      document.getElementById("activeRoomCodeDisplay").textContent = cleanCode;
-      document.getElementById("collabBadgeText").textContent = `ห้อง: ${cleanCode}`;
-      document.getElementById("collabJoinOrCreatePanel").classList.add("hidden");
-      document.getElementById("collabActiveRoomPanel").classList.remove("hidden");
-      document.getElementById("btnCloseOrLeaveRoom").textContent = state.isHost ? "ปิดห้องแชร์" : "ออกจากห้อง";
-      document.getElementById("modalProjects").classList.add("hidden");
-      document.getElementById("modalCollab").classList.add("hidden");
-      attachRoomListeners(cleanCode);
-      showToast(`เข้าร่วมห้อง ${cleanCode} ในชื่อ "${state.userName}" สำเร็จ`, "success");
     }
 
     document.getElementById("btnJoinRoom").addEventListener("click", async () => {
-      const code = document.getElementById("joinRoomCodeInput").value;
-      const uName = document.getElementById("collabUserNameInput").value;
-      await joinRoomByCode(code, uName);
+      const btn = document.getElementById("btnJoinRoom");
+      btn.disabled = true;
+      try {
+        const code = document.getElementById("joinRoomCodeInput").value;
+        const uName = document.getElementById("collabUserNameInput").value;
+        await joinRoomByCode(code, uName);
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     document.getElementById("btnStartupJoinRoom").addEventListener("click", async () => {
-      const code = document.getElementById("startupJoinRoomCodeInput").value;
-      const uName = document.getElementById("startupJoinUserNameInput").value;
-      await joinRoomByCode(code, uName);
+      const btn = document.getElementById("btnStartupJoinRoom");
+      btn.disabled = true;
+      try {
+        const code = document.getElementById("startupJoinRoomCodeInput").value;
+        const uName = document.getElementById("startupJoinUserNameInput").value;
+        await joinRoomByCode(code, uName);
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     document.getElementById("btnCopyRoomCode").addEventListener("click", () => {
@@ -5382,18 +5538,23 @@
 
     document.getElementById("btnCloseOrLeaveRoom").addEventListener("click", async () => {
       if (!fbDb || !state.roomId) return;
-      const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", state.roomId);
-      if (state.isHost) {
-        await updateDoc(roomRef, { status: "closed" });
-        showToast("ปิดห้องแชร์งานเรียบร้อย", "info");
-      } else {
-        const snap = await getDoc(roomRef);
-        if (snap.exists()) {
-          const members = { ...(snap.data().members || {}) };
-          delete members[state.user.uid];
-          await updateDoc(roomRef, { members });
+      try {
+        const myUid = getActiveUserId();
+        const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", state.roomId);
+        if (state.isHost) {
+          await updateDoc(roomRef, { status: "closed" });
+          showToast("ปิดห้องแชร์งานเรียบร้อย", "info");
+        } else {
+          const snap = await getDoc(roomRef);
+          if (snap.exists()) {
+            const members = { ...(snap.data().members || {}) };
+            delete members[myUid];
+            await updateDoc(roomRef, { members });
+          }
+          showToast("ออกจากห้องแชร์งานแล้ว", "info");
         }
-        showToast("ออกจากห้องแชร์งานแล้ว", "info");
+      } catch (err) {
+        console.warn("Close/leave room error:", err);
       }
       leaveRoomCleanup();
     });
@@ -5401,13 +5562,17 @@
     document.getElementById("collabMembersList").addEventListener("click", async (e) => {
       const kickBtn = e.target.closest("[data-kickuid]");
       if (!kickBtn || !state.isHost || !state.roomId) return;
-      const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", state.roomId);
-      const snap = await getDoc(roomRef);
-      if (snap.exists()) {
-        const members = { ...(snap.data().members || {}) };
-        delete members[kickBtn.dataset.kickuid];
-        await updateDoc(roomRef, { members });
-        showToast("นำสมาชิกออกจากห้องแชร์แล้ว", "info");
+      try {
+        const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", state.roomId);
+        const snap = await getDoc(roomRef);
+        if (snap.exists()) {
+          const members = { ...(snap.data().members || {}) };
+          delete members[kickBtn.dataset.kickuid];
+          await updateDoc(roomRef, { members });
+          showToast("นำสมาชิกออกจากห้องแชร์แล้ว", "info");
+        }
+      } catch (err) {
+        console.warn("Kick member error:", err);
       }
     });
 
@@ -5422,32 +5587,32 @@
     }
 
     async function syncRoomMetadata() {
-      if (!fbDb || !state.roomId || !state.user) return;
+      if (!fbDb || !state.roomId) return;
       try {
         const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", state.roomId);
-        await updateDoc(roomRef, {
+        await updateDoc(roomRef, sanitizeFirestorePayload({
           projectName: state.project.name,
           systems: state.project.systems,
           areas: state.project.areas,
           updatedAt: Date.now()
-        });
+        }));
       } catch (err) {
         console.warn("syncRoomMetadata error:", err);
       }
     }
 
     async function syncSingleItemToRoom(item) {
-      if (!fbDb || !state.roomId || !state.user || !item?.id) return;
+      if (!fbDb || !state.roomId || !item?.id) return;
       try {
         const itemRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", state.roomId, "items", item.id);
-        await setDoc(itemRef, { ...item, syncedAt: Date.now() }, { merge: true });
+        await setDoc(itemRef, sanitizeFirestorePayload({ ...item, syncedAt: Date.now() }), { merge: true });
       } catch (err) {
         console.warn("syncSingleItemToRoom error:", err);
       }
     }
 
     async function deleteItemsFromRoom(itemIds = []) {
-      if (!fbDb || !state.roomId || !state.user || !Array.isArray(itemIds) || itemIds.length === 0) return;
+      if (!fbDb || !state.roomId || !Array.isArray(itemIds) || itemIds.length === 0) return;
       try {
         await Promise.all(
           itemIds.map(id => deleteDoc(doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", state.roomId, "items", id)))
@@ -5463,7 +5628,7 @@
         const CHUNK_SIZE = 700000;
         const totalChunks = Math.max(1, Math.ceil(pdf.base64.length / CHUNK_SIZE));
         const pdfMetaRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", roomId, "pdfs", pdf.id);
-        await setDoc(pdfMetaRef, {
+        await setDoc(pdfMetaRef, sanitizeFirestorePayload({
           id: pdf.id,
           name: pdf.name,
           revision: pdf.revision || 1,
@@ -5471,7 +5636,7 @@
           scales: pdf.scales || { 1: 100 },
           totalChunks,
           updatedAt: Date.now()
-        });
+        }));
         for (let i = 0; i < totalChunks; i++) {
           const chunkData = pdf.base64.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
           const chunkRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", roomId, "pdfs", pdf.id, "chunks", String(i));
@@ -5505,6 +5670,7 @@
       if (state.roomItemsUnsubscribe) state.roomItemsUnsubscribe();
       if (state.roomPdfsUnsubscribe) state.roomPdfsUnsubscribe();
 
+      const myUid = getActiveUserId();
       const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", roomId);
       state.roomUnsubscribe = onSnapshot(roomRef, (snap) => {
         if (!snap.exists()) {
@@ -5519,7 +5685,7 @@
           return;
         }
         const members = data.members || {};
-        if (state.user && !state.isHost && !members[state.user.uid]) {
+        if (!state.isHost && !members[myUid]) {
           showToast("คุณถูกนำออกจากห้องแชร์งาน", "warn");
           leaveRoomCleanup();
           return;
@@ -5540,7 +5706,7 @@
         if (membersListEl) {
           membersListEl.innerHTML = Object.entries(members).map(([uid, info]) => {
             const isRoomHost = uid === data.hostUid;
-            const isMe = state.user && uid === state.user.uid;
+            const isMe = uid === myUid;
             return `
               <div class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
                 <div class="flex items-center gap-2 min-w-0">
@@ -5553,6 +5719,8 @@
             `;
           }).join("");
         }
+      }, (err) => {
+        console.warn("Room listener error:", err);
       });
 
       const pdfsColRef = collection(fbDb, "artifacts", APP_ID, "public", "data", "rooms", roomId, "pdfs");
@@ -5610,6 +5778,8 @@
             }
           }
         }
+      }, (err) => {
+        console.warn("Room PDFs listener error:", err);
       });
 
       const itemsColRef = collection(fbDb, "artifacts", APP_ID, "public", "data", "rooms", roomId, "items");
@@ -5640,6 +5810,8 @@
           renderOverlay();
           renderPageItemsSidebar();
         }
+      }, (err) => {
+        console.warn("Room items listener error:", err);
       });
     }
 
@@ -5909,19 +6081,6 @@
       if (modelInp) modelInp.placeholder = `เช่น ${meta.defaultModel}`;
     }
 
-    function syncAiEquipmentSelect() {
-      const mainSel = document.getElementById("selectCountEquipment");
-      const aiSel = document.getElementById("selectAiTargetEquipment");
-      if (!mainSel || !aiSel) return;
-      const prevVal = aiSel.value;
-      aiSel.innerHTML = mainSel.innerHTML;
-      if (prevVal && [...aiSel.options].some(o => o.value === prevVal)) {
-        aiSel.value = prevVal;
-      } else if (mainSel.value) {
-        aiSel.value = mainSel.value;
-      }
-    }
-
     function openAiChatDrawer() {
       const rightSb = document.getElementById("rightSidebar");
       if (rightSb && !rightSb.classList.contains("hidden")) {
@@ -6072,7 +6231,6 @@
       const sw = normBox ? Math.max(10, Math.floor((normBox.xMax - normBox.xMin) * pdfCanvas.width)) : pdfCanvas.width;
       const sh = normBox ? Math.max(10, Math.floor((normBox.yMax - normBox.yMin) * pdfCanvas.height)) : pdfCanvas.height;
 
-      // Upscale small Legend/Detail regions up to 2x so small Japanese Kanji/Katakana remain crisp for Vision AI
       const scale = normBox
         ? Math.min(2.0, maxDim / Math.max(sw, sh))
         : Math.min(1.0, maxDim / Math.max(sw, sh));
@@ -6217,7 +6375,6 @@
       try {
         return JSON.parse(candidate);
       } catch (_) {
-        // Fallback: extract outermost JSON object or array
         const firstObj = candidate.indexOf("{");
         const lastObj = candidate.lastIndexOf("}");
         const firstArr = candidate.indexOf("[");
@@ -6329,12 +6486,12 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
             color: state.selectedColor,
             equipment: { ...eq },
             area: { ...state.project.activeArea },
-            createdByUid: state.user?.uid || "local",
+            createdByUid: getActiveUserId(),
             createdByName: `${state.userName} (AI)`
           };
           state.project.items.push(newItem);
           createdIds.push(newItem.id);
-          if (state.roomId && fbDb && state.user) syncSingleItemToRoom(newItem);
+          if (state.roomId && fbDb) syncSingleItemToRoom(newItem);
         }
 
         aiAssistantState.lastBatchItemIds = createdIds;
@@ -6458,7 +6615,6 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
           const sideType = rt.side_type === "1次側" ? "1次側" : defaultSideType;
           const circuitName = toHalfWidthKatakana(rt.circuit_name || "") || defaultCircuitName;
 
-          // Auto-register newly discovered wireType / wireSize / conduitType into Master DB
           if (wireType && !state.masterDb.wireTypes.includes(wireType)) {
             state.masterDb.wireTypes.push(wireType);
             dbAdded = true;
@@ -6472,7 +6628,6 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
             dbAdded = true;
           }
 
-          // Assign distinct color per wire type + size
           const specKey = `${wireType}|${wireSize}|${conduitType}|${wiringMethod}`;
           if (!specColorMap.has(specKey)) {
             specColorMap.set(specKey, wirePalette[specColorMap.size % wirePalette.length]);
@@ -6502,14 +6657,13 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
             verticalDir: "↑",
             color: routeColor,
             area: { ...state.project.activeArea },
-            createdByUid: state.user?.uid || "local",
+            createdByUid: getActiveUserId(),
             createdByName: `${state.userName} (AI)`
           };
           state.project.items.push(item);
           createdIds.push(item.id);
-          if (state.roomId && fbDb && state.user) syncSingleItemToRoom(item);
+          if (state.roomId && fbDb) syncSingleItemToRoom(item);
 
-          // Track group summary by wire specification
           const labelKey = `${wireType} ${wireSize}${wireCount > 1 ? `x${wireCount}` : ""}${conduitType ? ` [${conduitType}]` : ""} (${formatWireMethodTag(wiringMethod, conduitMethod)})`;
           const prev = groupSummaryMap.get(labelKey) || { count: 0, meters: 0 };
           groupSummaryMap.set(labelKey, { count: prev.count + 1, meters: prev.meters + hMeters });
@@ -6519,7 +6673,6 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
           await saveAndSyncMasterDb();
         }
 
-        // Sync first detected wire type into the left sidebar confirmed preset for immediate manual continuation
         if (routes[0]) {
           const firstWt = toHalfWidthKatakana(routes[0].wire_type || "") || fallbackWireType;
           const firstWs = toHalfWidthKatakana(routes[0].wire_size || "") || fallbackWireSize;
@@ -6555,7 +6708,6 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
     }
 
     async function runAiLegendScan(normBox) {
-      // High-resolution crop (up to 2600px) so small Kanji/Katakana in Japanese Legend tables are sharp
       const imageDataUrl = captureBlueprintCropDataUrl(normBox, 2600);
       if (!imageDataUrl) return;
 
