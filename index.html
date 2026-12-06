@@ -577,29 +577,36 @@
 
       <!-- Blueprint Action Bar -->
       <div class="p-2 border-b border-slate-800 bg-slate-950/80 space-y-1.5 shrink-0">
+        <!-- 1. Auto Count Equipment -->
         <div class="flex items-center gap-1">
           <select id="selectAiTargetEquipment" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-white font-gothic"></select>
-          <button id="btnAiStartRegionCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]">
+          <button id="btnAiStartRegionCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]" title="ลากกรอบนับอุปกรณ์ที่เลือก">
             🔲 นับโซน
           </button>
-          <button id="btnAiFullPageCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-200 font-semibold text-[11px]">
+          <button id="btnAiFullPageCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-200 font-semibold text-[11px]" title="นับอุปกรณ์ทั้งหน้า">
             📄 ทั้งหน้า
           </button>
         </div>
-        <div class="flex items-center justify-between gap-1 bg-sky-950/40 px-2 py-1 rounded-lg border border-sky-500/30">
-          <span class="text-[10px] text-sky-300 font-semibold truncate">〰️ เดินสาย/ท่อ (ตามสเปคแถบซ้าย)</span>
-          <div class="flex items-center gap-1 shrink-0">
-            <button id="btnAiStartRegionWire" type="button" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px]">
-              〰️ ลากสายโซน
+
+        <!-- 2. Smart Auto Wire & Conduit Takeoff (Separates wire types automatically) -->
+        <div class="p-1.5 rounded-lg bg-sky-950/40 border border-sky-500/35 space-y-1">
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-[10px] text-sky-300 font-bold truncate">〰️ AI ถอดสาย/ท่อแยกตามชนิดสายในแบบ</span>
+          </div>
+          <div class="grid grid-cols-2 gap-1">
+            <button id="btnAiStartRegionWire" type="button" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px]" title="AI อ่านชนิดสาย/ท่อในกรอบที่ลากและแยกเส้นตามชนิดสายอัตโนมัติ">
+              🔲 แยกสายโซน
             </button>
-            <button id="btnAiFullPageWire" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-sky-500/40 text-sky-200 font-semibold text-[10px]">
-              📄 ลากทั้งหน้า
+            <button id="btnAiFullPageWire" type="button" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-sky-500/40 text-sky-200 font-semibold text-[10px]" title="AI อ่านชนิดสาย/ท่อทั้งหน้าและแยกเส้นตามชนิดสายอัตโนมัติ">
+              📄 แยกสายทั้งหน้า
             </button>
           </div>
         </div>
+
+        <!-- 3. Scan Legend (Equipment + Wires + Conduits) -->
         <div class="flex flex-wrap items-center gap-1">
-          <button id="btnAiStartRegionLegend" type="button" class="px-2 py-1 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-white font-semibold text-[10px]">
-            📥 สแกน Legend
+          <button id="btnAiStartRegionLegend" type="button" class="px-2 py-1 rounded-lg bg-emerald-700/85 hover:bg-emerald-600 text-white font-bold text-[10px]" title="สแกนตาราง 凡例 / シンボル (อุปกรณ์ + สายไฟ + ท่อ) ลงฐานข้อมูล">
+            📥 สแกน Legend (อุปกรณ์/สาย/ท่อ)
           </button>
           <button type="button" data-aiprompt="สรุปรายการหมายเหตุ (特記事項) และสเปคท่อ/สายไฟที่ระบุในแบบแปลนหน้านี้ให้หน่อย" class="ai-quick-prompt px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]">
             📋 อ่านสเปคในแบบ
@@ -608,6 +615,8 @@
             ↩ ลบรายการ AI (<span id="aiLastBatchCount">0</span>)
           </button>
         </div>
+
+        <!-- 4. Reference Symbol Crop -->
         <div class="flex items-center justify-between gap-1 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-800">
           <span id="aiLegendRefStatus" class="text-[10px] text-slate-400 truncate">📌 ภาพ Legend อ้างอิง: ยังไม่ได้เลือก</span>
           <div class="flex items-center gap-1 shrink-0">
@@ -617,7 +626,9 @@
             <button id="btnAiClearLegendRef" type="button" class="hidden px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 text-[10px]">✕</button>
           </div>
         </div>
-        <div id="aiLegendPreviewBox" class="hidden p-1.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 flex items-center justify-between gap-1.5">
+
+        <!-- 5. Scanned Legend Preview & Save to Master DBs -->
+        <div id="aiLegendPreviewBox" class="hidden p-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/45 flex items-center justify-between gap-1.5">
           <span id="aiLegendPreviewSummary" class="text-[10px] text-emerald-200 truncate">พบ 0 รายการ</span>
           <button id="btnAiSaveScannedLegend" type="button" class="shrink-0 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px]">
             💾 บันทึกลงฐานข้อมูล
@@ -628,7 +639,7 @@
       <!-- Chat Conversation Messages Area -->
       <div id="aiChatMessagesList" class="flex-1 overflow-y-auto p-2.5 space-y-2 text-xs">
         <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-[11px] leading-relaxed">
-          สวัสดีครับ! พิมพ์ถามเกี่ยวกับแบบแปลนหน้านี้ หรือใช้ปุ่มด้านบนเพื่อให้นับอุปกรณ์และสแกน Legend ได้เลยครับ
+          สวัสดีครับ! สามารถใช้ปุ่มด้านบนเพื่อ <b>สแกน Legend (อุปกรณ์/สาย/ท่อ)</b> ลงฐานข้อมูลกลาง, <b>แยกชนิดสายและถอดปริมาณ</b> อัตโนมัติ หรือพิมพ์ถามเกี่ยวกับแบบแปลนหน้านี้ได้เลยครับ
         </div>
       </div>
 
@@ -2202,7 +2213,6 @@
 
       for (const item of pageItems) {
         const isSelected = item.id === state.selectedItemId;
-        // 80% translucent opacity (alpha = 0.80) for count points, horizontal lines, vertical risers & tags
         const translucentColor = hexToRgba(item.color, 0.80);
 
         if (item.kind === "count") {
@@ -2251,7 +2261,6 @@
             ctx.stroke();
           }
 
-          // Start & End markers for horizontal line
           const startPt = item.points[0];
           const endPt = item.points[item.points.length - 1];
           const hasDistinctEnds = Math.hypot((endPt.x - startPt.x) * W, (endPt.y - startPt.y) * H) > 2;
@@ -2323,15 +2332,13 @@
             const circuitPrefix = item.wireSideType === "1次側"
               ? `[1次側${item.circuitName ? `:${item.circuitName}` : ""}] `
               : (item.circuitName ? `[${item.circuitName}] ` : "");
-            const multiWireNote = (Array.isArray(item.extraWires) && item.extraWires.length > 0)
-              ? ` (${formatWireBundleLabel(item)})`
-              : "";
+            const wireSpecShort = formatWireBundleLabel(item);
             if (hVal > 0 && vVal > 0) {
-              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag}${multiWireNote} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
+              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
             } else if (vVal > 0) {
-              tagStr = `${circuitPrefix}${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${methodTag}${multiWireNote}`;
+              tagStr = `${circuitPrefix}${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
             } else {
-              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag}${multiWireNote}`;
+              tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
             }
           }
           const tx = (item.tagX ?? (midPt.x + 0.007)) * W;
@@ -2677,7 +2684,6 @@
               bestHit = { item: it, hitType: "marker" };
             }
           }
-          // รองรับการคลิกเลือกจุดแนวดิ่งเดี่ยวๆ (Riser-only) ที่มีจุดเริ่มต้นและจุดสิ้นสุดซ้ำกัน
           if ((it.verticalLength || 0) > 0 && it.points.length >= 1) {
             const endPt = it.points[it.points.length - 1];
             const dVertPx = Math.hypot(clickPxX - endPt.x * dispW, clickPxY - endPt.y * dispH);
@@ -2890,7 +2896,6 @@
           createdByName: state.userName
         };
 
-        // ล้างชุดสาย/ท่อที่ยืนยันใช้งานอัตโนมัติหลังบันทึกเส้นสำเร็จ
         state.confirmedWirePreset = null;
         state.extraWiresBuffer = [];
         renderConfirmedWirePresetBox();
@@ -3129,7 +3134,6 @@
         return;
       }
 
-      // Enforce wire/conduit confirmation before routing in wire or riser mode
       if ((state.tool === "wire" || state.tool === "riser") && !state.confirmedWirePreset) {
         showToast("กรุณาเลือกสเปคสายและกด \"✔ ตั้งเป็นสายหลัก\" ในแถบซ้ายก่อนเริ่มลากเส้น", "warn");
         return;
@@ -3356,7 +3360,7 @@
         };
         const completedMode = state.aiRegionMode;
         exitAiRegionSelectionMode();
-        if ((box.xMax - box.xMin) < 0.01 || (box.yMax - box.yMin) < 0.01) {
+        if ((box.xMax - box.xMin) < 0.008 || (box.yMax - box.yMin) < 0.008) {
           showToast("กรอบที่ลากเล็กเกินไป กรุณาลากคลุมพื้นที่ให้กว้างขึ้น", "warn");
           return;
         }
@@ -3368,7 +3372,7 @@
         } else if (completedMode === "legend") {
           runAiLegendScan(box);
         } else if (completedMode === "legendref") {
-          const refUrl = captureBlueprintCropDataUrl(box);
+          const refUrl = captureBlueprintCropDataUrl(box, 2200);
           if (refUrl) {
             aiAssistantState.legendRefDataUrl = refUrl;
             document.getElementById("aiLegendRefStatus").textContent = `📌 ภาพ Legend อ้างอิง: บันทึกแล้ว (หน้า ${state.project.activePage})`;
@@ -3377,7 +3381,7 @@
             showToast("บันทึกภาพ Legend อ้างอิงสำเร็จ", "success");
           }
         } else if (completedMode === "snapchat") {
-          const snapUrl = captureBlueprintCropDataUrl(box);
+          const snapUrl = captureBlueprintCropDataUrl(box, 2200);
           if (snapUrl) {
             addAiChatAttachment({
               id: `snap_${Date.now()}`,
@@ -4265,12 +4269,10 @@
               const circuitPrefix = item.wireSideType === "1次側"
                 ? `[1次側${item.circuitName ? `:${item.circuitName}` : ""}] `
                 : (item.circuitName ? `[${item.circuitName}] ` : "");
-              const multiWireNote = (Array.isArray(item.extraWires) && item.extraWires.length > 0)
-                ? ` (${formatWireBundleLabel(item)})`
-                : "";
-              if (hVal > 0 && vVal > 0) tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag}${multiWireNote} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
-              else if (vVal > 0) tagStr = `${circuitPrefix}${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${methodTag}${multiWireNote}`;
-              else tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${methodTag}${multiWireNote}`;
+              const wireSpecShort = formatWireBundleLabel(item);
+              if (hVal > 0 && vVal > 0) tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
+              else if (vVal > 0) tagStr = `${circuitPrefix}${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
+              else tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
             }
 
             const tx = (item.tagX ?? (midPt.x + 0.007)) * W;
@@ -4302,6 +4304,7 @@
         showToast(`Export Non-Flatten PDF ไม่สำเร็จ: ${err.message}`, "error");
       }
     });
+
     // ==================== 14. UI EVENT BINDINGS & MODALS ====================
     document.querySelectorAll(".tool-btn").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -5859,7 +5862,7 @@
       ensureGoogleDriveAuth((token) => loadProjectFromGoogleDrive(token, fileId));
     });
 
-    // ==================== 16. AI ASSISTANT (MULTI-PROVIDER) ====================
+    // ==================== 16. AI ASSISTANT (MULTI-PROVIDER, LEGEND SCANNER & SMART CABLE TAKEOFF) ====================
     const aiAssistantState = {
       provider: localStorage.getItem("hiroisho_ai_provider") || "openrouter",
       customEndpoint: localStorage.getItem("hiroisho_ai_custom_endpoint") || "",
@@ -5867,6 +5870,7 @@
       model: localStorage.getItem("hiroisho_openrouter_model") || "google/gemini-2.5-flash",
       lastBatchItemIds: [],
       pendingLegendRows: [],
+      pendingLegendWires: [],
       legendRefDataUrl: null,
       chatHistory: [],
       pendingAttachments: []
@@ -6041,7 +6045,7 @@
             const buf = await file.arrayBuffer();
             const pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
             const page = await pdfDoc.getPage(1);
-            const vp = page.getViewport({ scale: 1.5 });
+            const vp = page.getViewport({ scale: 1.8 });
             const c = document.createElement("canvas");
             c.width = vp.width;
             c.height = vp.height;
@@ -6050,7 +6054,7 @@
               id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
               name: `${file.name} (หน้า 1)`,
               type: "image",
-              dataUrl: c.toDataURL("image/jpeg", 0.88)
+              dataUrl: c.toDataURL("image/jpeg", 0.90)
             });
           } catch (err) {
             showToast(`ไม่สามารถอ่านไฟล์ PDF ${file.name} ได้`, "error");
@@ -6059,7 +6063,7 @@
       }
     }
 
-    function captureBlueprintCropDataUrl(normBox = null) {
+    function captureBlueprintCropDataUrl(normBox = null, maxDim = 2000) {
       const pdfCanvas = document.getElementById("pdfRenderCanvas");
       if (!pdfCanvas || !pdfCanvas.width || !pdfCanvas.height) return null;
 
@@ -6068,17 +6072,21 @@
       const sw = normBox ? Math.max(10, Math.floor((normBox.xMax - normBox.xMin) * pdfCanvas.width)) : pdfCanvas.width;
       const sh = normBox ? Math.max(10, Math.floor((normBox.yMax - normBox.yMin) * pdfCanvas.height)) : pdfCanvas.height;
 
-      const maxDim = 1800;
-      const scale = Math.min(1, maxDim / Math.max(sw, sh));
+      // Upscale small Legend/Detail regions up to 2x so small Japanese Kanji/Katakana remain crisp for Vision AI
+      const scale = normBox
+        ? Math.min(2.0, maxDim / Math.max(sw, sh))
+        : Math.min(1.0, maxDim / Math.max(sw, sh));
       const outCanvas = document.createElement("canvas");
       outCanvas.width = Math.max(1, Math.round(sw * scale));
       outCanvas.height = Math.max(1, Math.round(sh * scale));
 
       const ctx = outCanvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
       ctx.drawImage(pdfCanvas, sx, sy, sw, sh, 0, 0, outCanvas.width, outCanvas.height);
-      return outCanvas.toDataURL("image/jpeg", 0.88);
+      return outCanvas.toDataURL("image/png");
     }
 
     function resolveAiRequestConfig() {
@@ -6123,7 +6131,7 @@
       };
     }
 
-    async function callAiVisionApi(messages, maxTokens = 2048) {
+    async function callAiVisionApi(messages, maxTokens = 2500) {
       if (!aiAssistantState.apiKey) {
         openAiChatDrawer();
         document.getElementById("aiApiSettingsPanel")?.classList.remove("hidden");
@@ -6162,7 +6170,7 @@
         const geminiPayload = {
           contents,
           generationConfig: {
-            temperature: 0.15,
+            temperature: 0.1,
             maxOutputTokens: maxTokens
           }
         };
@@ -6188,7 +6196,7 @@
         body: JSON.stringify({
           model: cfg.model,
           messages,
-          temperature: 0.15,
+          temperature: 0.1,
           max_tokens: maxTokens
         })
       });
@@ -6204,13 +6212,25 @@
     function extractJsonFromAiResponse(rawText) {
       if (!rawText) return null;
       const fenced = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
-      const candidate = fenced ? fenced[1].trim() : rawText.trim();
-      const firstBrace = candidate.indexOf("{");
-      const lastBrace = candidate.lastIndexOf("}");
-      if (firstBrace >= 0 && lastBrace > firstBrace) {
-        return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+      const candidate = (fenced ? fenced[1] : rawText).trim();
+
+      try {
+        return JSON.parse(candidate);
+      } catch (_) {
+        // Fallback: extract outermost JSON object or array
+        const firstObj = candidate.indexOf("{");
+        const lastObj = candidate.lastIndexOf("}");
+        const firstArr = candidate.indexOf("[");
+        const lastArr = candidate.lastIndexOf("]");
+
+        if (firstArr >= 0 && (firstObj === -1 || firstArr < firstObj) && lastArr > firstArr) {
+          return JSON.parse(candidate.slice(firstArr, lastArr + 1));
+        }
+        if (firstObj >= 0 && lastObj > firstObj) {
+          return JSON.parse(candidate.slice(firstObj, lastObj + 1));
+        }
+        throw new Error("AI ไม่ได้ส่งข้อมูลรูปแบบ JSON ที่ถูกต้อง");
       }
-      return JSON.parse(candidate);
     }
 
     function enterAiRegionSelectionMode(mode) {
@@ -6224,8 +6244,8 @@
       state.aiRegionCurrentNorm = null;
       const bannerTextMap = {
         autocount: "🤖 ลากกรอบสี่เหลี่ยมครอบพื้นที่ที่ต้องการให้นับอุปกรณ์อัตโนมัติ",
-        autowire: "🤖 ลากกรอบสี่เหลี่ยมครอบพื้นที่ที่ต้องการให้ AI ลากเส้นเดินสายอัตโนมัติ",
-        legend: "🤖 ลากกรอบสี่เหลี่ยมครอบตารางสัญลักษณ์ (凡例 / Legend) เพื่อสแกนเข้าฐานข้อมูล",
+        autowire: "🤖 ลากกรอบสี่เหลี่ยมครอบพื้นที่ที่ต้องการให้ AI แยกชนิดสายและถอดปริมาณอัตโนมัติ",
+        legend: "🤖 ลากกรอบสี่เหลี่ยมครอบตารางสัญลักษณ์ (凡例 / Legend) เพื่อสแกนอุปกรณ์ สายไฟ และท่อ",
         legendref: "🤖 ลากกรอบสี่เหลี่ยมครอบสัญลักษณ์ตัวอย่างใน Legend เพื่อใช้เป็นภาพอ้างอิง",
         snapchat: "✂️ ลากกรอบสี่เหลี่ยมครอบพื้นที่แบบแปลนที่ต้องการแนบถามในแชต AI"
       };
@@ -6254,7 +6274,7 @@
       const eqDesc = [eq.category, eq.name, eq.spec1, eq.spec2, eq.spec3].filter(Boolean).join(" / ");
       const scopeLabel = normBox ? "ในโซนที่เลือก" : `ทั้งหน้า ${state.project.activePage}`;
 
-      const imageDataUrl = captureBlueprintCropDataUrl(normBox);
+      const imageDataUrl = captureBlueprintCropDataUrl(normBox, 2000);
       if (!imageDataUrl) return;
 
       appendAiChatBubble("user", `นับอุปกรณ์: ${eqDesc} (${scopeLabel})${aiAssistantState.legendRefDataUrl ? " + แนบภาพ Legend อ้างอิง" : ""}`);
@@ -6281,7 +6301,7 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
 
         const rawReply = await callAiVisionApi([{ role: "user", content: userContent }], 2048);
         const parsed = extractJsonFromAiResponse(rawReply);
-        const pts = Array.isArray(parsed?.points) ? parsed.points : [];
+        const pts = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.points) ? parsed.points : []);
 
         if (pts.length === 0) {
           if (loadingBubble) loadingBubble.textContent = `ไม่พบสัญลักษณ์ "${eqDesc}" ${scopeLabel} ${parsed?.notes ? `(${parsed.notes})` : ""}`;
@@ -6341,52 +6361,80 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
         showToast("กรุณาเปิดไฟล์ PDF ก่อน", "warn");
         return;
       }
-      const wireSideType = document.getElementById("selectWireSideType")?.value || "一般";
-      const circuitName = toHalfWidthKatakana(document.getElementById("inputWireCircuitName")?.value || "");
-      const wireType = state.confirmedWirePreset?.wireType || document.getElementById("selectWireType")?.value || "VV-F";
-      const wireSize = state.confirmedWirePreset?.wireSize || document.getElementById("selectWireSize")?.value || "1.6-2C";
-      const wireCount = state.confirmedWirePreset?.wireCount || Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10));
-      const extraWires = (state.extraWiresBuffer || []).map(ew => ({ ...ew }));
-      const wiringMethod = document.getElementById("selectWiringMethod")?.value || "ｺ";
-      const conduitMethod = document.getElementById("selectConduitMethod")?.value || "ｲ";
-      const noConduit = isConduitlessWiringMethod(wiringMethod);
-      const conduitType = noConduit ? "" : (document.getElementById("selectConduitType")?.value || "E19");
-      const conduitCount = noConduit ? 0 : Math.max(1, parseInt(document.getElementById("inputConduitCount")?.value || "1", 10));
 
-      const specSummary = `${wireSideType === "1次側" ? `[1次側${circuitName ? `:${circuitName}` : ""}] ` : (circuitName ? `[${circuitName}] ` : "")}${wireType} ${wireSize}${wireCount > 1 ? `x${wireCount}` : ""} (${formatWireMethodTag(wiringMethod, conduitMethod)})`;
+      const defaultSideType = document.getElementById("selectWireSideType")?.value || "一般";
+      const defaultCircuitName = toHalfWidthKatakana(document.getElementById("inputWireCircuitName")?.value || "");
+      const fallbackWireType = state.confirmedWirePreset?.wireType || document.getElementById("selectWireType")?.value || "VV-F";
+      const fallbackWireSize = state.confirmedWirePreset?.wireSize || document.getElementById("selectWireSize")?.value || "1.6-2C";
+      const fallbackWireCount = state.confirmedWirePreset?.wireCount || Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10));
+      const fallbackWiringMethod = document.getElementById("selectWiringMethod")?.value || "ｺ";
+      const fallbackConduitMethod = document.getElementById("selectConduitMethod")?.value || "ｲ";
+      const fallbackConduitType = document.getElementById("selectConduitType")?.value || "E19";
+
       const scopeLabel = normBox ? "ในโซนที่เลือก" : `ทั้งหน้า ${state.project.activePage}`;
-
-      const imageDataUrl = captureBlueprintCropDataUrl(normBox);
+      const imageDataUrl = captureBlueprintCropDataUrl(normBox, 2200);
       if (!imageDataUrl) return;
 
-      appendAiChatBubble("user", `〰️ ลากเส้นเดินสายอัตโนมัติ: ${specSummary} (${scopeLabel})`);
-      const loadingBubble = appendAiChatBubble("assistant", "⏳ AI กำลังวิเคราะห์แนวเส้นสายไฟ/ท่อร้อยสายบนแบบแปลน...");
+      appendAiChatBubble("user", `〰️ AI ถอดสายไฟและท่อแยกตามชนิดสายในแบบ (${scopeLabel})`);
+      const loadingBubble = appendAiChatBubble("assistant", "⏳ AI กำลังอ่านป้ายสเปคสายไฟ/ท่อและแยกเส้นตามชนิดสายบนแบบแปลน...");
 
       try {
+        const knownWireTypes = state.masterDb.wireTypes.join(", ");
+        const knownWireSizes = state.masterDb.wireSizes.join(", ");
+        const knownConduits = state.masterDb.conduitTypes.join(", ");
+
         const userContent = [
           {
             type: "text",
-            text: `คุณคือวิศวกรถอดแบบระบบไฟฟ้า (電気設備積算) จงวิเคราะห์แนวเส้นเดินสายไฟ/ท่อร้อยสาย (配線ルート) ที่เชื่อมระหว่างตู้ไฟ (分電盤/盤) ไปยังอุปกรณ์ไฟฟ้า (โคมไฟ, เต้ารับ, สวิตช์) ในแบบแปลนนี้
-สเปคสายที่ใช้บันทึก: "${specSummary}"
+            text: `คุณคือวิศวกรถอดแบบและประมาณราคาระบบไฟฟ้า (電気設備積算 / Hiroisho)
+จงวิเคราะห์แนวเส้นเดินสายไฟ/ท่อร้อยสาย (配線ルート) ในแบบแปลนนี้ และ **แยกแต่ละเส้นทางตามชนิดสายไฟ ขนาดสาย และท่อที่ระบุกำกับไว้ในแบบแปลนจริง**
+รายการอ้างอิงในฐานข้อมูล:
+- ชนิดสาย (電線種別): ${knownWireTypes} (เช่น VV-F, IV, EM-IE, CV, CVT, CPEV, HP)
+- ขนาดสาย (サイズ): ${knownWireSizes} (เช่น 1.6-2C, 2.0-2C, 2.0-3C, 2mm2, 5.5mm2, 14sq)
+- ชนิดท่อ (管種): ${knownConduits} (เช่น E19, E25, PF16, VE16)
+
 ส่งคืนผลลัพธ์เป็น JSON เท่านั้นในรูปแบบ:
-{"routes": [{"points": [{"x": 0.1, "y": 0.2}, {"x": 0.4, "y": 0.2}], "label": "คำอธิบายวงจร"}], "notes": "สรุปแนวการเดินสาย"}
+{
+  "routes": [
+    {
+      "wire_type": "VV-F",
+      "wire_size": "1.6-2C",
+      "wire_count": 1,
+      "wiring_method": "ｺ",
+      "conduit_method": "ｲ",
+      "conduit_type": "",
+      "conduit_count": 0,
+      "side_type": "一般",
+      "circuit_name": "",
+      "points": [{"x": 0.1, "y": 0.2}, {"x": 0.4, "y": 0.2}]
+    }
+  ],
+  "notes": "สรุปชนิดสายที่ตรวจพบ"
+}
 เงื่อนไขสำคัญ:
-- แต่ละ route ใน "routes" คือ 1 เส้นทางเดินสายต่อเนื่อง (Polyline) ประกอบด้วยจุดหักมุม "points" อย่างน้อย 2 จุด
-- ค่า x และ y ต้องเป็นพิกัด Normalized (0.0 ถึง 1.0) ตามตำแหน่งเส้นเดินสายจริงในภาพที่ส่งให้`
+1. ถ้าในแบบแปลนระบุสเปคสายไฟไว้บนเส้น (เช่น VV-F2.0-3C, IV2mm2x3 (E19), CV14sq-3C) ให้ใส่ค่าจริงที่อ่านได้ลงใน wire_type, wire_size, wire_count, conduit_type หากไม่ระบุให้ใช้ค่าเริ่มต้น "${fallbackWireType}" ขนาด "${fallbackWireSize}"
+2. wiring_method ให้ใช้รหัสย่อญี่ปุ่น: "ｺ" (เดินลอยฝ้า/コロガシ), "ｶ" (ร้อยท่อโลหะ), "PF" (ท่อ PF/CD), "ﾗ" (เคเบิลแลดเดอร์), "ｻ" (รัดแคลมป์), "ﾄﾞ" (ฝังดิน)
+3. ถ้า wiring_method เป็น "ｺ", "ﾗ", "ｻ", "ﾄﾞ" ให้ตั้ง conduit_type เป็น "" และ conduit_count เป็น 0
+4. แต่ละ route ต้องมี points อย่างน้อย 2 จุด เป็นพิกัด Normalized (0.0 - 1.0) ตามตำแหน่งเส้นจริงในภาพ`
           },
           { type: "image_url", image_url: { url: imageDataUrl } }
         ];
 
-        const rawReply = await callAiVisionApi([{ role: "user", content: userContent }], 3000);
+        const rawReply = await callAiVisionApi([{ role: "user", content: userContent }], 3500);
         const parsed = extractJsonFromAiResponse(rawReply);
-        const routes = Array.isArray(parsed?.routes) ? parsed.routes : [];
+        const routes = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.routes) ? parsed.routes : []);
 
         if (routes.length === 0) {
           if (loadingBubble) loadingBubble.textContent = `ไม่พบแนวเส้นเดินสาย ${scopeLabel} ${parsed?.notes ? `(${parsed.notes})` : ""}`;
           return;
         }
 
+        const wirePalette = ["#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899", "#14b8a6", "#f97316"];
+        const specColorMap = new Map();
+        const groupSummaryMap = new Map();
         const createdIds = [];
+        let dbAdded = false;
+
         for (const rt of routes) {
           if (!Array.isArray(rt.points) || rt.points.length < 2) continue;
           const mappedPts = rt.points.map(p => ({
@@ -6394,6 +6442,42 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
             y: normBox ? (normBox.yMin + Math.max(0, Math.min(1, Number(p.y))) * (normBox.yMax - normBox.yMin)) : Math.max(0, Math.min(1, Number(p.y)))
           })).filter(p => !Number.isNaN(p.x) && !Number.isNaN(p.y));
           if (mappedPts.length < 2) continue;
+
+          const wireType = toHalfWidthKatakana(rt.wire_type || "") || fallbackWireType;
+          const wireSize = toHalfWidthKatakana(rt.wire_size || "") || fallbackWireSize;
+          const wireCount = Math.max(1, parseInt(rt.wire_count || fallbackWireCount, 10) || 1);
+          const rawWm = toHalfWidthKatakana(rt.wiring_method || "");
+          const wiringMethod = ["ｺ", "ﾄﾞ", "ｶ", "PF", "ﾗ", "ｻ"].includes(rawWm) ? rawWm : fallbackWiringMethod;
+          const rawCm = toHalfWidthKatakana(rt.conduit_method || "");
+          const conduitMethod = ["ｲ", "ﾛ", "ﾛﾄ", "ﾄﾞ"].includes(rawCm) ? rawCm : fallbackConduitMethod;
+
+          const noConduit = isConduitlessWiringMethod(wiringMethod);
+          const rawCt = toHalfWidthKatakana(rt.conduit_type || "");
+          const conduitType = noConduit ? "" : (rawCt || fallbackConduitType);
+          const conduitCount = noConduit ? 0 : Math.max(1, parseInt(rt.conduit_count || "1", 10) || 1);
+          const sideType = rt.side_type === "1次側" ? "1次側" : defaultSideType;
+          const circuitName = toHalfWidthKatakana(rt.circuit_name || "") || defaultCircuitName;
+
+          // Auto-register newly discovered wireType / wireSize / conduitType into Master DB
+          if (wireType && !state.masterDb.wireTypes.includes(wireType)) {
+            state.masterDb.wireTypes.push(wireType);
+            dbAdded = true;
+          }
+          if (wireSize && !state.masterDb.wireSizes.includes(wireSize)) {
+            state.masterDb.wireSizes.push(wireSize);
+            dbAdded = true;
+          }
+          if (conduitType && !state.masterDb.conduitTypes.includes(conduitType)) {
+            state.masterDb.conduitTypes.push(conduitType);
+            dbAdded = true;
+          }
+
+          // Assign distinct color per wire type + size
+          const specKey = `${wireType}|${wireSize}|${conduitType}|${wiringMethod}`;
+          if (!specColorMap.has(specKey)) {
+            specColorMap.set(specKey, wirePalette[specColorMap.size % wirePalette.length]);
+          }
+          const routeColor = specColorMap.get(specKey);
 
           const hMeters = calcPolylineHorizontalMeters(mappedPts);
           const item = {
@@ -6403,12 +6487,12 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
             pdfId: pdf.id,
             page: state.project.activePage,
             points: mappedPts,
-            wireSideType,
+            wireSideType: sideType,
             circuitName,
             wireType,
             wireSize,
             wireCount,
-            extraWires,
+            extraWires: [],
             wiringMethod,
             conduitMethod,
             conduitType,
@@ -6416,7 +6500,7 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
             horizontalLength: hMeters,
             verticalLength: 0,
             verticalDir: "↑",
-            color: state.selectedColor,
+            color: routeColor,
             area: { ...state.project.activeArea },
             createdByUid: state.user?.uid || "local",
             createdByName: `${state.userName} (AI)`
@@ -6424,6 +6508,28 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
           state.project.items.push(item);
           createdIds.push(item.id);
           if (state.roomId && fbDb && state.user) syncSingleItemToRoom(item);
+
+          // Track group summary by wire specification
+          const labelKey = `${wireType} ${wireSize}${wireCount > 1 ? `x${wireCount}` : ""}${conduitType ? ` [${conduitType}]` : ""} (${formatWireMethodTag(wiringMethod, conduitMethod)})`;
+          const prev = groupSummaryMap.get(labelKey) || { count: 0, meters: 0 };
+          groupSummaryMap.set(labelKey, { count: prev.count + 1, meters: prev.meters + hMeters });
+        }
+
+        if (dbAdded) {
+          await saveAndSyncMasterDb();
+        }
+
+        // Sync first detected wire type into the left sidebar confirmed preset for immediate manual continuation
+        if (routes[0]) {
+          const firstWt = toHalfWidthKatakana(routes[0].wire_type || "") || fallbackWireType;
+          const firstWs = toHalfWidthKatakana(routes[0].wire_size || "") || fallbackWireSize;
+          const firstWc = Math.max(1, parseInt(routes[0].wire_count || "1", 10) || 1);
+          const wtSel = document.getElementById("selectWireType");
+          const wsSel = document.getElementById("selectWireSize");
+          if (wtSel && state.masterDb.wireTypes.includes(firstWt)) wtSel.value = firstWt;
+          if (wsSel && state.masterDb.wireSizes.includes(firstWs)) wsSel.value = firstWs;
+          state.confirmedWirePreset = { wireType: firstWt, wireSize: firstWs, wireCount: firstWc };
+          renderConfirmedWirePresetBox();
         }
 
         aiAssistantState.lastBatchItemIds = createdIds;
@@ -6434,10 +6540,14 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
         renderPageItemsSidebar();
         saveProjectToLocalHistory();
 
+        const breakdownLines = [...groupSummaryMap.entries()]
+          .map(([lbl, stat]) => `• ${lbl}: ${stat.count} เส้น (${stat.meters.toFixed(2)}m)`)
+          .join("\n");
+
         if (loadingBubble) {
-          loadingBubble.textContent = `✅ ลากเส้นเดินสายอัตโนมัติสำเร็จ ${createdIds.length} เส้นทาง (${specSummary})${parsed?.notes ? `\nหมายเหตุ: ${parsed.notes}` : ""}`;
+          loadingBubble.textContent = `✅ AI แยกชนิดสายและถอดปริมาณสำเร็จทั้งหมด ${createdIds.length} เส้นทาง:\n${breakdownLines}${parsed?.notes ? `\n\nหมายเหตุ: ${parsed.notes}` : ""}`;
         }
-        showToast(`AI ลากเส้นเดินสายสำเร็จ ${createdIds.length} เส้นทาง`, "success");
+        showToast(`AI ถอดปริมาณแยกตามชนิดสายสำเร็จ ${createdIds.length} เส้นทาง`, "success");
       } catch (err) {
         if (loadingBubble) loadingBubble.textContent = `❌ เกิดข้อผิดพลาด: ${err.message}`;
         showToast(`AI Auto-Wire Error: ${err.message}`, "error");
@@ -6445,21 +6555,31 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
     }
 
     async function runAiLegendScan(normBox) {
-      const imageDataUrl = captureBlueprintCropDataUrl(normBox);
+      // High-resolution crop (up to 2600px) so small Kanji/Katakana in Japanese Legend tables are sharp
+      const imageDataUrl = captureBlueprintCropDataUrl(normBox, 2600);
       if (!imageDataUrl) return;
 
-      appendAiChatBubble("user", "📥 สแกนตารางสัญลักษณ์ (凡例 / Legend) เพื่อนำเข้าฐานข้อมูลอุปกรณ์");
-      const loadingBubble = appendAiChatBubble("assistant", "⏳ AI กำลังอ่านรายการอุปกรณ์และสเปคจากตาราง Legend...");
+      appendAiChatBubble("user", "📥 สแกนตารางสัญลักษณ์ (凡例 / Legend) เพื่อนำเข้าฐานข้อมูลอุปกรณ์ สายไฟ และท่อ");
+      const loadingBubble = appendAiChatBubble("assistant", "⏳ AI กำลังอ่านรายการอุปกรณ์ สเปคสายไฟ และท่อร้อยสายจากตาราง Legend...");
 
       try {
-        const prompt = `คุณคือวิศวกรถอดแบบไฟฟ้าญี่ปุ่น จงอ่านรายการสัญลักษณ์อุปกรณ์ไฟฟ้าทั้งหมดจากภาพตาราง Legend (凡例) นี้
+        const prompt = `คุณคือวิศวกรถอดแบบไฟฟ้าญี่ปุ่น (電気設備積算) จงอ่านรายการสัญลักษณ์ทั้งหมดจากภาพตาราง Legend (凡例 / 設備記号 / 配線記号) นี้ให้ครบถ้วนทุกบรรทัด
 ส่งคืนผลลัพธ์เป็น JSON เท่านั้นในรูปแบบ:
-{"items": [{"category": "工種/区分", "name": "名称", "spec1": "仕様1", "spec2": "仕様2", "spec3": "仕様3"}]}
-กฎการแยกคอลัมน์:
-- category: หมวดงาน เช่น 照明器具, 配線器具, 火災報知, 分電盤
-- name: ชื่ออุปกรณ์หลัก เช่น ﾀﾞｳﾝﾗｲﾄ, ｺﾝｾﾝﾄ, ｽｲｯﾁ
-- spec1, spec2, spec3: รายละเอียดสเปค ขนาด กำลังไฟ แรงดัน
-- หากไม่มีข้อมูลในช่องใดให้ใส่ ""`;
+{
+  "items": [
+    {"category": "照明器具", "name": "ﾀﾞｳﾝﾗｲﾄ", "spec1": "LED100W", "spec2": "埋込Φ125", "spec3": ""}
+  ],
+  "wires": [
+    {"wire_type": "VV-F", "wire_size": "1.6-2C", "conduit_type": "E19"}
+  ]
+}
+กฎการแยกข้อมูล:
+1. "items": สำหรับอุปกรณ์ไฟฟ้า (โคมไฟ, เต้ารับ, สวิตช์, ตู้ไฟ, อุปกรณ์แจ้งเหตุเพลิงไหม้, ลำโพง, กล้อง ฯลฯ)
+   - category: หมวดงาน เช่น 照明器具, 配線器具, 火災報知, 弱電設備, 分電盤
+   - name: ชื่ออุปกรณ์หลัก (ต้องมีค่าเสมอ)
+   - spec1, spec2, spec3: รายละเอียดสเปค ขนาด กำลังไฟ แรงดัน รุ่น (หากไม่มีใส่ "")
+2. "wires": หากในตาราง Legend มีการระบุชนิดสายไฟ ขนาดสาย หรือชนิดท่อร้อยสาย ให้แยกใส่ในอาร์เรย์ "wires" ด้วย (หากไม่มีให้ใส่ [])
+3. อ่านให้ครบทุกสัญลักษณ์ที่ปรากฏในภาพ ห้ามข้ามรายการ`;
 
         const rawReply = await callAiVisionApi([
           {
@@ -6469,32 +6589,52 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
               { type: "image_url", image_url: { url: imageDataUrl } }
             ]
           }
-        ], 2048);
+        ], 3000);
 
         const parsed = extractJsonFromAiResponse(rawReply);
-        const rows = Array.isArray(parsed?.items) ? parsed.items : [];
+        const rawItems = Array.isArray(parsed)
+          ? parsed
+          : (Array.isArray(parsed?.items) ? parsed.items : (Array.isArray(parsed?.equipments) ? parsed.equipments : []));
+        const rawWires = Array.isArray(parsed?.wires) ? parsed.wires : [];
 
-        if (rows.length === 0) {
-          if (loadingBubble) loadingBubble.textContent = "ไม่พบรายการอุปกรณ์ในกรอบ Legend ที่เลือก กรุณาลากกรอบให้ชัดเจนขึ้น";
+        aiAssistantState.pendingLegendRows = rawItems.map(r => {
+          const fallbackName = r.name || r.title || r.symbol_name || r.label || r.spec1 || "";
+          return {
+            category: toHalfWidthKatakana(r.category || r.type || "一般"),
+            name: toHalfWidthKatakana(fallbackName),
+            spec1: toHalfWidthKatakana(r.name ? (r.spec1 || "") : ""),
+            spec2: toHalfWidthKatakana(r.spec2 || ""),
+            spec3: toHalfWidthKatakana(r.spec3 || "")
+          };
+        }).filter(r => r.name);
+
+        aiAssistantState.pendingLegendWires = rawWires.map(w => ({
+          wireType: toHalfWidthKatakana(w.wire_type || w.wireType || ""),
+          wireSize: toHalfWidthKatakana(w.wire_size || w.wireSize || ""),
+          conduitType: toHalfWidthKatakana(w.conduit_type || w.conduitType || "")
+        })).filter(w => w.wireType || w.wireSize || w.conduitType);
+
+        const totalFound = aiAssistantState.pendingLegendRows.length + aiAssistantState.pendingLegendWires.length;
+        if (totalFound === 0) {
+          if (loadingBubble) loadingBubble.textContent = "ไม่พบรายการอุปกรณ์หรือสายไฟในกรอบ Legend ที่เลือก กรุณาลากกรอบให้ครอบคลุมตารางสัญลักษณ์และข้อความให้ชัดเจนขึ้น";
           return;
         }
 
-        aiAssistantState.pendingLegendRows = rows.map(r => ({
-          category: toHalfWidthKatakana(r.category || "一般"),
-          name: toHalfWidthKatakana(r.name || ""),
-          spec1: toHalfWidthKatakana(r.spec1 || ""),
-          spec2: toHalfWidthKatakana(r.spec2 || ""),
-          spec3: toHalfWidthKatakana(r.spec3 || "")
-        })).filter(r => r.name);
-
-        const previewLines = aiAssistantState.pendingLegendRows.map((r, i) =>
+        const eqLines = aiAssistantState.pendingLegendRows.map((r, i) =>
           `${i + 1}. [${r.category}] ${r.name} ${[r.spec1, r.spec2, r.spec3].filter(Boolean).join(" / ")}`
-        ).join("\n");
+        );
+        const wireLines = aiAssistantState.pendingLegendWires.map((w, i) =>
+          `• สาย/ท่อ ${i + 1}: ${[w.wireType, w.wireSize, w.conduitType ? `ท่อ ${w.conduitType}` : ""].filter(Boolean).join(" / ")}`
+        );
+
+        const summaryParts = [];
+        if (eqLines.length > 0) summaryParts.push(`📦 อุปกรณ์นับ (${eqLines.length} รายการ):\n${eqLines.join("\n")}`);
+        if (wireLines.length > 0) summaryParts.push(`〰️ สายไฟ/ท่อ (${wireLines.length} รายการ):\n${wireLines.join("\n")}`);
 
         if (loadingBubble) {
-          loadingBubble.textContent = `พบรายการจาก Legend จำนวน ${aiAssistantState.pendingLegendRows.length} รายการ:\n${previewLines}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อเพิ่มเข้าระบบทันที`;
+          loadingBubble.textContent = `พบรายการจาก Legend ทั้งหมด ${totalFound} รายการ:\n\n${summaryParts.join("\n\n")}\n\nกดปุ่ม "💾 บันทึกลงฐานข้อมูล" ด้านบนเพื่อนำเข้าฐานข้อมูลกลางทันที`;
         }
-        document.getElementById("aiLegendPreviewSummary").textContent = `พบ ${aiAssistantState.pendingLegendRows.length} รายการจาก Legend`;
+        document.getElementById("aiLegendPreviewSummary").textContent = `พบอุปกรณ์ ${aiAssistantState.pendingLegendRows.length} + สาย/ท่อ ${aiAssistantState.pendingLegendWires.length} รายการ`;
         document.getElementById("aiLegendPreviewBox").classList.remove("hidden");
       } catch (err) {
         if (loadingBubble) loadingBubble.textContent = `❌ สแกน Legend ไม่สำเร็จ: ${err.message}`;
@@ -6518,7 +6658,7 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
 
       try {
         const attachBlueprint = document.getElementById("chkAiAttachBlueprint")?.checked && Boolean(getActivePdf());
-        const blueprintUrl = attachBlueprint ? captureBlueprintCropDataUrl(null) : null;
+        const blueprintUrl = attachBlueprint ? captureBlueprintCropDataUrl(null, 2000) : null;
 
         const { counts, wires, racks } = buildHiroishoAggregations("__ALL__");
         const projectSummary = `โครงการ: ${state.project.name} | ระบบปัจจุบัน: ${state.project.activeSystem} | หน้า: ${state.project.activePage} | รายการที่ถอดแล้ว: อุปกรณ์ ${counts.length} กลุ่ม, สายไฟ ${wires.length} กลุ่ม, ราง CR ${racks.length} กลุ่ม`;
@@ -6659,9 +6799,11 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
     });
 
     document.getElementById("btnAiSaveScannedLegend").addEventListener("click", async () => {
-      const rows = aiAssistantState.pendingLegendRows;
-      if (!rows || rows.length === 0) return;
-      let added = 0;
+      const rows = aiAssistantState.pendingLegendRows || [];
+      const wires = aiAssistantState.pendingLegendWires || [];
+      if (rows.length === 0 && wires.length === 0) return;
+
+      let addedEquip = 0;
       for (const r of rows) {
         const dup = state.masterDb.catalog.some(c =>
           c.category === r.category && c.name === r.name && c.spec1 === r.spec1 && c.spec2 === r.spec2 && c.spec3 === r.spec3
@@ -6671,13 +6813,31 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
             id: `cat_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             ...r
           });
-          added++;
+          addedEquip++;
         }
       }
+
+      let addedWireSpecs = 0;
+      for (const w of wires) {
+        if (w.wireType && !state.masterDb.wireTypes.includes(w.wireType)) {
+          state.masterDb.wireTypes.push(w.wireType);
+          addedWireSpecs++;
+        }
+        if (w.wireSize && !state.masterDb.wireSizes.includes(w.wireSize)) {
+          state.masterDb.wireSizes.push(w.wireSize);
+          addedWireSpecs++;
+        }
+        if (w.conduitType && !state.masterDb.conduitTypes.includes(w.conduitType)) {
+          state.masterDb.conduitTypes.push(w.conduitType);
+          addedWireSpecs++;
+        }
+      }
+
       aiAssistantState.pendingLegendRows = [];
+      aiAssistantState.pendingLegendWires = [];
       document.getElementById("aiLegendPreviewBox").classList.add("hidden");
       await saveAndSyncMasterDb();
-      showToast(`บันทึกอุปกรณ์จาก Legend เข้าฐานข้อมูลกลางสำเร็จ (+${added} รายการใหม่)`, "success");
+      showToast(`บันทึกลงฐานข้อมูลกลางสำเร็จ (+อุปกรณ์ ${addedEquip}, +สเปคสาย/ท่อ ${addedWireSpecs})`, "success");
     });
 
     document.querySelectorAll(".ai-quick-prompt").forEach(btn => {
