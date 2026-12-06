@@ -25,6 +25,23 @@
       user-select: none;
       -webkit-user-select: none;
     }
+    #canvasWorkspace.cad-crosshair-active,
+    #canvasWorkspace.cad-crosshair-active * {
+      cursor: none !important;
+    }
+    #wireTouchFloatingBar,
+    #wireTouchFloatingBar *,
+    #zoomHudBar,
+    #zoomHudBar *,
+    #aiRegionBanner,
+    #aiRegionBanner * {
+      cursor: auto !important;
+    }
+    #wireTouchFloatingBar button,
+    #zoomHudBar button,
+    #aiRegionBanner button {
+      cursor: pointer !important;
+    }
     ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-track { background: #0f172a; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
@@ -402,6 +419,17 @@
         <canvas id="overlayRenderCanvas" class="absolute top-0 left-0 pointer-events-none"></canvas>
       </div>
 
+      <!-- 100% Full-Screen CAD Crosshair Overlay (100% Viewport Width & Height) -->
+      <div id="cadCrosshairOverlay" class="hidden fixed inset-0 pointer-events-none z-25 overflow-hidden">
+        <!-- 100% Full-Screen Horizontal & Vertical Crosshair Lines -->
+        <div id="cadCrosshairH" class="fixed left-0 top-0 w-screen h-[1px] bg-amber-400/90 shadow-[0_0_2px_rgba(0,0,0,0.95)]"></div>
+        <div id="cadCrosshairV" class="fixed top-0 left-0 h-screen w-[1px] bg-amber-400/90 shadow-[0_0_2px_rgba(0,0,0,0.95)]"></div>
+        <!-- Precision CAD Center Pickbox & Target Dot -->
+        <div id="cadCrosshairCenterBox" class="fixed top-0 left-0 w-3 h-3 -translate-x-1/2 -translate-y-1/2 border border-amber-300 bg-amber-400/15 shadow-[0_0_3px_rgba(0,0,0,0.95)] flex items-center justify-center">
+          <div class="w-[2px] h-[2px] bg-rose-500 rounded-full"></div>
+        </div>
+      </div>
+
       <!-- Context-Anchored Floating Wire & Vertical Riser Bar -->
       <div id="wireTouchFloatingBar" class="hidden absolute top-4 left-4 z-30 bg-slate-950/95 backdrop-blur-md border border-sky-500/60 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2 min-w-[260px] max-w-[92vw] pointer-events-auto">
         <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
@@ -561,7 +589,6 @@
           <div class="flex gap-1">
             <input type="text" id="inputAiModelName" list="aiModelSuggestions" placeholder="เช่น google/gemini-2.5-flash" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-amber-300 font-mono focus:border-purple-400 focus:outline-none" />
             <datalist id="aiModelSuggestions">
-              <option value="google/gemini-3.8-flash"></option>
               <option value="google/gemini-2.5-flash"></option>
               <option value="google/gemini-2.5-pro"></option>
               <option value="anthropic/claude-sonnet-4"></option>
@@ -1989,6 +2016,7 @@
 
       updateSelectedItemInspector();
       renderPageItemsSidebar();
+      updateCadCrosshairMode();
     }
 
     // ==================== 5. PDF RENDERING & PER-PAGE SCALE MEMORY ====================
@@ -2076,6 +2104,7 @@
         emptyPrompt.classList.remove("hidden");
         transformLayer.classList.add("hidden");
         document.getElementById("pageIndicatorText").textContent = "0/0";
+        updateCadCrosshairMode();
         return;
       }
 
@@ -2111,6 +2140,7 @@
       fitCanvasToViewport();
       renderOverlay();
       renderPageItemsSidebar();
+      updateCadCrosshairMode();
     }
 
     function fitCanvasToViewport() {
@@ -2745,7 +2775,7 @@
       return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
     }
 
-    function findItemHit(normPt, checkTagFirst = false) {
+    function findItemHit(normPt, checkTagFirst = false, customCountHitPx = null) {
       const pdf = getActivePdf();
       const overlay = document.getElementById("overlayRenderCanvas");
       if (!pdf || !overlay) return null;
@@ -2788,7 +2818,12 @@
         }
       }
 
-      const COUNT_HIT_PX = 8;
+      const scaleDenom = getCurrentPageScale();
+      const metrics = getCalibratedDraftingMetrics(scaleDenom, state.zoom || 1);
+      const renderedRadiusScreenPx = metrics.countRadius * (dispW / (overlay.width || 1));
+      const COUNT_HIT_PX = customCountHitPx !== null
+        ? customCountHitPx
+        : Math.max(4.5, renderedRadiusScreenPx + 1.5);
       const WIRE_HIT_PX = 7;
       let bestHit = null;
       let bestDist = Infinity;
@@ -2830,6 +2865,46 @@
     const workspaceEl = document.getElementById("canvasWorkspace");
     const wireFloatingBarEl = document.getElementById("wireTouchFloatingBar");
     const zoomHudBarEl = document.getElementById("zoomHudBar");
+    const cadCrosshairOverlayEl = document.getElementById("cadCrosshairOverlay");
+    const cadCrosshairHEl = document.getElementById("cadCrosshairH");
+    const cadCrosshairVEl = document.getElementById("cadCrosshairV");
+    const cadCrosshairCenterBoxEl = document.getElementById("cadCrosshairCenterBox");
+
+    function isCadCrosshairToolActive() {
+      const hasPdf = Boolean(getActivePdf());
+      if (!hasPdf) return false;
+      return state.tool === "count" || state.tool === "wire" || state.tool === "riser" || state.tool === "rack" || state.calibrating2Pt || Boolean(state.aiRegionMode);
+    }
+
+    function updateCadCrosshairPosition(clientX, clientY) {
+      if (!cadCrosshairOverlayEl || !isCadCrosshairToolActive()) return;
+      const x = Math.round(clientX);
+      const y = Math.round(clientY);
+      cadCrosshairHEl.style.transform = `translate3d(0px, ${y}px, 0px)`;
+      cadCrosshairVEl.style.transform = `translate3d(${x}px, 0px, 0px)`;
+      cadCrosshairCenterBoxEl.style.transform = `translate3d(${x}px, ${y}px, 0px) translate(-50%, -50%)`;
+      cadCrosshairOverlayEl.classList.remove("hidden");
+    }
+
+    function updateCadCrosshairMode() {
+      const active = isCadCrosshairToolActive();
+      workspaceEl.classList.toggle("cad-crosshair-active", active);
+      if (!active && cadCrosshairOverlayEl) {
+        cadCrosshairOverlayEl.classList.add("hidden");
+      }
+    }
+
+    workspaceEl.addEventListener("pointerenter", (e) => {
+      if (isCadCrosshairToolActive()) {
+        updateCadCrosshairPosition(e.clientX, e.clientY);
+      }
+    });
+
+    workspaceEl.addEventListener("pointerleave", () => {
+      if (cadCrosshairOverlayEl) {
+        cadCrosshairOverlayEl.classList.add("hidden");
+      }
+    });
 
     const activePointers = new Map();
     let initialPinchDist = 0;
@@ -2909,6 +2984,7 @@
       state.aiRegionStartNorm = null;
       state.aiRegionCurrentNorm = null;
       hideWireFloatingBar();
+      updateCadCrosshairMode();
       renderOverlay();
     }
 
@@ -3105,6 +3181,9 @@
     });
 
     workspaceEl.addEventListener("pointerdown", (e) => {
+      if (isCadCrosshairToolActive()) {
+        updateCadCrosshairPosition(e.clientX, e.clientY);
+      }
       if (e.pointerType === "pen") {
         lastStylusActivityTime = Date.now();
       }
@@ -3154,6 +3233,7 @@
           state.calibrating2Pt = false;
           state.calibPoints = [];
           document.getElementById("btnCalibrate2Pt").classList.remove("bg-amber-500", "text-slate-950");
+          updateCadCrosshairMode();
 
           const ptW = pdf.pagePtWidth || 841.89;
           const ptH = pdf.pagePtHeight || 595.28;
@@ -3220,9 +3300,18 @@
       }
 
       if (state.tool === "count") {
-        const hit = findItemHit(norm, false);
+        const overlay = document.getElementById("overlayRenderCanvas");
+        const dispW = overlay?.getBoundingClientRect().width || 1;
+        const metrics = getCalibratedDraftingMetrics(getCurrentPageScale(), state.zoom || 1);
+        const exactDotRadiusPx = Math.max(2.5, metrics.countRadius * (dispW / (overlay?.width || 1)));
+        const hit = findItemHit(norm, false, exactDotRadiusPx);
         const perClick = Math.max(1, parseInt(document.getElementById("inputCountPerClick")?.value || "1", 10) || 1);
-        if (hit && hit.item.kind === "count") {
+        const eqId = document.getElementById("selectCountEquipment")?.value || "";
+        const eq = state.masterDb.catalog.find(c => c.id === eqId) || {
+          id: "custom", category: "一般", name: "ｳｫｰﾙｺﾝｾﾝﾄ", spec1: "", spec2: "", spec3: ""
+        };
+
+        if (hit && hit.item.kind === "count" && hit.item.equipment?.id === eq.id) {
           if (!canModifyItem(hit.item)) {
             showToast("ไม่สามารถเพิ่มจำนวนบนจุดนับของสมาชิกอื่นได้ (คลิกข้างๆ เพื่อสร้างจุดใหม่)", "warn");
             return;
@@ -3233,11 +3322,6 @@
           triggerAutoSave(hit.item);
           return;
         }
-
-        const eqId = document.getElementById("selectCountEquipment")?.value || "";
-        const eq = state.masterDb.catalog.find(c => c.id === eqId) || {
-          id: "custom", category: "一般", name: "ｳｫｰﾙｺﾝｾﾝﾄ", spec1: "", spec2: "", spec3: ""
-        };
 
         const newItem = {
           id: `cnt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -3322,7 +3406,7 @@
         } else {
           const anchor = state.activeWirePoints[state.activeWirePoints.length - 1];
           const snapped = getOrthoSnappedPoint(anchor, norm);
-          if (Math.hypot(snapped.x - anchor.x, snapped.y - anchor.y) >= 0.003) {
+          if (Math.hypot(snapped.x - anchor.x, snapped.y - anchor.y) >= 0.001) {
             state.activeWirePoints.push(snapped);
             positionWireFloatingBarNearPoint(snapped);
             renderOverlay();
@@ -3332,6 +3416,9 @@
     });
 
     workspaceEl.addEventListener("pointermove", (e) => {
+      if (isCadCrosshairToolActive()) {
+        updateCadCrosshairPosition(e.clientX, e.clientY);
+      }
       if (e.pointerType === "pen") {
         lastStylusActivityTime = Date.now();
       }
@@ -3471,7 +3558,7 @@
         const norm = getNormalizedCoords(e.clientX, e.clientY);
         const anchor = state.activeWirePoints[state.activeWirePoints.length - 1];
         const snapped = getOrthoSnappedPoint(anchor, norm);
-        if (Math.hypot(snapped.x - anchor.x, snapped.y - anchor.y) >= 0.004) {
+        if (Math.hypot(snapped.x - anchor.x, snapped.y - anchor.y) >= 0.0015) {
           state.activeWirePoints.push(snapped);
           positionWireFloatingBarNearPoint(snapped);
           renderOverlay();
@@ -4457,6 +4544,7 @@
           renderConfirmedWirePresetBox();
           renderExtraWireBundleList();
         }
+        updateCadCrosshairMode();
         renderOverlay();
       });
     });
@@ -4730,6 +4818,7 @@
       state.calibPoints = [];
       e.currentTarget.classList.toggle("bg-amber-500", state.calibrating2Pt);
       e.currentTarget.classList.toggle("text-slate-950", state.calibrating2Pt);
+      updateCadCrosshairMode();
       if (state.calibrating2Pt) showToast("คลิกจุดเริ่มต้นและจุดสิ้นสุดของระยะที่ทราบค่าบนแบบแปลน", "info");
     });
 
@@ -6187,7 +6276,7 @@
 
       list.appendChild(wrapper);
       list.scrollTop = list.scrollHeight;
-      return wrapper;
+      return txtNode;
     }
 
     function renderAiAttachmentsBar() {
@@ -6435,6 +6524,7 @@
       state.aiRegionMode = mode;
       state.aiRegionStartNorm = null;
       state.aiRegionCurrentNorm = null;
+      updateCadCrosshairMode();
       const bannerTextMap = {
         autocount: "🤖 ลากกรอบสี่เหลี่ยมครอบพื้นที่ที่ต้องการให้นับอุปกรณ์อัตโนมัติ",
         autowire: "🤖 ลากกรอบสี่เหลี่ยมครอบพื้นที่ที่ต้องการให้ AI แยกชนิดสายและถอดปริมาณอัตโนมัติ",
@@ -6451,6 +6541,7 @@
       state.aiRegionStartNorm = null;
       state.aiRegionCurrentNorm = null;
       document.getElementById("aiRegionBanner").classList.add("hidden");
+      updateCadCrosshairMode();
       renderOverlay();
     }
 
