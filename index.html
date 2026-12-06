@@ -34,13 +34,32 @@
     #zoomHudBar,
     #zoomHudBar *,
     #aiRegionBanner,
-    #aiRegionBanner * {
+    #aiRegionBanner *,
+    [id^="modal"],
+    [id^="modal"] *,
+    #toastNotification,
+    #toastNotification * {
       cursor: auto !important;
     }
     #wireTouchFloatingBar button,
     #zoomHudBar button,
-    #aiRegionBanner button {
+    #aiRegionBanner button,
+    [id^="modal"] button,
+    [id^="modal"] label,
+    [id^="modal"] select,
+    [id^="modal"] input[type="checkbox"],
+    [id^="modal"] input[type="radio"],
+    [id^="modal"] summary {
       cursor: pointer !important;
+    }
+    [id^="modal"] input[type="text"],
+    [id^="modal"] input[type="password"],
+    [id^="modal"] input[type="number"],
+    [id^="modal"] textarea {
+      cursor: text !important;
+    }
+    [id^="modal"] {
+      pointer-events: auto !important;
     }
     ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-track { background: #0f172a; }
@@ -331,7 +350,7 @@
             <button type="button" id="btnClearConfirmedWirePreset" class="text-[10px] text-rose-400 hover:underline">ล้างค่า</button>
           </div>
           <div id="confirmedWirePresetContent" class="text-[10px] font-gothic text-slate-400 italic">
-            ยังไม่ได้กดยืนยันชุดสาย — กรุณาเลือกสเปคด้านบนแล้วกด "✔ ตั้งเป็นสายหลัก" ก่อนเริ่มลากเส้น
+            ยังไม่ได้กดยืนยันชุดสาย — เลือกสเปคด้านบนแล้วกด "✔ ตั้งเป็นสายหลัก" (ค่าที่ตั้งไว้จะคงอยู่ให้ลากต่อเนื่องได้จนกว่าจะกดล้างค่า)
           </div>
           <div id="extraWireBundleList" class="space-y-1 text-[10px] font-gothic"></div>
         </div>
@@ -420,7 +439,7 @@
       </div>
 
       <!-- 100% Full-Screen CAD Crosshair Overlay (100% Viewport Width & Height) -->
-      <div id="cadCrosshairOverlay" class="hidden fixed inset-0 pointer-events-none z-25 overflow-hidden">
+      <div id="cadCrosshairOverlay" class="hidden fixed inset-0 pointer-events-none z-[25] overflow-hidden">
         <!-- 100% Full-Screen Horizontal & Vertical Crosshair Lines -->
         <div id="cadCrosshairH" class="fixed left-0 top-0 w-screen h-[1px] bg-amber-400/90 shadow-[0_0_2px_rgba(0,0,0,0.95)]"></div>
         <div id="cadCrosshairV" class="fixed top-0 left-0 h-screen w-[1px] bg-amber-400/90 shadow-[0_0_2px_rgba(0,0,0,0.95)]"></div>
@@ -499,9 +518,9 @@
       </div>
 
       <!-- AI Region Selection Banner -->
-      <div id="aiRegionBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-purple-950/95 border border-purple-400/70 rounded-xl px-3.5 py-2 shadow-2xl flex items-center gap-2.5 text-xs pointer-events-auto">
+      <div id="aiRegionBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-purple-950/95 border border-purple-400/70 rounded-xl px-3.5 py-2 shadow-2xl flex items-center gap-2.5 text-xs pointer-events-none">
         <span class="text-purple-200 font-bold" id="aiRegionBannerText">🤖 ลากกรอบสี่เหลี่ยมบนแบบแปลนเพื่อเลือกพื้นที่ให้ AI วิเคราะห์</span>
-        <button id="btnCancelAiRegion" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold">ยกเลิก</button>
+        <button id="btnCancelAiRegion" type="button" class="pointer-events-auto px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold">ยกเลิก</button>
       </div>
     </main>
 
@@ -1442,6 +1461,29 @@
     }
 
     // ==================== 2. HALF-WIDTH KATAKANA & HELPERS ====================
+    function parseCsvLineSafe(line) {
+      const result = [];
+      let cur = "";
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === "," && !inQuotes) {
+          result.push(cur);
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      result.push(cur);
+      return result.map(s => toHalfWidthKatakana(s.trim()));
+    }
     const ZEN_TO_HAN_MAP = {
       "ガ":"ｶﾞ","ギ":"ｷﾞ","グ":"ｸﾞ","ゲ":"ｹﾞ","ゴ":"ｺﾞ",
       "ザ":"ｻﾞ","ジ":"ｼﾞ","ズ":"ｽﾞ","ゼ":"ｾﾞ","ゾ":"ｿﾞ",
@@ -1466,7 +1508,7 @@
     };
 
     function toHalfWidthKatakana(str) {
-      if (!str) return "";
+      if (str === null || str === undefined) return "";
       let res = String(str).replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
       res = res.replace(/[\u3041-\u3096]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
       let out = "";
@@ -1966,7 +2008,11 @@
       for (const p of (projData.pdfs || [])) {
         let pdfDocObj = null;
         if (p.base64) {
-          pdfDocObj = await pdfjsLib.getDocument({ data: base64ToUint8Array(p.base64) }).promise;
+          try {
+            pdfDocObj = await pdfjsLib.getDocument({ data: base64ToUint8Array(p.base64) }).promise;
+          } catch (pdfErr) {
+            console.warn("Failed to parse stored PDF:", p.name, pdfErr);
+          }
         }
         state.project.pdfs.push({
           ...p,
@@ -2095,7 +2141,15 @@
       showToast(`โหลดไฟล์ PDF สำเร็จ (${newlyAddedPdfs.length} ไฟล์)`, "success");
     }
 
+    let currentPdfRenderTask = null;
+    let pdfRenderSeq = 0;
     async function renderCurrentPdfPage() {
+      const renderSeq = ++pdfRenderSeq;
+      if (currentPdfRenderTask) {
+        try { currentPdfRenderTask.cancel(); } catch (_) {}
+        currentPdfRenderTask = null;
+      }
+
       const pdf = getActivePdf();
       const emptyPrompt = document.getElementById("emptyPdfPrompt");
       const transformLayer = document.getElementById("canvasTransformLayer");
@@ -2119,6 +2173,8 @@
       syncScaleDropdownUI(pageScale);
 
       const page = await pdf.pdfDocObj.getPage(pageNum);
+      if (renderSeq !== pdfRenderSeq) return;
+
       const renderScale = 2.0;
       const viewport = page.getViewport({ scale: renderScale });
 
@@ -2135,7 +2191,20 @@
       pdf.pagePtHeight = viewport.height / renderScale;
 
       const ctx = pdfCanvas.getContext("2d");
-      await page.render({ canvasContext: ctx, viewport }).promise;
+      const renderTask = page.render({ canvasContext: ctx, viewport });
+      currentPdfRenderTask = renderTask;
+      try {
+        await renderTask.promise;
+      } catch (err) {
+        if (err?.name === "RenderingCancelledException") return;
+        throw err;
+      } finally {
+        if (currentPdfRenderTask === renderTask) {
+          currentPdfRenderTask = null;
+        }
+      }
+
+      if (renderSeq !== pdfRenderSeq) return;
 
       fitCanvasToViewport();
       renderOverlay();
@@ -2870,13 +2939,33 @@
     const cadCrosshairVEl = document.getElementById("cadCrosshairV");
     const cadCrosshairCenterBoxEl = document.getElementById("cadCrosshairCenterBox");
 
+    function isAnyModalOpen() {
+      return Boolean(document.querySelector('[id^="modal"]:not(.hidden)'));
+    }
+
+    function forceRestoreCursorForModals() {
+      if (!isAnyModalOpen()) return false;
+      workspaceEl.classList.remove("cad-crosshair-active");
+      if (cadCrosshairOverlayEl) {
+        cadCrosshairOverlayEl.classList.add("hidden");
+      }
+      document.body.style.cursor = "auto";
+      workspaceEl.style.cursor = "auto";
+      return true;
+    }
+
     function isCadCrosshairToolActive() {
+      if (isAnyModalOpen()) return false;
       const hasPdf = Boolean(getActivePdf());
       if (!hasPdf) return false;
       return state.tool === "count" || state.tool === "wire" || state.tool === "riser" || state.tool === "rack" || state.calibrating2Pt || Boolean(state.aiRegionMode);
     }
 
     function updateCadCrosshairPosition(clientX, clientY) {
+      if (isAnyModalOpen()) {
+        forceRestoreCursorForModals();
+        return;
+      }
       if (!cadCrosshairOverlayEl || !isCadCrosshairToolActive()) return;
       const x = Math.round(clientX);
       const y = Math.round(clientY);
@@ -2887,6 +2976,12 @@
     }
 
     function updateCadCrosshairMode() {
+      if (isAnyModalOpen()) {
+        forceRestoreCursorForModals();
+        return;
+      }
+      document.body.style.cursor = "";
+      workspaceEl.style.cursor = "";
       const active = isCadCrosshairToolActive();
       workspaceEl.classList.toggle("cad-crosshair-active", active);
       if (!active && cadCrosshairOverlayEl) {
@@ -2914,7 +3009,7 @@
     let lastTapPos = null;
     let lastStylusActivityTime = 0;
 
-    [wireFloatingBarEl, zoomHudBarEl].forEach(el => {
+    [wireFloatingBarEl, zoomHudBarEl, document.getElementById('btnCancelAiRegion')].forEach(el => {
       if (!el) return;
       ["pointerdown", "pointermove", "pointerup", "click", "touchstart"].forEach(evtName => {
         el.addEventListener(evtName, (ev) => ev.stopPropagation());
@@ -3002,7 +3097,8 @@
 
     function enterVerticalRiserPhase(anchorNorm, dir = "↑", attachedWirePoints = []) {
       const presetInput = document.getElementById("quickVerticalPresetInput");
-      const currentVal = Math.max(0.1, parseFloat(presetInput?.value || "3.0") || 3.0);
+      const rawVal = parseFloat(presetInput?.value);
+      const currentVal = (!Number.isNaN(rawVal) && rawVal > 0) ? rawVal : 3.0;
 
       state.routingPhase = "vertical";
       state.activeWirePoints = attachedWirePoints.length >= 2 ? [...attachedWirePoints] : [];
@@ -3101,10 +3197,6 @@
           createdByName: state.userName
         };
 
-        state.confirmedWirePreset = null;
-        state.extraWiresBuffer = [];
-        renderConfirmedWirePresetBox();
-        renderExtraWireBundleList();
       }
 
       state.project.items.push(newItem);
@@ -3113,7 +3205,7 @@
       renderOverlay();
       renderPageItemsSidebar();
       triggerAutoSave(newItem);
-      showToast(isRack ? "บันทึกรายการ ｹｰﾌﾞﾙﾗｯｸ (CR) เรียบร้อย" : "บันทึกรายการเดินสาย/ท่อเรียบร้อย (ล้างค่าชุดสายอัตโนมัติแล้ว)", "success");
+      showToast(isRack ? "บันทึกรายการ ｹｰﾌﾞﾙﾗｯｸ (CR) เรียบร้อย" : "บันทึกรายการเดินสาย/ท่อเรียบร้อย (พร้อมลากเส้นถัดไปได้ทันที)", "success");
     }
 
     function finishHorizontalWireOnly() {
@@ -3181,6 +3273,13 @@
     });
 
     workspaceEl.addEventListener("pointerdown", (e) => {
+      if (isAnyModalOpen() || (e.target && e.target.closest('[id^="modal"]'))) {
+        activePointers.clear();
+        initialPinchDist = 0;
+        lastPanCenter = null;
+        forceRestoreCursorForModals();
+        return;
+      }
       if (isCadCrosshairToolActive()) {
         updateCadCrosshairPosition(e.clientX, e.clientY);
       }
@@ -3207,7 +3306,9 @@
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       }
 
-      try { workspaceEl.setPointerCapture(e.pointerId); } catch (_) {}
+      if (e.pointerType !== "touch") {
+        try { workspaceEl.setPointerCapture(e.pointerId); } catch (_) {}
+      }
 
       if (e.button === 1 || (e.button === 0 && e.shiftKey && state.routingPhase === "idle")) {
         lastPanCenter = { x: e.clientX, y: e.clientY };
@@ -3348,8 +3449,11 @@
       }
 
       if ((state.tool === "wire" || state.tool === "riser") && !state.confirmedWirePreset) {
-        showToast("กรุณาเลือกสเปคสายและกด \"✔ ตั้งเป็นสายหลัก\" ในแถบซ้ายก่อนเริ่มลากเส้น", "warn");
-        return;
+        const autoWt = document.getElementById("selectWireType")?.value || state.masterDb.wireTypes[0] || "VV-F";
+        const autoWs = document.getElementById("selectWireSize")?.value || state.masterDb.wireSizes[0] || "1.6-2C";
+        const autoWc = Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10) || 1);
+        state.confirmedWirePreset = { wireType: autoWt, wireSize: autoWs, wireCount: autoWc };
+        renderConfirmedWirePresetBox();
       }
 
       if (state.routingPhase === "vertical") {
@@ -3406,7 +3510,10 @@
         } else {
           const anchor = state.activeWirePoints[state.activeWirePoints.length - 1];
           const snapped = getOrthoSnappedPoint(anchor, norm);
-          if (Math.hypot(snapped.x - anchor.x, snapped.y - anchor.y) >= 0.001) {
+          const overlay = document.getElementById("overlayRenderCanvas");
+          const rect = overlay ? overlay.getBoundingClientRect() : { width: 1000, height: 1000 };
+          const distScreenPx = Math.hypot((snapped.x - anchor.x) * rect.width, (snapped.y - anchor.y) * rect.height);
+          if (distScreenPx >= 4) {
             state.activeWirePoints.push(snapped);
             positionWireFloatingBarNearPoint(snapped);
             renderOverlay();
@@ -3416,6 +3523,10 @@
     });
 
     workspaceEl.addEventListener("pointermove", (e) => {
+      if (isAnyModalOpen() || (e.target && e.target.closest('[id^="modal"]'))) {
+        forceRestoreCursorForModals();
+        return;
+      }
       if (isCadCrosshairToolActive()) {
         updateCadCrosshairPosition(e.clientX, e.clientY);
       }
@@ -3558,7 +3669,10 @@
         const norm = getNormalizedCoords(e.clientX, e.clientY);
         const anchor = state.activeWirePoints[state.activeWirePoints.length - 1];
         const snapped = getOrthoSnappedPoint(anchor, norm);
-        if (Math.hypot(snapped.x - anchor.x, snapped.y - anchor.y) >= 0.0015) {
+        const overlay = document.getElementById("overlayRenderCanvas");
+        const rect = overlay ? overlay.getBoundingClientRect() : { width: 1000, height: 1000 };
+        const distScreenPx = Math.hypot((snapped.x - anchor.x) * rect.width, (snapped.y - anchor.y) * rect.height);
+        if (distScreenPx >= 8) {
           state.activeWirePoints.push(snapped);
           positionWireFloatingBarNearPoint(snapped);
           renderOverlay();
@@ -3612,6 +3726,9 @@
         return;
       }
 
+      if (activePointers.size < 2) {
+        initialPinchDist = 0;
+      }
       if (activePointers.size === 0) {
         lastPanCenter = null;
       }
@@ -3696,7 +3813,7 @@
       else if (e.key === "4") document.querySelector('.tool-btn[data-tool="riser"]')?.click();
       else if (e.key === "5") document.querySelector('.tool-btn[data-tool="rack"]')?.click();
       else if (e.key === "o" || e.key === "O") document.getElementById("btnOrthoLock")?.click();
-      else if (e.key === "Delete" || e.key === "Backspace") {
+      else if (e.key === "Delete" || (e.key === "Backspace" && state.routingPhase === "idle")) {
         if (state.checkedItemIds.size > 0) {
           e.preventDefault();
           deleteCheckedItems();
@@ -3837,7 +3954,11 @@
     function deleteSingleSelectedItem() {
       if (!state.selectedItemId) return;
       const item = state.project.items.find(i => i.id === state.selectedItemId);
-      if (!item || !canModifyItem(item)) return;
+      if (!item) return;
+      if (!canModifyItem(item)) {
+        showToast("คุณไม่มีสิทธิ์ลบรายการที่สร้างโดยสมาชิกอื่นในห้องแชร์", "warn");
+        return;
+      }
       const id = item.id;
       state.project.items = state.project.items.filter(i => i.id !== id);
       state.checkedItemIds.delete(id);
@@ -4143,9 +4264,18 @@
       const clean = String(exprStr || "").replace(/x/gi, "*").trim();
       if (!clean || clean === "0") return fallbackNum;
       if (/^[0-9.+*/\-()\s]+$/.test(clean)) {
-        return { t: "n", f: clean, v: fallbackNum };
+        if (clean.includes("+") || clean.includes("*") || clean.includes("-") || clean.includes("/")) {
+          return { t: "n", f: clean, v: fallbackNum };
+        }
+        const numVal = Number(clean);
+        return Number.isFinite(numVal) ? numVal : fallbackNum;
       }
       return fallbackNum;
+    }
+
+    function toExcelSumSingleCell(colLetter, rowNum, fallbackNum = 0) {
+      if (!rowNum || rowNum < 2) return fallbackNum;
+      return { t: "n", f: `SUM(${colLetter}${rowNum}:${colLetter}${rowNum})`, v: fallbackNum };
     }
 
     document.getElementById("btnExportExcelHiroisho").addEventListener("click", () => {
@@ -4162,7 +4292,7 @@
         countRows.push([
           c.system, c.areaStr, c.category, c.name, c.spec1, c.spec2, c.spec3,
           toExcelFormulaCell(expr, c.totalQty),
-          { t: "n", f: `SUM(H${excelRowNum})`, v: c.totalQty }
+          toExcelSumSingleCell("H", excelRowNum, c.totalQty)
         ]);
       }
       const wsCount = XLSX.utils.aoa_to_sheet(countRows);
@@ -4187,9 +4317,9 @@
           w.conduitLabel,
           w.methodTag,
           horizExpr ? toExcelFormulaCell(horizExpr, Number(w.totalHoriz.toFixed(1))) : 0,
-          horizExpr ? { t: "n", f: `SUM(K${excelRowNum})`, v: Number(w.totalHoriz.toFixed(1)) } : 0,
+          horizExpr ? toExcelSumSingleCell("K", excelRowNum, Number(w.totalHoriz.toFixed(1))) : 0,
           vertExpr ? toExcelFormulaCell(vertExpr, Number(w.totalVert.toFixed(1))) : 0,
-          vertExpr ? { t: "n", f: `SUM(M${excelRowNum})`, v: Number(w.totalVert.toFixed(1)) } : 0,
+          vertExpr ? toExcelSumSingleCell("M", excelRowNum, Number(w.totalVert.toFixed(1))) : 0,
           w.vertPoints
         ]);
       }
@@ -4207,9 +4337,9 @@
         rackRows.push([
           r.system, r.areaStr, r.rackLabel,
           horizExpr ? toExcelFormulaCell(horizExpr, Number(r.totalHoriz.toFixed(1))) : 0,
-          horizExpr ? { t: "n", f: `SUM(D${excelRowNum})`, v: Number(r.totalHoriz.toFixed(1)) } : 0,
+          horizExpr ? toExcelSumSingleCell("D", excelRowNum, Number(r.totalHoriz.toFixed(1))) : 0,
           vertExpr ? toExcelFormulaCell(vertExpr, Number(r.totalVert.toFixed(1))) : 0,
-          vertExpr ? { t: "n", f: `SUM(F${excelRowNum})`, v: Number(r.totalVert.toFixed(1)) } : 0,
+          vertExpr ? toExcelSumSingleCell("F", excelRowNum, Number(r.totalVert.toFixed(1))) : 0,
           r.vertPoints, fittingSummary
         ]);
       }
@@ -4295,9 +4425,9 @@
         DA: PDFString.of(daStr),
         C: [rgb.r, rgb.g, rgb.b],
         CA: PDFNumber.of(0.80),
-        BS: { W: PDFNumber.of(0), S: PDFName.of("S") },
+        BS: pdfDoc.context.obj({ W: PDFNumber.of(0), S: PDFName.of("S") }),
         Border: [0, 0, 0],
-        AP: { N: apStreamRef },
+        AP: pdfDoc.context.obj({ N: apStreamRef }),
         F: PDFNumber.of(4)
       });
       return pdfDoc.context.register(annotDict);
@@ -4312,7 +4442,12 @@
 
       const filterVal = document.getElementById("selectHiroishoSystemFilter").value;
       try {
-        const pdfDoc = await PDFLib.PDFDocument.load(base64ToUint8Array(activePdf.base64), { ignoreEncryption: true });
+        const pdfBytes = base64ToUint8Array(activePdf.base64);
+        if (!pdfBytes || pdfBytes.length === 0) {
+          showToast("ไม่พบข้อมูลไบต์ของไฟล์ PDF ต้นฉบับ", "error");
+          return;
+        }
+        const pdfDoc = await PDFLib.PDFDocument.load(pdfBytes, { ignoreEncryption: true });
         const { PDFName, PDFNumber, PDFHexString, PDFArray } = PDFLib;
         const pages = pdfDoc.getPages();
 
@@ -4334,6 +4469,7 @@
           let annots = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray);
           if (!annots) {
             annots = pdfDoc.context.obj([]);
+            page.node.set(PDFName.of("Annots"), annots);
           }
 
           if (item.kind === "count") {
@@ -4740,6 +4876,9 @@
       activePdf.numPages = pdfDocObj.numPages;
       activePdf.pdfDocObj = pdfDocObj;
       activePdf.revision = (activePdf.revision || 1) + 1;
+      if (state.project.activePage > pdfDocObj.numPages) {
+        state.project.activePage = pdfDocObj.numPages;
+      }
       resetRoutingState();
       refreshProjectUI();
       await renderCurrentPdfPage();
@@ -4826,6 +4965,16 @@
     document.getElementById("btnZoomOut").addEventListener("click", () => { state.zoom = Math.max(0.2, state.zoom / 1.2); applyCanvasTransform(); });
     document.getElementById("btnZoomFit").addEventListener("click", fitCanvasToViewport);
 
+    const syncPrimaryWireFromInputs = () => {
+      const wireType = document.getElementById("selectWireType")?.value || state.masterDb.wireTypes[0] || "VV-F";
+      const wireSize = document.getElementById("selectWireSize")?.value || state.masterDb.wireSizes[0] || "1.6-2C";
+      const wireCount = Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10) || 1);
+      state.confirmedWirePreset = { wireType, wireSize, wireCount };
+      renderConfirmedWirePresetBox();
+    };
+    document.getElementById("selectWireType").addEventListener("change", syncPrimaryWireFromInputs);
+    document.getElementById("selectWireSize").addEventListener("change", syncPrimaryWireFromInputs);
+    document.getElementById("inputWireCount").addEventListener("input", syncPrimaryWireFromInputs);
     document.getElementById("selectWiringMethod").addEventListener("change", updateConduitAutoDefaults);
     document.getElementById("selectConduitMethod").addEventListener("change", renderConfirmedWirePresetBox);
     document.getElementById("selectConduitType").addEventListener("change", renderConfirmedWirePresetBox);
@@ -5089,7 +5238,11 @@
     document.getElementById("manageSystemsList").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-delsys]");
       if (!btn || state.project.systems.length <= 1) return;
-      state.project.systems = state.project.systems.filter(s => s !== btn.dataset.delsys);
+      const removedSys = btn.dataset.delsys;
+      state.project.systems = state.project.systems.filter(s => s !== removedSys);
+      if (state.project.activeSystem === removedSys) {
+        state.project.activeSystem = state.project.systems[0] || "強電";
+      }
       renderManageSystemsList();
       refreshProjectUI();
       triggerAutoSave();
@@ -5245,7 +5398,7 @@
       const lines = text.split(/\r?\n/).filter(l => l.trim());
       let added = 0;
       for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(",").map(s => toHalfWidthKatakana(s.replace(/^"|"$/g, "")));
+        const cols = parseCsvLineSafe(lines[i]);
         const [category = "", name = "", spec1 = "", spec2 = "", spec3 = ""] = cols;
         if (!name) continue;
         const dup = state.masterDb.catalog.some(c => c.category === category && c.name === name && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3);
@@ -5314,7 +5467,7 @@
       const lines = text.split(/\r?\n/).filter(l => l.trim());
       let addedCount = 0;
       for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(",").map(s => toHalfWidthKatakana(s.replace(/^"|"$/g, "")));
+        const cols = parseCsvLineSafe(lines[i]);
         const [wt = "", ws = "", ct = ""] = cols;
         if (wt && !state.masterDb.wireTypes.includes(wt)) {
           state.masterDb.wireTypes.push(wt);
@@ -5419,7 +5572,7 @@
       const lines = text.split(/\r?\n/).filter(l => l.trim());
       let addedCount = 0;
       for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(",").map(s => toHalfWidthKatakana(s.replace(/^"|"$/g, "")));
+        const cols = parseCsvLineSafe(lines[i]);
         const [rs = "", rf = ""] = cols;
         if (rs && !state.masterDb.rackSpecs.includes(rs)) {
           state.masterDb.rackSpecs.push(rs);
@@ -5638,26 +5791,40 @@
       }
     });
 
-    document.getElementById("btnCopyRoomCode").addEventListener("click", () => {
-      const code = document.getElementById("activeRoomCodeDisplay").textContent;
+    async function copyTextToClipboard(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (_) {}
+      }
       const ta = document.createElement("textarea");
-      ta.value = code;
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand("copy");
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch (_) {
+        ok = false;
+      }
       document.body.removeChild(ta);
+      return ok;
+    }
+
+    document.getElementById("btnCopyRoomCode").addEventListener("click", async () => {
+      const code = document.getElementById("activeRoomCodeDisplay").textContent.trim();
+      await copyTextToClipboard(code);
       showToast(`คัดลอกรหัสห้อง ${code} แล้ว`, "success");
     });
 
-    document.getElementById("btnCopyRoomLink").addEventListener("click", () => {
+    document.getElementById("btnCopyRoomLink").addEventListener("click", async () => {
       const code = document.getElementById("activeRoomCodeDisplay").textContent.trim();
       const shareUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
-      const ta = document.createElement("textarea");
-      ta.value = shareUrl;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
+      await copyTextToClipboard(shareUrl);
       showToast("คัดลอกลิงก์เชิญเข้าห้องแชร์งานแล้ว", "success");
     });
 
@@ -6080,13 +6247,14 @@
           ? `https://www.googleapis.com/upload/drive/v3/files/${state.project.driveFileId}?uploadType=multipart`
           : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`;
 
+        const multipartBlob = new Blob([multipartBody], { type: `multipart/related; boundary=${boundary}` });
         const res = await fetch(endpoint, {
           method: isUpdate ? "PATCH" : "POST",
           headers: {
             Authorization: `Bearer ${token}`,
             "Content-Type": `multipart/related; boundary=${boundary}`
           },
-          body: multipartBody
+          body: multipartBlob
         });
 
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -6594,8 +6762,14 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
 
         const createdIds = [];
         for (const pt of pts) {
-          const rx = Math.max(0, Math.min(1, Number(pt.x)));
-          const ry = Math.max(0, Math.min(1, Number(pt.y)));
+          let rawX = Number(pt.x);
+          let rawY = Number(pt.y);
+          if (rawX > 1 || rawY > 1) {
+            if (rawX <= 100 && rawY <= 100) { rawX /= 100; rawY /= 100; }
+            else { rawX /= 1000; rawY /= 1000; }
+          }
+          const rx = Math.max(0, Math.min(1, rawX));
+          const ry = Math.max(0, Math.min(1, rawY));
           if (Number.isNaN(rx) || Number.isNaN(ry)) continue;
 
           const normX = normBox ? (normBox.xMin + rx * (normBox.xMax - normBox.xMin)) : rx;
@@ -6721,10 +6895,20 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
 
         for (const rt of routes) {
           if (!Array.isArray(rt.points) || rt.points.length < 2) continue;
-          const mappedPts = rt.points.map(p => ({
-            x: normBox ? (normBox.xMin + Math.max(0, Math.min(1, Number(p.x))) * (normBox.xMax - normBox.xMin)) : Math.max(0, Math.min(1, Number(p.x))),
-            y: normBox ? (normBox.yMin + Math.max(0, Math.min(1, Number(p.y))) * (normBox.yMax - normBox.yMin)) : Math.max(0, Math.min(1, Number(p.y)))
-          })).filter(p => !Number.isNaN(p.x) && !Number.isNaN(p.y));
+          const mappedPts = rt.points.map(p => {
+            let px = Number(p.x);
+            let py = Number(p.y);
+            if (px > 1 || py > 1) {
+              if (px <= 100 && py <= 100) { px /= 100; py /= 100; }
+              else { px /= 1000; py /= 1000; }
+            }
+            px = Math.max(0, Math.min(1, px));
+            py = Math.max(0, Math.min(1, py));
+            return {
+              x: normBox ? (normBox.xMin + px * (normBox.xMax - normBox.xMin)) : px,
+              y: normBox ? (normBox.yMin + py * (normBox.yMax - normBox.yMin)) : py
+            };
+          }).filter(p => !Number.isNaN(p.x) && !Number.isNaN(p.y));
           if (mappedPts.length < 2) continue;
 
           const wireType = toHalfWidthKatakana(rt.wire_type || "") || fallbackWireType;
@@ -7130,13 +7314,43 @@ ${aiAssistantState.legendRefDataUrl ? "หมายเหตุ: ภาพแร
       }
     });
 
+    // ==================== 16B. MODAL CURSOR GUARD OBSERVER ====================
+    const modalObserver = new MutationObserver(() => {
+      updateCadCrosshairMode();
+    });
+    document.querySelectorAll('[id^="modal"]').forEach((modalEl) => {
+      modalObserver.observe(modalEl, { attributes: true, attributeFilter: ["class"] });
+    });
+    document.addEventListener("pointermove", (e) => {
+      if (isAnyModalOpen()) {
+        forceRestoreCursorForModals();
+      }
+    }, { passive: true });
+
+    // ==================== 16C. GLOBAL ERROR GUARDS ====================
+    window.addEventListener("error", (event) => {
+      console.error("Unhandled runtime error:", event.error || event.message);
+    });
+    window.addEventListener("unhandledrejection", (event) => {
+      console.error("Unhandled promise rejection:", event.reason);
+    });
+
     // ==================== 17. BOOTSTRAP ====================
+    let resizeDebounceTimer = null;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeDebounceTimer);
+      resizeDebounceTimer = setTimeout(() => {
+        if (getActivePdf()) {
+          applyCanvasTransform();
+        }
+      }, 120);
+    });
     window.addEventListener("load", async () => {
       lucide.createIcons();
       renderFavoriteColors();
       loadLocalMasterDb();
       updateConduitAutoDefaults();
-      renderConfirmedWirePresetBox();
+      syncPrimaryWireFromInputs();
       renderExtraWireBundleList();
       refreshProjectUI();
       await renderSavedProjectsTable();
