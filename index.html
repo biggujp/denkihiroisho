@@ -1097,7 +1097,7 @@
                 <tr class="bg-slate-950 text-slate-400 border-b border-slate-800">
                   <th class="py-2 px-2.5">ระบบ</th>
                   <th class="py-2 px-2.5">棟/階/区分け</th>
-                  <th class="py-2 px-2.5">ﾗｯｸ種別・サイズ (段数)</th>
+                  <th class="py-2 px-2.5">ﾗｯｸ種別・サイズ</th>
                   <th class="py-2 px-2.5">水平長(m) แนวราบ</th>
                   <th class="py-2 px-2.5">垂直長(m) แนวดิ่ง</th>
                   <th class="py-2 px-2.5 text-right">立上り箇所</th>
@@ -1268,7 +1268,7 @@
     import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      initializeFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
+      initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
       collection, onSnapshot, setLogLevel
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -1385,7 +1385,17 @@
     let editingRackFittingOldVal = null;
 
     function getActiveUserId() {
-      return state.user?.uid || state.clientUid;
+      return state.user?.uid || fbAuth?.currentUser?.uid || state.clientUid;
+    }
+
+    function withTimeout(promise, ms = 12000, label = "การเชื่อมต่อเซิร์ฟเวอร์") {
+      let timerId;
+      const timeoutPromise = new Promise((_, reject) => {
+        timerId = setTimeout(() => {
+          reject(new Error(`${label} ใช้เวลานานเกินกำหนด (${Math.round(ms / 1000)} วินาที) โปรดตรวจสอบอินเทอร์เน็ตหรือสิทธิ์ Firestore Rules`));
+        }, ms);
+      });
+      return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timerId));
     }
 
     function sanitizeFirestorePayload(obj) {
@@ -1531,10 +1541,13 @@
           }
           fbApp = initializeApp(cfg);
           fbAuth = getAuth(fbApp);
-          fbDb = initializeFirestore(fbApp, {
-            experimentalForceLongPolling: true,
-            useFetchStreams: false
-          });
+          try {
+            fbDb = initializeFirestore(fbApp, {
+              experimentalAutoDetectLongPolling: true
+            });
+          } catch (_) {
+            fbDb = getFirestore(fbApp);
+          }
 
           onAuthStateChanged(fbAuth, (user) => {
             if (user) {
@@ -1553,9 +1566,22 @@
           });
 
           if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-            await signInWithCustomToken(fbAuth, __initial_auth_token);
+            const cred = await withTimeout(signInWithCustomToken(fbAuth, __initial_auth_token), 8000, "Firebase Auth");
+            state.user = cred.user;
           } else {
-            await signInAnonymously(fbAuth);
+            const cred = await withTimeout(signInAnonymously(fbAuth), 8000, "Firebase Anonymous Auth");
+            state.user = cred.user;
+          }
+
+          if (statusBadge) {
+            statusBadge.textContent = `🟢 เชื่อมต่อออนไลน์แล้ว (${cfg.projectId})`;
+            statusBadge.className = "font-bold text-emerald-400";
+          }
+          subscribeGlobalMasterDb();
+          if (state.pendingRoomJoinCode && !state.roomId) {
+            const codeToJoin = state.pendingRoomJoinCode;
+            state.pendingRoomJoinCode = null;
+            joinRoomByCode(codeToJoin, state.userName);
           }
           return true;
         } catch (err) {
@@ -1587,25 +1613,23 @@
     }
 
     async function ensureFirebaseReady() {
-      if (fbDb && (state.user || fbAuth?.currentUser)) {
-        if (!state.user && fbAuth?.currentUser) state.user = fbAuth.currentUser;
-        return true;
-      }
       if (!fbDb) {
         await initFirebase();
       }
-      if (fbAuth && !fbAuth.currentUser) {
+      if (fbAuth && !fbAuth.currentUser && !state.user) {
         try {
           if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-            const cred = await signInWithCustomToken(fbAuth, __initial_auth_token);
+            const cred = await withTimeout(signInWithCustomToken(fbAuth, __initial_auth_token), 7000, "Firebase Auth");
             state.user = cred.user;
           } else {
-            const cred = await signInAnonymously(fbAuth);
+            const cred = await withTimeout(signInAnonymously(fbAuth), 7000, "Firebase Auth");
             state.user = cred.user;
           }
         } catch (authErr) {
           console.warn("Anonymous auth fallback to clientUid:", authErr);
         }
+      } else if (fbAuth?.currentUser && !state.user) {
+        state.user = fbAuth.currentUser;
       }
       return Boolean(fbDb);
     }
@@ -2422,7 +2446,7 @@
           let tagStr = "";
           if (isRack) {
             const rCnt = Math.max(1, Number(item.rackCount || 1));
-            const rMult = rCnt > 1 ? ` x${rCnt}` : "";
+            const rMult = rCnt > 1 ? `x${rCnt}` : "";
             const fitNote = (item.fittingName && (item.fittingQty || 0) > 0) ? ` [${item.fittingName}x${item.fittingQty}]` : "";
             if (hVal > 0 && vVal > 0) {
               tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec}${rMult} ${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m${fitNote}`;
@@ -2663,7 +2687,7 @@
       } else if (item.kind === "rack") {
         const rCnt = Math.max(1, Number(item.rackCount || 1));
         summaryHtml = `
-          <div class="font-bold text-orange-300 font-gothic">🪜 ${escapeHtml(item.rackSpec || "CR")} (x${rCnt})</div>
+          <div class="font-bold text-orange-300 font-gothic">🪜 ${escapeHtml(item.rackSpec || "CR")}${rCnt > 1 ? `x${rCnt}` : ""}</div>
           <div class="text-[10px] text-slate-300 font-gothic">水平: ${Number(item.horizontalLength || 0).toFixed(2)}m • 垂直: ${Number(item.verticalLength || 0).toFixed(2)}m</div>
         `;
       } else {
@@ -3646,7 +3670,7 @@
           title = `${it.equipment?.name || "อุปกรณ์"} (x${it.qty})`;
         } else if (it.kind === "rack") {
           const rCnt = Math.max(1, Number(it.rackCount || 1));
-          const rMult = rCnt > 1 ? ` x${rCnt}` : "";
+          const rMult = rCnt > 1 ? `x${rCnt}` : "";
           const fitTxt = it.fittingName && it.fittingQty > 0 ? ` + ${it.fittingName}x${it.fittingQty}` : "";
           title = `🪜 ${it.rackSpec}${rMult} (水平${it.horizontalLength}m${it.verticalLength ? ` / 垂直${it.verticalLength}m` : ""}${fitTxt})`;
         } else {
@@ -3914,12 +3938,15 @@
           }
         } else if (it.kind === "rack") {
           const rCnt = Math.max(1, Number(it.rackCount || 1));
-          const key = `${it.system}|${areaStr}|${it.rackSpec || "CR-200"}|${rCnt}`;
+          const baseRackSpec = it.rackSpec || "CR-200";
+          const rackLabelWithMult = rCnt > 1 ? `${baseRackSpec}x${rCnt}` : baseRackSpec;
+          const key = `${it.system}|${areaStr}|${rackLabelWithMult}`;
           if (!rackMap.has(key)) {
             rackMap.set(key, {
               system: it.system,
               areaStr,
-              rackSpec: it.rackSpec || "CR-200",
+              rackSpec: baseRackSpec,
+              rackLabel: rackLabelWithMult,
               rackCount: rCnt,
               horizParts: [],
               totalHoriz: 0,
@@ -3932,17 +3959,17 @@
           const r = rackMap.get(key);
           const hLen = Number(it.horizontalLength || 0);
           if (hLen > 0) {
-            r.horizParts.push(rCnt > 1 ? `${hLen.toFixed(1)}*${rCnt}` : hLen.toFixed(1));
-            r.totalHoriz += hLen * rCnt;
+            r.horizParts.push(hLen.toFixed(1));
+            r.totalHoriz += hLen;
           }
           const vLen = Number(it.verticalLength || 0);
           if (vLen > 0) {
-            r.vertParts.push(rCnt > 1 ? `${vLen.toFixed(1)}*${rCnt}` : vLen.toFixed(1));
-            r.totalVert += vLen * rCnt;
-            r.vertPoints += 1 * rCnt;
+            r.vertParts.push(vLen.toFixed(1));
+            r.totalVert += vLen;
+            r.vertPoints += 1;
           }
-          if (it.fittingName && (it.fittingQty || 0) > 0) {
-            r.fittings[it.fittingName] = (r.fittings[it.fittingName] || 0) + (Number(it.fittingQty) * rCnt);
+          if (it.fittingName && (itemFittingQty(it) > 0)) {
+            r.fittings[it.fittingName] = (r.fittings[it.fittingName] || 0) + itemFittingQty(it);
           }
         }
       }
@@ -3952,6 +3979,10 @@
         wires: [...wireMap.values()],
         racks: [...rackMap.values()]
       };
+    }
+
+    function itemFittingQty(it) {
+      return Number(it.fittingQty || 0);
     }
 
     function renderHiroishoModalTables() {
@@ -4007,12 +4038,11 @@
         ? `<tr><td colspan="7" class="py-4 text-center text-slate-500">ไม่มีรายการ ｹｰﾌﾞﾙﾗｯｸ (CR)</td></tr>`
         : racks.map(r => {
             const fittingSummary = Object.entries(r.fittings).map(([fn, fq]) => `${fn}×${fq}`).join(", ") || "-";
-            const specLabel = r.rackCount > 1 ? `${r.rackSpec} (x${r.rackCount})` : r.rackSpec;
             return `
               <tr class="hover:bg-slate-800/40">
                 <td class="py-2 px-2.5 text-emerald-400">${escapeHtml(r.system)}</td>
                 <td class="py-2 px-2.5 text-slate-300">${escapeHtml(r.areaStr || "-")}</td>
-                <td class="py-2 px-2.5 font-bold text-orange-300">${escapeHtml(specLabel)}</td>
+                <td class="py-2 px-2.5 font-bold text-orange-300">${escapeHtml(r.rackLabel)}</td>
                 <td class="py-2 px-2.5 text-sky-300 font-bold">${r.totalHoriz.toFixed(1)}</td>
                 <td class="py-2 px-2.5 text-amber-300 font-bold">${r.totalVert.toFixed(1)}</td>
                 <td class="py-2 px-2.5 text-right font-bold text-white">${r.vertPoints}</td>
@@ -4080,7 +4110,7 @@
       XLSX.utils.book_append_sheet(wb, wsWire, "ｹｰﾌﾞﾙ(拾い)");
 
       const rackRows = [
-        ["システム", "棟・階・区分け", "ﾗｯｸ種別・サイズ", "段数・本数", "水平長(m)内訳", "水平長合計(m)", "垂直長(m)内訳", "垂直長合計(m)", "立上り箇所(箇所)", "ข้อต่อราง (継手・ﾌｨｯﾃｨﾝｸﾞ)"]
+        ["システム", "棟・階・区分け", "ﾗｯｸ種別・サイズ", "水平長(m)内訳", "水平長合計(m)", "垂直長(m)内訳", "垂直長合計(m)", "立上り箇所(箇所)", "ข้อต่อราง (継手・ﾌｨｯﾃｨﾝｸﾞ)"]
       ];
       for (const r of racks) {
         const fittingSummary = Object.entries(r.fittings).map(([fn, fq]) => `${fn}*${fq}`).join(", ");
@@ -4088,11 +4118,11 @@
         const vertExpr = r.vertParts.join("+");
         const excelRowNum = rackRows.length + 1;
         rackRows.push([
-          r.system, r.areaStr, r.rackSpec, r.rackCount || 1,
-          horizExpr ? toExcelFormulaCell(horizExpr, Number(r.totalHoriz.toFixed(2))) : 0,
-          horizExpr ? { t: "n", f: `SUM(E${excelRowNum})`, v: Number(r.totalHoriz.toFixed(2)) } : 0,
-          vertExpr ? toExcelFormulaCell(vertExpr, Number(r.totalVert.toFixed(2))) : 0,
-          vertExpr ? { t: "n", f: `SUM(G${excelRowNum})`, v: Number(r.totalVert.toFixed(2)) } : 0,
+          r.system, r.areaStr, r.rackLabel,
+          horizExpr ? toExcelFormulaCell(horizExpr, Number(r.totalHoriz.toFixed(1))) : 0,
+          horizExpr ? { t: "n", f: `SUM(D${excelRowNum})`, v: Number(r.totalHoriz.toFixed(1)) } : 0,
+          vertExpr ? toExcelFormulaCell(vertExpr, Number(r.totalVert.toFixed(1))) : 0,
+          vertExpr ? { t: "n", f: `SUM(F${excelRowNum})`, v: Number(r.totalVert.toFixed(1)) } : 0,
           r.vertPoints, fittingSummary
         ]);
       }
@@ -4286,7 +4316,7 @@
                 BS: bsObj,
                 Contents: PDFHexString.of(encodePdfUtf16BeHex(
                   isRack
-                    ? `${item.rackSpec}${item.rackCount > 1 ? ` x${item.rackCount}` : ""} (${item.horizontalLength}m)`
+                    ? `${item.rackSpec}${item.rackCount > 1 ? `x${item.rackCount}` : ""} (${item.horizontalLength}m)`
                     : `${formatWireBundleLabel(item)} (${item.horizontalLength}m)`
                 )),
                 F: PDFNumber.of(4)
@@ -4364,7 +4394,7 @@
             let tagStr = "";
             if (isRack) {
               const rCnt = Math.max(1, Number(item.rackCount || 1));
-              const rMult = rCnt > 1 ? ` x${rCnt}` : "";
+              const rMult = rCnt > 1 ? `x${rCnt}` : "";
               const fitNote = (item.fittingName && (item.fittingQty || 0) > 0) ? ` [${item.fittingName}x${item.fittingQty}]` : "";
               if (hVal > 0 && vVal > 0) tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec}${rMult} ${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m${fitNote}`;
               else if (vVal > 0) tagStr = `${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m ${item.rackSpec}${rMult}${fitNote}`;
@@ -5401,7 +5431,7 @@
         state.isHost = true;
 
         const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", code);
-        await setDoc(roomRef, sanitizeFirestorePayload({
+        await withTimeout(setDoc(roomRef, sanitizeFirestorePayload({
           hostUid: myUid,
           status: "active",
           projectName: state.project.name,
@@ -5409,14 +5439,7 @@
           areas: state.project.areas,
           members: { [myUid]: { name: state.userName, joinedAt: Date.now() } },
           updatedAt: Date.now()
-        }));
-
-        for (const pdf of state.project.pdfs) {
-          await uploadPdfChunksToRoom(code, pdf);
-        }
-        for (const it of state.project.items) {
-          await syncSingleItemToRoom(it);
-        }
+        })), 12000, "สร้างห้องแชร์บน Firestore");
 
         document.getElementById("activeRoomCodeDisplay").textContent = code;
         document.getElementById("collabBadgeText").textContent = `ห้อง: ${code}`;
@@ -5425,6 +5448,19 @@
         document.getElementById("btnCloseOrLeaveRoom").textContent = "ปิดห้องแชร์";
         attachRoomListeners(code);
         showToast(`เปิดห้องแชร์งานสำเร็จ รหัสห้อง: ${code}`, "success");
+
+        (async () => {
+          try {
+            for (const pdf of state.project.pdfs) {
+              await uploadPdfChunksToRoom(code, pdf);
+            }
+            for (const it of state.project.items) {
+              await syncSingleItemToRoom(it);
+            }
+          } catch (syncErr) {
+            console.warn("Background room asset sync warning:", syncErr);
+          }
+        })();
       } catch (err) {
         console.error("Create host room error:", err);
         state.roomId = null;
@@ -5457,7 +5493,7 @@
         localStorage.setItem("hiroisho_username", state.userName);
 
         const roomRef = doc(fbDb, "artifacts", APP_ID, "public", "data", "rooms", cleanCode);
-        const snap = await getDoc(roomRef);
+        const snap = await withTimeout(getDoc(roomRef), 12000, "ค้นหาห้องแชร์");
         if (!snap.exists() || snap.data().status === "closed") {
           showToast("ไม่พบรหัสห้องนี้ หรือห้องถูกปิดไปแล้ว", "error");
           return;
@@ -5470,9 +5506,9 @@
         state.project.items = [];
         state.loadedPdfIdsInRoom.clear();
 
-        await updateDoc(roomRef, sanitizeFirestorePayload({
+        await withTimeout(updateDoc(roomRef, sanitizeFirestorePayload({
           [`members.${myUid}`]: { name: state.userName, joinedAt: Date.now() }
-        }));
+        })), 10000, "อัปเดตรายชื่อสมาชิกในห้อง");
 
         document.getElementById("activeRoomCodeDisplay").textContent = cleanCode;
         document.getElementById("collabBadgeText").textContent = `ห้อง: ${cleanCode}`;
