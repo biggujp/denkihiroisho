@@ -1241,21 +1241,32 @@
         </div>
 
         <div id="collabActiveRoomPanel" class="hidden space-y-3">
-          <div class="p-3 rounded-xl bg-indigo-950/50 border border-indigo-500/40 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="text-[10px] text-indigo-300">รหัสห้องแชร์ (ส่งรหัสหรือลิงก์ให้ทีมงาน)</div>
-              <div id="activeRoomCodeDisplay" class="text-base font-mono font-bold text-white tracking-wider">------</div>
+          <div class="p-3 rounded-xl bg-indigo-950/50 border border-indigo-500/40 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-[10px] text-indigo-300">รหัสห้องแชร์ (Room ID)</div>
+                <div id="activeRoomCodeDisplay" class="text-base font-mono font-bold text-white tracking-wider">------</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnCopyRoomCode" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">คัดลอกรหัส</button>
+                <button id="btnCloseOrLeaveRoom" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium">ปิดห้องแชร์</button>
+              </div>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button id="btnCopyRoomCode" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">คัดลอกรหัส</button>
-              <button id="btnCopyRoomLink" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">📋 Copy Link แชร์ห้อง</button>
-              <button id="btnCloseOrLeaveRoom" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium">ปิดห้องแชร์</button>
+            <div class="space-y-1">
+              <label class="block text-[10px] text-indigo-300 font-semibold">ลิงก์แชร์ห้องทำงานร่วมกัน (ส่งให้ทีมงานเปิดเข้าร่วมทันที)</label>
+              <div class="flex items-center gap-1.5">
+                <input type="text" id="activeRoomLinkInput" readonly class="min-w-0 flex-1 bg-slate-950 border border-indigo-500/40 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-sky-300 select-all focus:outline-none" />
+                <button id="btnCopyRoomLink" type="button" class="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold">📋 Copy Link</button>
+              </div>
             </div>
           </div>
 
           <div class="space-y-1.5">
-            <div class="text-[11px] font-semibold text-slate-300">สมาชิกที่ออนไลน์ในห้อง</div>
-            <div id="collabMembersList" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-300">สมาชิกที่เข้าร่วมทำงานในห้อง</span>
+              <span id="collabMemberCountBadge" class="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-mono font-bold">0 คน</span>
+            </div>
+            <div id="collabMembersList" class="space-y-1.5 max-h-44 overflow-y-auto"></div>
           </div>
         </div>
 
@@ -4737,11 +4748,81 @@
       }
     }
 
-    // ==================== 12. REALTIME COLLABORATION (FIRESTORE) ====================
+    // ==================== 12. REALTIME COLLABORATION (FIRESTORE + INSTANT ROOM + PRESENCE) ====================
+    state.roomMembersData = {};
+    state.roomPresenceMembers = {};
+    state.roomMembersUnsubscribe = null;
+    state.roomHeartbeatTimer = null;
+
+    function buildRoomShareUrl(roomCode) {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("room", roomCode);
+        return url.toString();
+      } catch (_) {
+        const base = window.location.href.split("?")[0].split("#")[0];
+        return `${base}?room=${encodeURIComponent(roomCode)}`;
+      }
+    }
+
+    async function copyTextToClipboard(text) {
+      if (!text) return false;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (_) {}
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function getMergedRoomMembers() {
+      const merged = {};
+      if (state.roomMembersData && typeof state.roomMembersData === "object") {
+        for (const [uid, info] of Object.entries(state.roomMembersData)) {
+          if (info && typeof info === "object") {
+            merged[uid] = { ...info };
+          }
+        }
+      }
+      if (state.roomPresenceMembers && typeof state.roomPresenceMembers === "object") {
+        for (const [uid, info] of Object.entries(state.roomPresenceMembers)) {
+          if (info && typeof info === "object") {
+            merged[uid] = { ...(merged[uid] || {}), ...info };
+          }
+        }
+      }
+      const myUid = getActiveUserId();
+      if (state.roomId && myUid && !merged[myUid]) {
+        merged[myUid] = {
+          name: state.userName,
+          role: state.isHost ? "host" : "member",
+          joinedAt: Date.now(),
+          lastSeen: Date.now()
+        };
+      }
+      return merged;
+    }
+
     function updateCollabHeaderBadge() {
       const badgeText = document.getElementById("collabBadgeText");
+      if (!badgeText) return;
       if (state.roomId) {
-        badgeText.textContent = `ห้อง ${state.roomId}${state.isHost ? " (Host)" : ""}`;
+        const count = Object.keys(getMergedRoomMembers()).length;
+        badgeText.textContent = `ห้อง ${state.roomId} (${count})`;
       } else {
         badgeText.textContent = "แชร์ห้อง";
       }
@@ -4752,8 +4833,14 @@
       const activePanel = document.getElementById("collabActiveRoomPanel");
       const leaveBtn = document.getElementById("btnCloseOrLeaveRoom");
 
-      document.getElementById("collabUserNameInput").value = state.userName;
-      document.getElementById("startupJoinUserNameInput").value = state.userName;
+      const collabNameInp = document.getElementById("collabUserNameInput");
+      const startupNameInp = document.getElementById("startupJoinUserNameInput");
+      if (collabNameInp && document.activeElement !== collabNameInp) collabNameInp.value = state.userName;
+      if (startupNameInp && document.activeElement !== startupNameInp) startupNameInp.value = state.userName;
+
+      if (roomData && roomData.members && typeof roomData.members === "object") {
+        state.roomMembersData = roomData.members;
+      }
 
       if (!state.roomId) {
         joinPanel.classList.remove("hidden");
@@ -4765,26 +4852,53 @@
       joinPanel.classList.add("hidden");
       activePanel.classList.remove("hidden");
       document.getElementById("activeRoomCodeDisplay").textContent = state.roomId;
+      const linkInp = document.getElementById("activeRoomLinkInput");
+      if (linkInp) linkInp.value = buildRoomShareUrl(state.roomId);
       leaveBtn.textContent = state.isHost ? "ปิดห้องแชร์" : "ออกจากห้อง";
+
+      const members = getMergedRoomMembers();
+      const list = Object.entries(members).sort((a, b) => {
+        if (a[1]?.role === "host" && b[1]?.role !== "host") return -1;
+        if (b[1]?.role === "host" && a[1]?.role !== "host") return 1;
+        return (a[1]?.joinedAt || 0) - (b[1]?.joinedAt || 0);
+      });
+
+      const countBadge = document.getElementById("collabMemberCountBadge");
+      if (countBadge) countBadge.textContent = `${list.length} คน`;
       updateCollabHeaderBadge();
 
       const membersContainer = document.getElementById("collabMembersList");
-      const members = roomData?.members || {};
-      const list = Object.entries(members);
+      const myUid = getActiveUserId();
       if (list.length === 0) {
-        membersContainer.innerHTML = `<div class="text-slate-500 text-[11px]">รอสมาชิก...</div>`;
+        membersContainer.innerHTML = `<div class="text-slate-500 text-[11px]">รอสมาชิกเข้าร่วม...</div>`;
       } else {
-        membersContainer.innerHTML = list.map(([uid, m]) => `
-          <div class="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-800">
-            <span class="font-semibold text-white">${escapeHtml(m.name || uid)}</span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded ${m.role === "host" ? "bg-amber-500/20 text-amber-300" : "bg-sky-500/20 text-sky-300"}">${m.role === "host" ? "Host" : "Member"}</span>
-          </div>
-        `).join("");
+        membersContainer.innerHTML = list.map(([uid, m]) => {
+          const isMe = uid === myUid;
+          const isHostRole = m.role === "host";
+          const displayName = m.name || `สมาชิก_${String(uid).slice(-4)}`;
+          return `
+            <div class="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-lg border ${isMe ? "border-indigo-500/50" : "border-slate-800"}">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                <span class="font-semibold text-white truncate">${escapeHtml(displayName)}${isMe ? " (คุณ)" : ""}</span>
+              </div>
+              <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded ${isHostRole ? "bg-amber-500/20 text-amber-300 font-bold" : "bg-sky-500/20 text-sky-300"}">${isHostRole ? "Host" : "Member"}</span>
+            </div>
+          `;
+        }).join("");
       }
     }
 
     function getRoomDocRef(roomId) {
       return doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomId);
+    }
+
+    function getRoomMembersColRef(roomId) {
+      return collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomId, "members");
+    }
+
+    function getRoomMemberDocRef(roomId, uid) {
+      return doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomId, "members", uid);
     }
 
     function getRoomItemsColRef(roomId) {
@@ -4795,24 +4909,94 @@
       return collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomId, "pdfs");
     }
 
-    async function createHostRoom() {
-      const nameInput = document.getElementById("collabUserNameInput").value.trim();
-      if (nameInput) {
-        state.userName = nameInput;
-        localStorage.setItem("hiroisho_username", state.userName);
-      }
-
-      showToast("กำลังเปิดห้องแชร์งาน...", "info");
-      await ensureFirebaseReady();
-      if (!fbDb) {
-        showToast("เชื่อมต่อฐานข้อมูลออนไลน์ไม่สำเร็จ โปรดตรวจสอบอินเทอร์เน็ต", "error");
-        return;
-      }
-
-      const roomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+    async function registerMemberPresence(roomCode, role) {
+      if (!roomCode || !fbDb) return;
       const uid = getActiveUserId();
+      const memberPayload = sanitizeFirestorePayload({
+        uid,
+        name: state.userName,
+        role,
+        joinedAt: Date.now(),
+        lastSeen: Date.now()
+      });
+      state.roomPresenceMembers[uid] = memberPayload;
+      state.roomMembersData[uid] = memberPayload;
+      renderCollabRoomUI();
 
       try {
+        await setDoc(getRoomMemberDocRef(roomCode, uid), memberPayload, { merge: true });
+      } catch (e) {
+        console.warn("Subcollection member presence write fallback:", e);
+      }
+      try {
+        await setDoc(getRoomDocRef(roomCode), sanitizeFirestorePayload({
+          members: {
+            [uid]: memberPayload
+          },
+          updatedAt: Date.now()
+        }), { merge: true });
+      } catch (e) {
+        console.warn("Room doc member map write fallback:", e);
+      }
+    }
+
+    function startRoomPresenceHeartbeat(roomCode) {
+      if (state.roomHeartbeatTimer) clearInterval(state.roomHeartbeatTimer);
+      state.roomHeartbeatTimer = setInterval(async () => {
+        if (!state.roomId || state.roomId !== roomCode || !fbDb) return;
+        const uid = getActiveUserId();
+        try {
+          await setDoc(getRoomMemberDocRef(roomCode, uid), sanitizeFirestorePayload({
+            uid,
+            name: state.userName,
+            role: state.isHost ? "host" : "member",
+            lastSeen: Date.now()
+          }), { merge: true });
+        } catch (_) {}
+      }, 25000);
+    }
+
+    async function createHostRoom() {
+      const btnCreate = document.getElementById("btnCreateHostRoom");
+      if (btnCreate) {
+        btnCreate.disabled = true;
+        btnCreate.classList.add("opacity-60", "pointer-events-none");
+      }
+
+      try {
+        const nameInput = document.getElementById("collabUserNameInput").value.trim();
+        if (nameInput) {
+          state.userName = nameInput;
+          localStorage.setItem("hiroisho_username", state.userName);
+        }
+
+        const roomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+        const uid = getActiveUserId();
+        const initialMember = {
+          uid,
+          name: state.userName,
+          role: "host",
+          joinedAt: Date.now(),
+          lastSeen: Date.now()
+        };
+
+        // แสดงห้องและลิงก์แชร์ทันทีโดยไม่ต้องรออัปโหลด PDF เสร็จก่อน
+        state.roomId = roomCode;
+        state.isHost = true;
+        state.roomMembersData = { [uid]: initialMember };
+        state.roomPresenceMembers = { [uid]: initialMember };
+        renderCollabRoomUI();
+
+        const shareUrl = buildRoomShareUrl(roomCode);
+        copyTextToClipboard(shareUrl);
+        showToast(`เปิดห้อง ${roomCode} และคัดลอกลิงก์แชร์แล้ว!`, "success");
+
+        await ensureFirebaseReady();
+        if (!fbDb) {
+          showToast("ไม่สามารถเชื่อมต่อฐานข้อมูลออนไลน์ได้ โปรดตรวจสอบการตั้งค่า Firebase", "error");
+          return;
+        }
+
         await withTimeout(setDoc(getRoomDocRef(roomCode), sanitizeFirestorePayload({
           roomId: roomCode,
           hostUid: uid,
@@ -4831,26 +5015,36 @@
             scales: p.scales || { 1: 100 }
           })),
           members: {
-            [uid]: { name: state.userName, role: "host", joinedAt: Date.now() }
+            [uid]: initialMember
           },
           updatedAt: Date.now()
-        })), 12000, "การสร้างห้องแชร์");
+        })), 10000, "การบันทึกห้องแชร์");
 
-        for (const it of state.project.items) {
-          await syncSingleItemToRoom(it, roomCode);
-        }
-        for (const pdf of state.project.pdfs) {
-          await uploadPdfChunksToRoom(roomCode, pdf);
-        }
-
-        state.roomId = roomCode;
-        state.isHost = true;
+        await registerMemberPresence(roomCode, "host");
         subscribeToRoom(roomCode);
-        renderCollabRoomUI();
-        showToast(`เปิดห้องแชร์สำเร็จ รหัสห้อง: ${roomCode}`, "success");
+        startRoomPresenceHeartbeat(roomCode);
+
+        // อัปโหลดรายการถอดแบบและไฟล์ PDF ในพื้นหลังเพื่อไม่ให้หน้าจอค้าง
+        Promise.all(state.project.items.map(it => syncSingleItemToRoom(it, roomCode))).catch(console.warn);
+        if (state.project.pdfs.length > 0) {
+          (async () => {
+            for (const pdf of state.project.pdfs) {
+              try {
+                await uploadPdfChunksToRoom(roomCode, pdf);
+              } catch (pdfErr) {
+                console.warn("Background PDF chunk sync error:", pdfErr);
+              }
+            }
+          })();
+        }
       } catch (err) {
         console.error(err);
-        showToast("ไม่สามารถเปิดห้องแชร์ได้: " + err.message, "error");
+        showToast("เกิดข้อผิดพลาดในการซิงค์ห้อง: " + err.message, "error");
+      } finally {
+        if (btnCreate) {
+          btnCreate.disabled = false;
+          btnCreate.classList.remove("opacity-60", "pointer-events-none");
+        }
       }
     }
 
@@ -4874,19 +5068,22 @@
 
       const uid = getActiveUserId();
       try {
-        const snap = await withTimeout(getDoc(getRoomDocRef(code)), 12000, "การตรวจสอบห้องแชร์");
+        const snap = await withTimeout(getDoc(getRoomDocRef(code)), 10000, "การตรวจสอบห้องแชร์");
         if (!snap.exists()) {
           showToast(`ไม่พบรหัสห้อง "${code}" หรือห้องถูกปิดไปแล้ว`, "error");
           return;
         }
         const roomData = snap.data();
-        await withTimeout(updateDoc(getRoomDocRef(code), sanitizeFirestorePayload({
-          [`members.${uid}`]: { name: state.userName, role: roomData.hostUid === uid ? "host" : "member", joinedAt: Date.now() }
-        })), 12000, "การลงทะเบียนเข้าห้อง");
+        const role = roomData.hostUid === uid ? "host" : "member";
 
         state.roomId = code;
-        state.isHost = roomData.hostUid === uid;
+        state.isHost = role === "host";
         state.loadedPdfIdsInRoom.clear();
+        state.roomMembersData = roomData.members || {};
+        state.roomPresenceMembers = {};
+
+        await registerMemberPresence(code, role);
+
         state.project.name = roomData.projectName || state.project.name;
         if (Array.isArray(roomData.systems) && roomData.systems.length) {
           state.project.systems = roomData.systems;
@@ -4899,9 +5096,10 @@
 
         refreshProjectUI();
         subscribeToRoom(code);
+        startRoomPresenceHeartbeat(code);
         renderCollabRoomUI(roomData);
         document.getElementById("modalProjects").classList.add("hidden");
-        showToast(`เข้าร่วมห้อง ${code} สำเร็จ`, "success");
+        showToast(`เข้าร่วมห้อง ${code} สำเร็จ (${state.userName})`, "success");
       } catch (err) {
         console.error(err);
         showToast("เข้าร่วมห้องไม่สำเร็จ: " + err.message, "error");
@@ -4909,9 +5107,7 @@
     }
 
     function subscribeToRoom(roomCode) {
-      if (state.roomUnsubscribe) state.roomUnsubscribe();
-      if (state.roomItemsUnsubscribe) state.roomItemsUnsubscribe();
-      if (state.roomPdfsUnsubscribe) state.roomPdfsUnsubscribe();
+      cleanupRoomListeners();
 
       state.roomUnsubscribe = onSnapshot(getRoomDocRef(roomCode), (snap) => {
         if (!snap.exists()) {
@@ -4919,6 +5115,8 @@
           cleanupRoomListeners();
           state.roomId = null;
           state.isHost = false;
+          state.roomMembersData = {};
+          state.roomPresenceMembers = {};
           renderCollabRoomUI();
           return;
         }
@@ -4948,6 +5146,20 @@
         }
       }, (err) => {
         console.warn("Room listener retry/error:", err?.code || err);
+      });
+
+      state.roomMembersUnsubscribe = onSnapshot(getRoomMembersColRef(roomCode), (querySnap) => {
+        const subMembers = {};
+        querySnap.forEach(d => {
+          const m = d.data();
+          if (m && (m.uid || d.id)) {
+            subMembers[m.uid || d.id] = m;
+          }
+        });
+        state.roomPresenceMembers = subMembers;
+        renderCollabRoomUI();
+      }, (err) => {
+        console.warn("Room members listener retry/error:", err?.code || err);
       });
 
       state.roomItemsUnsubscribe = onSnapshot(getRoomItemsColRef(roomCode), (querySnap) => {
@@ -5076,28 +5288,35 @@
 
     function cleanupRoomListeners() {
       if (state.roomUnsubscribe) { state.roomUnsubscribe(); state.roomUnsubscribe = null; }
+      if (state.roomMembersUnsubscribe) { state.roomMembersUnsubscribe(); state.roomMembersUnsubscribe = null; }
       if (state.roomItemsUnsubscribe) { state.roomItemsUnsubscribe(); state.roomItemsUnsubscribe = null; }
       if (state.roomPdfsUnsubscribe) { state.roomPdfsUnsubscribe(); state.roomPdfsUnsubscribe = null; }
+      if (state.roomHeartbeatTimer) { clearInterval(state.roomHeartbeatTimer); state.roomHeartbeatTimer = null; }
     }
 
     async function closeOrLeaveRoom() {
-      if (!state.roomId || !fbDb) return;
+      if (!state.roomId) return;
       const code = state.roomId;
       const uid = getActiveUserId();
-      try {
-        if (state.isHost) {
-          await deleteDoc(getRoomDocRef(code));
-          showToast(`ปิดห้องแชร์ ${code} เรียบร้อยแล้ว`, "info");
-        } else {
-          await updateDoc(getRoomDocRef(code), {
-            [`members.${uid}`]: deleteField()
-          });
-          showToast(`ออกจากห้อง ${code} แล้ว`, "info");
-        }
-      } catch (e) { console.warn(e); }
+      if (fbDb) {
+        try {
+          if (state.isHost) {
+            await deleteDoc(getRoomDocRef(code));
+            showToast(`ปิดห้องแชร์ ${code} เรียบร้อยแล้ว`, "info");
+          } else {
+            await deleteDoc(getRoomMemberDocRef(code, uid)).catch(() => {});
+            await updateDoc(getRoomDocRef(code), {
+              [`members.${uid}`]: deleteField()
+            }).catch(() => {});
+            showToast(`ออกจากห้อง ${code} แล้ว`, "info");
+          }
+        } catch (e) { console.warn(e); }
+      }
       cleanupRoomListeners();
       state.roomId = null;
       state.isHost = false;
+      state.roomMembersData = {};
+      state.roomPresenceMembers = {};
       renderCollabRoomUI();
     }
 
@@ -7452,17 +7671,30 @@
         const rCode = document.getElementById("joinRoomCodeInput").value.trim();
         await joinRoomByCode(rCode, uName);
       });
-      document.getElementById("btnCopyRoomCode").addEventListener("click", () => {
-        if (!state.roomId) return;
-        navigator.clipboard?.writeText(state.roomId);
-        showToast(`คัดลอกรหัสห้อง ${state.roomId} แล้ว`, "success");
+      document.getElementById("collabUserNameInput").addEventListener("change", async (e) => {
+        const newName = e.target.value.trim();
+        if (!newName) return;
+        state.userName = newName;
+        localStorage.setItem("hiroisho_username", newName);
+        if (state.roomId) {
+          await registerMemberPresence(state.roomId, state.isHost ? "host" : "member");
+        }
       });
-      document.getElementById("btnCopyRoomLink").addEventListener("click", () => {
+      document.getElementById("btnCopyRoomCode").addEventListener("click", async () => {
         if (!state.roomId) return;
-        const url = new URL(window.location.href);
-        url.searchParams.set("room", state.roomId);
-        navigator.clipboard?.writeText(url.toString());
-        showToast("คัดลอกลิงก์แชร์ห้องทำงานร่วมกันแล้ว", "success");
+        const ok = await copyTextToClipboard(state.roomId);
+        showToast(ok ? `คัดลอกรหัสห้อง ${state.roomId} แล้ว` : `รหัสห้องคือ ${state.roomId}`, ok ? "success" : "info");
+      });
+      document.getElementById("btnCopyRoomLink").addEventListener("click", async () => {
+        if (!state.roomId) return;
+        const linkStr = buildRoomShareUrl(state.roomId);
+        const linkInp = document.getElementById("activeRoomLinkInput");
+        if (linkInp) {
+          linkInp.value = linkStr;
+          linkInp.select();
+        }
+        const ok = await copyTextToClipboard(linkStr);
+        showToast(ok ? "คัดลอกลิงก์แชร์ห้องทำงานร่วมกันแล้ว" : "เลือกข้อความลิงก์ในช่องเพื่อคัดลอก", ok ? "success" : "info");
       });
       document.getElementById("btnCloseOrLeaveRoom").addEventListener("click", closeOrLeaveRoom);
 
@@ -7529,6 +7761,8 @@
         state.pendingRoomJoinCode = cleanRoomCode;
         document.getElementById("startupJoinRoomCodeInput").value = cleanRoomCode;
         document.getElementById("joinRoomCodeInput").value = cleanRoomCode;
+        document.getElementById("startupJoinUserNameInput").value = state.userName;
+        document.getElementById("collabUserNameInput").value = state.userName;
       }
 
       window.addEventListener("resize", () => {
