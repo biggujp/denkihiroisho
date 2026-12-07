@@ -25,10 +25,12 @@
       user-select: none;
       -webkit-user-select: none;
     }
-    #canvasWorkspace.cad-crosshair-active,
-    #canvasWorkspace.cad-crosshair-active * {
+    #canvasWorkspace.cad-crosshair-active:not(.hud-hover-active),
+    #canvasWorkspace.cad-crosshair-active:not(.hud-hover-active) #canvasTransformLayer,
+    #canvasWorkspace.cad-crosshair-active:not(.hud-hover-active) #canvasTransformLayer * {
       cursor: none !important;
     }
+    #canvasWorkspace.hud-hover-active,
     #wireTouchFloatingBar,
     #wireTouchFloatingBar *,
     #zoomHudBar,
@@ -2977,9 +2979,29 @@
       return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
     }
 
+    function isPointOverFloatingHudBounds(clientX, clientY) {
+      if (typeof clientX !== "number" || typeof clientY !== "number") return false;
+      const hudEls = [wireFloatingBarEl, zoomHudBarEl, document.getElementById("aiRegionBanner")];
+      for (const el of hudEls) {
+        if (!el || el.classList.contains("hidden")) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function setHudHoverState(isOverHud) {
+      workspaceEl.classList.toggle("hud-hover-active", Boolean(isOverHud));
+      if (isOverHud && cadCrosshairOverlayEl) {
+        cadCrosshairOverlayEl.classList.add("hidden");
+      }
+    }
+
     function forceRestoreCursorForModals() {
       if (!isAnyModalOpen()) return false;
-      workspaceEl.classList.remove("cad-crosshair-active");
+      workspaceEl.classList.remove("cad-crosshair-active", "hud-hover-active");
       if (cadCrosshairOverlayEl) {
         cadCrosshairOverlayEl.classList.add("hidden");
       }
@@ -3013,15 +3035,18 @@
         return;
       }
       if (!cadCrosshairOverlayEl || !isCadCrosshairToolActive()) {
+        setHudHoverState(false);
         if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
-        return;
-      }
-      if (targetEl && isPointerOverFloatingHud(targetEl)) {
-        cadCrosshairOverlayEl.classList.add("hidden");
         return;
       }
       const px = typeof clientX === "number" ? clientX : lastKnownPointerClient.x;
       const py = typeof clientY === "number" ? clientY : lastKnownPointerClient.y;
+      const overHud = (targetEl && isPointerOverFloatingHud(targetEl)) || isPointOverFloatingHudBounds(px, py);
+      if (overHud) {
+        setHudHoverState(true);
+        return;
+      }
+      setHudHoverState(false);
       if (typeof px !== "number" || typeof py !== "number") return;
       const x = Math.round(px);
       const y = Math.round(py);
@@ -3045,15 +3070,17 @@
       const active = isCadCrosshairToolActive();
       workspaceEl.classList.toggle("cad-crosshair-active", active);
       if (!active) {
+        setHudHoverState(false);
         if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
         return;
       }
       if (lastKnownPointerClient.x !== null && lastKnownPointerClient.y !== null) {
         const hoveredEl = document.elementFromPoint(lastKnownPointerClient.x, lastKnownPointerClient.y);
-        if (hoveredEl && isPointerOverFloatingHud(hoveredEl)) {
-          if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
+        if ((hoveredEl && isPointerOverFloatingHud(hoveredEl)) || isPointOverFloatingHudBounds(lastKnownPointerClient.x, lastKnownPointerClient.y)) {
+          setHudHoverState(true);
           return;
         }
+        setHudHoverState(false);
         if (isPointInsideWorkspace(lastKnownPointerClient.x, lastKnownPointerClient.y)) {
           updateCadCrosshairPosition(lastKnownPointerClient.x, lastKnownPointerClient.y, hoveredEl);
         } else if (cadCrosshairOverlayEl) {
@@ -3069,17 +3096,18 @@
           forceRestoreCursorForModals();
           return;
         }
-        if (isPointerOverFloatingHud(e.target)) {
-          if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
+        if (isPointerOverFloatingHud(e.target) || isPointOverFloatingHudBounds(e.clientX, e.clientY)) {
+          setHudHoverState(true);
           return;
         }
+        setHudHoverState(false);
         if (isCadCrosshairToolActive() && isPointInsideWorkspace(e.clientX, e.clientY)) {
           updateCadCrosshairPosition(e.clientX, e.clientY, e.target);
         } else if (cadCrosshairOverlayEl && !isPointInsideWorkspace(e.clientX, e.clientY)) {
           cadCrosshairOverlayEl.classList.add("hidden");
         }
       }
-    });
+    }, true);
 
     const activePointers = new Map();
     let initialPinchDist = 0;
@@ -3091,14 +3119,14 @@
 
     [wireFloatingBarEl, zoomHudBarEl, document.getElementById('btnCancelAiRegion')].forEach(el => {
       if (!el) return;
-      ["pointerenter", "pointerdown", "pointermove", "pointerup", "click", "touchstart"].forEach(evtName => {
+      ["pointerenter", "pointerover", "pointerdown", "pointermove", "pointerup", "click", "touchstart"].forEach(evtName => {
         el.addEventListener(evtName, (ev) => {
           ev.stopPropagation();
           if (typeof ev.clientX === "number" && typeof ev.clientY === "number") {
             lastKnownPointerClient = { x: ev.clientX, y: ev.clientY };
           }
-          if (evtName === "pointerenter" || evtName === "pointermove" || evtName === "pointerdown") {
-            if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
+          if (evtName === "pointerenter" || evtName === "pointerover" || evtName === "pointermove" || evtName === "pointerdown") {
+            setHudHoverState(true);
           } else if (evtName === "pointerup" || evtName === "click") {
             requestAnimationFrame(() => updateCadCrosshairMode());
           }
@@ -3109,6 +3137,7 @@
         if (typeof ev.clientX === "number" && typeof ev.clientY === "number") {
           lastKnownPointerClient = { x: ev.clientX, y: ev.clientY };
         }
+        setHudHoverState(false);
         requestAnimationFrame(() => updateCadCrosshairMode());
       });
     });
@@ -3163,6 +3192,7 @@
 
     function hideWireFloatingBar() {
       wireFloatingBarEl.classList.add("hidden");
+      setHudHoverState(false);
       document.getElementById("wireHorizontalControls").classList.remove("hidden");
       document.getElementById("verticalRiserControls").classList.add("hidden");
       document.getElementById("wireFloatingModeTitle").innerHTML = `<span>〰️</span> เดินสายแนวราบ`;
@@ -3381,6 +3411,10 @@
         initialPinchDist = 0;
         lastPanCenter = null;
         forceRestoreCursorForModals();
+        return;
+      }
+      if (isPointerOverFloatingHud(e.target) || isPointOverFloatingHudBounds(e.clientX, e.clientY)) {
+        setHudHoverState(true);
         return;
       }
       if (isCadCrosshairToolActive()) {
@@ -4173,6 +4207,69 @@
     });
 
     // ==================== 11. HIROISHO SUMMARY, EXCEL (.xlsx) & NON-FLATTEN PDF ====================
+    function getFloorSortRank(floorStr) {
+      const raw = toHalfWidthKatakana(floorStr || "").toUpperCase().replace(/\s+/g, "");
+      if (!raw || raw === "-") return 999999;
+
+      // 1. ชั้นใต้ดิน (เช่น B2F, B1F, 地下1階, BF) -> เรียงจากลึกสุดขึ้นมาหา 1F
+      const basementMatch = raw.match(/^(?:B|地下)(\d+)(?:F|階)?$/) || raw.match(/^(\d+)BF$/);
+      if (basementMatch) {
+        return -Number(basementMatch[1]);
+      }
+      if (raw === "BF" || raw === "B" || raw === "地下") {
+        return -1;
+      }
+
+      // 2. ชั้นดาดฟ้า / Penthouse (เช่น RF, R1F, PH, PH1, 屋上) -> อยู่หลังชั้นบนสุด
+      if (/^(?:RF|R\d*F?|R階|屋上)/.test(raw)) {
+        const rNum = raw.match(/(\d+)/);
+        return 10000 + (rNum ? Number(rNum[1]) : 0);
+      }
+      if (/^(?:PH|塔屋)/.test(raw)) {
+        const pNum = raw.match(/(\d+)/);
+        return 20000 + (pNum ? Number(pNum[1]) : 0);
+      }
+
+      // 3. ชั้นปกติ (เช่น 1F, 2F, 3F, 10F, 1階, 2階) -> เรียงตามเลขชั้น 1, 2, 3...
+      const normalMatch = raw.match(/^(\d+)(?:F|階)?$/);
+      if (normalMatch) {
+        return Number(normalMatch[1]);
+      }
+
+      // 4. กรณีข้อความอื่นๆ ที่มีตัวเลขผสมอยู่
+      const anyNumMatch = raw.match(/(\d+)/);
+      if (anyNumMatch) {
+        return 5000 + Number(anyNumMatch[1]);
+      }
+
+      return 50000;
+    }
+
+    function compareHiroishoRows(a, b, secondaryKeyFn) {
+      // 1. เรียงตามระบบงาน (システム)
+      const sysCmp = String(a.system || "").localeCompare(String(b.system || ""), "ja", { numeric: true });
+      if (sysCmp !== 0) return sysCmp;
+
+      // 2. เรียงตามอาคาร (棟)
+      const bldCmp = String(a.building || "").localeCompare(String(b.building || ""), "ja", { numeric: true });
+      if (bldCmp !== 0) return bldCmp;
+
+      // 3. เรียงตามลำดับชั้น (階): B2F -> B1F -> 1F -> 2F -> 3F ... -> RF
+      const rankA = getFloorSortRank(a.floor);
+      const rankB = getFloorSortRank(b.floor);
+      if (rankA !== rankB) return rankA - rankB;
+
+      const floorStrCmp = String(a.floor || "").localeCompare(String(b.floor || ""), "ja", { numeric: true });
+      if (floorStrCmp !== 0) return floorStrCmp;
+
+      // 4. เรียงตามโซน/พื้นที่ย่อย (区分け)
+      const zoneCmp = String(a.zone || "").localeCompare(String(b.zone || ""), "ja", { numeric: true });
+      if (zoneCmp !== 0) return zoneCmp;
+
+      // 5. เรียงตามชื่อรายการ / ชนิดสาย / ขนาดราง
+      return String(secondaryKeyFn(a) || "").localeCompare(String(secondaryKeyFn(b) || ""), "ja", { numeric: true });
+    }
+
     function buildHiroishoSummaries(systemFilter = "__ALL__") {
       const filteredItems = state.project.items.filter(it => {
         if (systemFilter !== "__ALL__" && it.system !== systemFilter) return false;
@@ -4184,7 +4281,10 @@
       const rackMap = new Map();
 
       for (const it of filteredItems) {
-        const areaStr = [it.area?.building, it.area?.floor, it.area?.zone].filter(Boolean).join("/") || "-";
+        const bld = it.area?.building || "";
+        const flr = it.area?.floor || "";
+        const zon = it.area?.zone || "";
+        const areaStr = [bld, flr, zon].filter(Boolean).join("/") || "-";
 
         if (it.kind === "count") {
           const eq = it.equipment || {};
@@ -4192,6 +4292,9 @@
           if (!countMap.has(key)) {
             countMap.set(key, {
               system: it.system,
+              building: bld,
+              floor: flr,
+              zone: zon,
               areaStr,
               category: eq.category || "-",
               name: eq.name || "-",
@@ -4230,6 +4333,9 @@
           if (!wireMap.has(key)) {
             wireMap.set(key, {
               system: it.system,
+              building: bld,
+              floor: flr,
+              zone: zon,
               sideLabel,
               areaStr,
               wire1TypeLabel,
@@ -4261,6 +4367,9 @@
           if (!rackMap.has(key)) {
             rackMap.set(key, {
               system: it.system,
+              building: bld,
+              floor: flr,
+              zone: zon,
               areaStr,
               rackSpecLabel,
               horizTotal: 0,
@@ -4279,14 +4388,24 @@
         }
       }
 
-      const rackRows = [...rackMap.values()].map(r => ({
-        ...r,
-        fittingsText: [...r.fittings.entries()].map(([k, q]) => `${k}x${q}`).join(", ") || "-"
-      }));
+      const countRows = [...countMap.values()].sort((a, b) =>
+        compareHiroishoRows(a, b, r => `${r.category}|${r.name}|${r.spec1}|${r.spec2}|${r.spec3}`)
+      );
+
+      const wireRows = [...wireMap.values()].sort((a, b) =>
+        compareHiroishoRows(a, b, r => `${r.sideLabel}|${r.wire1TypeLabel}|${r.wire1SizeLabel}|${r.conduitLabel}`)
+      );
+
+      const rackRows = [...rackMap.values()]
+        .map(r => ({
+          ...r,
+          fittingsText: [...r.fittings.entries()].map(([k, q]) => `${k}x${q}`).join(", ") || "-"
+        }))
+        .sort((a, b) => compareHiroishoRows(a, b, r => r.rackSpecLabel));
 
       return {
-        countRows: [...countMap.values()],
-        wireRows: [...wireMap.values()],
+        countRows,
+        wireRows,
         rackRows
       };
     }
@@ -6684,6 +6803,9 @@
           if (!val) return;
           if (!state.project.areas[arrKey].includes(val)) {
             state.project.areas[arrKey].push(val);
+            if (arrKey === "floors") {
+              state.project.areas.floors.sort((a, b) => getFloorSortRank(a) - getFloorSortRank(b));
+            }
           }
           state.project.activeArea[activeKey] = val;
           inp.value = "";
