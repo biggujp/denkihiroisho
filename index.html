@@ -2995,7 +2995,16 @@
       return state.tool === "count" || state.tool === "wire" || state.tool === "riser" || state.tool === "rack" || state.calibrating2Pt || Boolean(state.aiRegionMode);
     }
 
-    function updateCadCrosshairPosition(clientX, clientY) {
+    function isPointerOverFloatingHud(targetEl) {
+      if (!targetEl || !(targetEl instanceof Element)) return false;
+      return Boolean(
+        targetEl.closest("#wireTouchFloatingBar") ||
+        targetEl.closest("#zoomHudBar") ||
+        targetEl.closest("#aiRegionBanner")
+      );
+    }
+
+    function updateCadCrosshairPosition(clientX, clientY, targetEl = null) {
       if (typeof clientX === "number" && typeof clientY === "number") {
         lastKnownPointerClient = { x: clientX, y: clientY };
       }
@@ -3005,6 +3014,10 @@
       }
       if (!cadCrosshairOverlayEl || !isCadCrosshairToolActive()) {
         if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
+        return;
+      }
+      if (targetEl && isPointerOverFloatingHud(targetEl)) {
+        cadCrosshairOverlayEl.classList.add("hidden");
         return;
       }
       const px = typeof clientX === "number" ? clientX : lastKnownPointerClient.x;
@@ -3017,6 +3030,8 @@
       cadCrosshairCenterBoxEl.style.transform = `translate3d(${x}px, ${y}px, 0px) translate(-50%, -50%)`;
       if (isPointInsideWorkspace(px, py)) {
         cadCrosshairOverlayEl.classList.remove("hidden");
+      } else {
+        cadCrosshairOverlayEl.classList.add("hidden");
       }
     }
 
@@ -3031,8 +3046,19 @@
       workspaceEl.classList.toggle("cad-crosshair-active", active);
       if (!active) {
         if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
-      } else if (lastKnownPointerClient.x !== null && lastKnownPointerClient.y !== null && isPointInsideWorkspace(lastKnownPointerClient.x, lastKnownPointerClient.y)) {
-        updateCadCrosshairPosition(lastKnownPointerClient.x, lastKnownPointerClient.y);
+        return;
+      }
+      if (lastKnownPointerClient.x !== null && lastKnownPointerClient.y !== null) {
+        const hoveredEl = document.elementFromPoint(lastKnownPointerClient.x, lastKnownPointerClient.y);
+        if (hoveredEl && isPointerOverFloatingHud(hoveredEl)) {
+          if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
+          return;
+        }
+        if (isPointInsideWorkspace(lastKnownPointerClient.x, lastKnownPointerClient.y)) {
+          updateCadCrosshairPosition(lastKnownPointerClient.x, lastKnownPointerClient.y, hoveredEl);
+        } else if (cadCrosshairOverlayEl) {
+          cadCrosshairOverlayEl.classList.add("hidden");
+        }
       }
     }
 
@@ -3043,8 +3069,12 @@
           forceRestoreCursorForModals();
           return;
         }
+        if (isPointerOverFloatingHud(e.target)) {
+          if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
+          return;
+        }
         if (isCadCrosshairToolActive() && isPointInsideWorkspace(e.clientX, e.clientY)) {
-          updateCadCrosshairPosition(e.clientX, e.clientY);
+          updateCadCrosshairPosition(e.clientX, e.clientY, e.target);
         } else if (cadCrosshairOverlayEl && !isPointInsideWorkspace(e.clientX, e.clientY)) {
           cadCrosshairOverlayEl.classList.add("hidden");
         }
@@ -3061,13 +3091,25 @@
 
     [wireFloatingBarEl, zoomHudBarEl, document.getElementById('btnCancelAiRegion')].forEach(el => {
       if (!el) return;
-      ["pointerdown", "pointermove", "pointerup", "click", "touchstart"].forEach(evtName => {
+      ["pointerenter", "pointerdown", "pointermove", "pointerup", "click", "touchstart"].forEach(evtName => {
         el.addEventListener(evtName, (ev) => {
           ev.stopPropagation();
-          if (evtName === "pointermove" || evtName === "pointerup" || evtName === "click") {
-            updateCadCrosshairMode();
+          if (typeof ev.clientX === "number" && typeof ev.clientY === "number") {
+            lastKnownPointerClient = { x: ev.clientX, y: ev.clientY };
+          }
+          if (evtName === "pointerenter" || evtName === "pointermove" || evtName === "pointerdown") {
+            if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
+          } else if (evtName === "pointerup" || evtName === "click") {
+            requestAnimationFrame(() => updateCadCrosshairMode());
           }
         });
+      });
+      el.addEventListener("pointerleave", (ev) => {
+        ev.stopPropagation();
+        if (typeof ev.clientX === "number" && typeof ev.clientY === "number") {
+          lastKnownPointerClient = { x: ev.clientX, y: ev.clientY };
+        }
+        requestAnimationFrame(() => updateCadCrosshairMode());
       });
     });
 
@@ -4354,6 +4396,97 @@
       showToast("ส่งออกไฟล์ Excel (.xlsx) เรียบร้อยแล้ว", "success");
     }
 
+    function buildCanvasEquivalentTagText(it) {
+      if (it.kind === "count") {
+        return (it.qty || 1) >= 2 ? `x${it.qty}` : "";
+      }
+      const hVal = Number(it.horizontalLength || 0);
+      const vVal = Number(it.verticalLength || 0);
+      if (it.kind === "rack") {
+        const rCnt = Math.max(1, Number(it.rackCount || 1));
+        const rMult = rCnt > 1 ? `x${rCnt}` : "";
+        const fitNote = (it.fittingName && (it.fittingQty || 0) > 0) ? ` [${it.fittingName}x${it.fittingQty}]` : "";
+        if (hVal > 0 && vVal > 0) {
+          return `水平${hVal.toFixed(2)}m ${it.rackSpec || ""}${rMult} ${it.verticalDir || "↑"}垂直${vVal.toFixed(2)}m${fitNote}`;
+        } else if (vVal > 0) {
+          return `${it.verticalDir || "↑"}垂直${vVal.toFixed(2)}m ${it.rackSpec || ""}${rMult}${fitNote}`;
+        } else {
+          return `水平${hVal.toFixed(2)}m ${it.rackSpec || ""}${rMult}${fitNote}`;
+        }
+      }
+      const methodTag = formatWireMethodTag(it.wiringMethod, it.conduitMethod);
+      const circuitPrefix = it.wireSideType === "1次側"
+        ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] `
+        : (it.circuitName ? `[${it.circuitName}] ` : "");
+      const wireSpecShort = formatWireBundleLabel(it);
+      if (hVal > 0 && vVal > 0) {
+        return `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag} ${it.verticalDir || "↑"}${vVal.toFixed(2)}m`;
+      } else if (vVal > 0) {
+        return `${circuitPrefix}${it.verticalDir || "↑"}${vVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
+      } else {
+        return `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
+      }
+    }
+
+    function drawDashedPdfLine(page, x1, y1, x2, y2, thickness, pdfColor, opacity, dashPatternPt = []) {
+      if (!Array.isArray(dashPatternPt) || dashPatternPt.length === 0) {
+        page.drawLine({
+          start: { x: x1, y: y1 },
+          end: { x: x2, y: y2 },
+          thickness,
+          color: pdfColor,
+          opacity
+        });
+        return;
+      }
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const totalLen = Math.hypot(dx, dy);
+      if (totalLen <= 0.001) return;
+      const ux = dx / totalLen;
+      const uy = dy / totalLen;
+      let dist = 0;
+      let patIdx = 0;
+      let isDraw = true;
+      while (dist < totalLen) {
+        const segLen = Math.max(0.25, dashPatternPt[patIdx % dashPatternPt.length]);
+        const nextDist = Math.min(totalLen, dist + segLen);
+        if (isDraw) {
+          page.drawLine({
+            start: { x: x1 + ux * dist, y: y1 + uy * dist },
+            end: { x: x1 + ux * nextDist, y: y1 + uy * nextDist },
+            thickness,
+            color: pdfColor,
+            opacity
+          });
+        }
+        dist = nextDist;
+        isDraw = !isDraw;
+        patIdx++;
+      }
+    }
+
+    function renderUnicodeTagToPngDataUrl(text, cssHexColor, fontPx = 28) {
+      const c = document.createElement("canvas");
+      const ctx = c.getContext("2d");
+      const fontSpec = `500 ${fontPx}px "Noto Sans JP", "Noto Sans Thai", "ＭＳ ゴシック", "MS Gothic", sans-serif`;
+      ctx.font = fontSpec;
+      const metrics = ctx.measureText(text);
+      const padX = Math.ceil(fontPx * 0.25);
+      const padY = Math.ceil(fontPx * 0.35);
+      c.width = Math.max(12, Math.ceil(metrics.width) + padX * 2);
+      c.height = Math.max(14, Math.ceil(fontPx * 1.45) + padY * 2);
+      ctx.font = fontSpec;
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = hexToRgba(cssHexColor, 0.80);
+      ctx.fillText(text, padX, c.height / 2);
+      return {
+        dataUrl: c.toDataURL("image/png"),
+        widthPx: c.width,
+        heightPx: c.height
+      };
+    }
+
     async function exportNonFlattenPdf() {
       const pdf = getActivePdf();
       if (!pdf || !pdf.base64) {
@@ -4363,7 +4496,7 @@
       try {
         const { PDFDocument, rgb, StandardFonts } = PDFLib;
         const pdfDoc = await PDFDocument.load(base64ToUint8Array(pdf.base64));
-        const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+        const fallbackFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
         const pages = pdfDoc.getPages();
 
         for (let pIdx = 0; pIdx < pages.length; pIdx++) {
@@ -4380,6 +4513,7 @@
           for (const it of itemsOnPage) {
             const c = hexToRgb01(it.color);
             const pdfColor = rgb(c.r, c.g, c.b);
+            const tagStr = buildCanvasEquivalentTagText(it);
 
             if (it.kind === "count") {
               const cx = it.x * pw;
@@ -4393,35 +4527,74 @@
                 borderColor: pdfColor,
                 borderWidth: pMetrics.pdfPenPt * 0.75
               });
-              if ((it.qty || 1) >= 2) {
+              if (tagStr) {
                 const tx = (it.tagX ?? (it.x + 0.008)) * pw;
                 const ty = ph - (it.tagY ?? (it.y - 0.006)) * ph;
-                page.drawText(`x${it.qty}`, {
-                  x: tx,
-                  y: ty,
-                  size: pMetrics.pdfTagFontPt,
-                  font,
-                  color: pdfColor,
-                  opacity: 0.80
-                });
+                const asciiOnly = tagStr.replace(/[^\x20-\x7E]/g, "");
+                if (asciiOnly === tagStr) {
+                  page.drawText(tagStr, {
+                    x: tx,
+                    y: ty - pMetrics.pdfTagFontPt * 0.35,
+                    size: pMetrics.pdfTagFontPt,
+                    font: fallbackFont,
+                    color: pdfColor,
+                    opacity: 0.80
+                  });
+                } else {
+                  const tagImg = renderUnicodeTagToPngDataUrl(tagStr, it.color, 36);
+                  const pngEmbed = await pdfDoc.embedPng(tagImg.dataUrl);
+                  const drawH = pMetrics.pdfTagFontPt * 1.35;
+                  const drawW = drawH * (tagImg.widthPx / tagImg.heightPx);
+                  page.drawImage(pngEmbed, {
+                    x: tx,
+                    y: ty - drawH / 2,
+                    width: drawW,
+                    height: drawH,
+                    opacity: 0.80
+                  });
+                }
               }
             } else if ((it.kind === "wire" || it.kind === "rack") && Array.isArray(it.points) && it.points.length >= 2) {
               const isRack = it.kind === "rack";
               const lineThickness = isRack ? pMetrics.pdfPenPt * 1.45 : pMetrics.pdfPenPt;
+              const cadPat = isRack
+                ? { dash: [] }
+                : getCadLinePattern(it.wiringMethod, it.conduitMethod, pageScaleDenom, 1);
+              const dashPt = (cadPat.dash || []).map(d => Math.max(0.4, d * 0.45));
+
               for (let i = 1; i < it.points.length; i++) {
                 const x1 = it.points[i - 1].x * pw;
                 const y1 = ph - it.points[i - 1].y * ph;
                 const x2 = it.points[i].x * pw;
                 const y2 = ph - it.points[i].y * ph;
-                page.drawLine({
-                  start: { x: x1, y: y1 },
-                  end: { x: x2, y: y2 },
-                  thickness: lineThickness,
+                drawDashedPdfLine(page, x1, y1, x2, y2, lineThickness, pdfColor, 0.80, dashPt);
+              }
+
+              const startPt = it.points[0];
+              const endPt = it.points[it.points.length - 1];
+              const hasDistinctEnds = Math.hypot((endPt.x - startPt.x) * pw, (endPt.y - startPt.y) * ph) > 1.2;
+              if (hasDistinctEnds) {
+                const epRadiusPt = Math.max(1.4, lineThickness * 1.25);
+                page.drawCircle({
+                  x: startPt.x * pw,
+                  y: ph - startPt.y * ph,
+                  size: epRadiusPt,
                   color: pdfColor,
                   opacity: 0.80
                 });
+                if ((it.verticalLength || 0) <= 0) {
+                  page.drawCircle({
+                    x: endPt.x * pw,
+                    y: ph - endPt.y * ph,
+                    size: epRadiusPt,
+                    color: pdfColor,
+                    opacity: 0.80,
+                    borderColor: pdfColor,
+                    borderWidth: lineThickness * 0.55
+                  });
+                }
               }
-              const endPt = it.points[it.points.length - 1];
+
               const ex = endPt.x * pw;
               const ey = ph - endPt.y * ph;
               if ((it.verticalLength || 0) > 0) {
@@ -4434,29 +4607,57 @@
                   color: pdfColor,
                   opacity: 0.80
                 });
-                page.drawCircle({
-                  x: ex,
-                  y: ey,
-                  size: pMetrics.pdfVerticalRadiusPt,
-                  borderColor: pdfColor,
-                  borderWidth: lineThickness,
-                  opacity: 0.80
-                });
+                if (isRack) {
+                  const sq = pMetrics.pdfVerticalRadiusPt * 1.5;
+                  page.drawRectangle({
+                    x: ex - sq / 2,
+                    y: ey - sq / 2,
+                    width: sq,
+                    height: sq,
+                    borderColor: pdfColor,
+                    borderWidth: lineThickness,
+                    opacity: 0.80
+                  });
+                } else {
+                  page.drawCircle({
+                    x: ex,
+                    y: ey,
+                    size: pMetrics.pdfVerticalRadiusPt,
+                    borderColor: pdfColor,
+                    borderWidth: lineThickness,
+                    opacity: 0.80
+                  });
+                }
               }
-              const midPt = it.points[Math.floor(it.points.length / 2)];
-              const tx = (it.tagX ?? (midPt.x + 0.007)) * pw;
-              const ty = ph - (it.tagY ?? (midPt.y - 0.008)) * ph;
-              const safeLabel = isRack
-                ? `${it.rackSpec} H:${Number(it.horizontalLength || 0).toFixed(2)}m${it.verticalLength ? ` V:${Number(it.verticalLength).toFixed(2)}m` : ""}`
-                : `${Number(it.horizontalLength || 0).toFixed(2)}m ${it.wireType || ""} ${it.wireSize || ""}${it.verticalLength ? ` ${it.verticalDir || "↑"}${Number(it.verticalLength).toFixed(2)}m` : ""}`;
-              page.drawText(safeLabel.replace(/[^\x20-\x7E]/g, ""), {
-                x: tx,
-                y: ty,
-                size: pMetrics.pdfTagFontPt,
-                font,
-                color: pdfColor,
-                opacity: 0.80
-              });
+
+              if (tagStr) {
+                const midPt = it.points[Math.floor(it.points.length / 2)];
+                const tx = (it.tagX ?? (midPt.x + 0.007)) * pw;
+                const ty = ph - (it.tagY ?? (midPt.y - 0.008)) * ph;
+                const asciiOnly = tagStr.replace(/[^\x20-\x7E]/g, "");
+                if (asciiOnly === tagStr) {
+                  page.drawText(tagStr, {
+                    x: tx,
+                    y: ty - pMetrics.pdfTagFontPt * 0.35,
+                    size: pMetrics.pdfTagFontPt,
+                    font: fallbackFont,
+                    color: pdfColor,
+                    opacity: 0.80
+                  });
+                } else {
+                  const tagImg = renderUnicodeTagToPngDataUrl(tagStr, it.color, 36);
+                  const pngEmbed = await pdfDoc.embedPng(tagImg.dataUrl);
+                  const drawH = pMetrics.pdfTagFontPt * 1.35;
+                  const drawW = drawH * (tagImg.widthPx / tagImg.heightPx);
+                  page.drawImage(pngEmbed, {
+                    x: tx,
+                    y: ty - drawH / 2,
+                    width: drawW,
+                    height: drawH,
+                    opacity: 0.80
+                  });
+                }
+              }
             }
           }
         }
@@ -4469,7 +4670,7 @@
         a.download = `${pdf.name.replace(/\.pdf$/i, "")}_Markup.pdf`;
         a.click();
         URL.revokeObjectURL(url);
-        showToast("ส่งออก Non-Flatten PDF เรียบร้อย (Layer ยังแก้ไขได้)", "success");
+        showToast("ส่งออก Non-Flatten PDF เรียบร้อย (เส้น CAD และ Tag ตรงกับบน Canvas)", "success");
       } catch (err) {
         console.error(err);
         showToast("ไม่สามารถสร้าง Non-Flatten PDF ได้: " + err.message, "error");
@@ -5972,8 +6173,10 @@
       document.getElementById("btnToggleRightSidebar").addEventListener("click", () => {
         document.getElementById("aiChatDrawer").classList.add("hidden");
         document.getElementById("aiChatDrawer").classList.remove("flex");
-        document.getElementById("rightSidebar").classList.toggle("hidden");
-        document.getElementById("rightSidebar").classList.add("flex");
+        const rs = document.getElementById("rightSidebar");
+        const willShow = rs.classList.contains("hidden");
+        rs.classList.toggle("hidden", !willShow);
+        rs.classList.toggle("flex", willShow);
         updateCadCrosshairMode();
       });
 
