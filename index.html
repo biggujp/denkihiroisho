@@ -2495,30 +2495,31 @@
             ? { name: "continuous", dash: [] }
             : getCadLinePattern(item.wiringMethod, item.conduitMethod, scaleDenom, invZoom);
           const routeColor = hexToRgba(item.color, 0.80);
-
-          ctx.save();
-          ctx.beginPath();
-          ctx.setLineDash(cad.dash);
-          ctx.lineWidth = isRack ? (isSelected ? wireWidth * 2.1 : wireWidth * 1.55) : (isSelected ? wireWidth * 1.45 : wireWidth);
-          ctx.lineCap = "round";
-          ctx.lineJoin = "round";
-          ctx.strokeStyle = routeColor;
-          item.points.forEach((pt, idx) => {
-            if (idx === 0) ctx.moveTo(pt.x * W, pt.y * H);
-            else ctx.lineTo(pt.x * W, pt.y * H);
-          });
-          ctx.stroke();
-
-          if (isSelected) {
-            ctx.setLineDash([]);
-            ctx.lineWidth = Math.max(1.2, wireWidth * 0.65);
-            ctx.strokeStyle = "#facc15";
-            ctx.stroke();
-          }
-
           const startPt = item.points[0];
           const endPt = item.points[item.points.length - 1];
-          const hasDistinctEnds = Math.hypot((endPt.x - startPt.x) * W, (endPt.y - startPt.y) * H) > 2;
+          const hasDistinctEnds = item.points.length > 2 || Math.hypot((endPt.x - startPt.x) * W, (endPt.y - startPt.y) * H) > 2;
+
+          ctx.save();
+          if (hasDistinctEnds) {
+            ctx.beginPath();
+            ctx.setLineDash(cad.dash);
+            ctx.lineWidth = isRack ? (isSelected ? wireWidth * 2.1 : wireWidth * 1.55) : (isSelected ? wireWidth * 1.45 : wireWidth);
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.strokeStyle = routeColor;
+            item.points.forEach((pt, idx) => {
+              if (idx === 0) ctx.moveTo(pt.x * W, pt.y * H);
+              else ctx.lineTo(pt.x * W, pt.y * H);
+            });
+            ctx.stroke();
+
+            if (isSelected) {
+              ctx.setLineDash([]);
+              ctx.lineWidth = Math.max(1.2, wireWidth * 0.65);
+              ctx.strokeStyle = "#facc15";
+              ctx.stroke();
+            }
+          }
           if (hasDistinctEnds) {
             const epRadius = Math.max(3.0, wireWidth * 1.3);
             ctx.setLineDash([]);
@@ -2557,12 +2558,24 @@
             if (isRack) {
               const sq = verticalRadius * 1.6;
               ctx.strokeRect(endPxX - sq / 2, endPxY - sq / 2, sq, sq);
+              if (isSelected) {
+                ctx.strokeStyle = "#facc15";
+                ctx.lineWidth = Math.max(1.2, wireWidth * 0.7);
+                ctx.strokeRect(endPxX - sq / 2 - 2, endPxY - sq / 2 - 2, sq + 4, sq + 4);
+              }
             } else {
               ctx.beginPath();
               ctx.arc(endPxX, endPxY, verticalRadius, 0, Math.PI * 2);
               ctx.lineWidth = wireWidth;
               ctx.strokeStyle = routeColor;
               ctx.stroke();
+              if (isSelected) {
+                ctx.beginPath();
+                ctx.arc(endPxX, endPxY, verticalRadius + 2, 0, Math.PI * 2);
+                ctx.strokeStyle = "#facc15";
+                ctx.lineWidth = Math.max(1.2, wireWidth * 0.7);
+                ctx.stroke();
+              }
             }
             ctx.restore();
           }
@@ -3634,7 +3647,16 @@
         lastTapPos = { x: e.clientX, y: e.clientY };
 
         if (isDoubleTap && state.routingPhase === "horizontal" && state.activeWirePoints.length >= 2) {
-          finishHorizontalWireOnly();
+          const lastPt = state.activeWirePoints[state.activeWirePoints.length - 1];
+          const prevPt = state.activeWirePoints[state.activeWirePoints.length - 2];
+          const overlay = document.getElementById("overlayRenderCanvas");
+          const rect = overlay ? overlay.getBoundingClientRect() : { width: 1000, height: 1000 };
+          if (Math.hypot((lastPt.x - prevPt.x) * rect.width, (lastPt.y - prevPt.y) * rect.height) < 12) {
+            state.activeWirePoints.pop();
+          }
+          if (state.activeWirePoints.length >= 2) {
+            finishHorizontalWireOnly();
+          }
           return;
         }
 
@@ -3958,12 +3980,14 @@
         }
       }
 
-      if (e.key === "1") document.querySelector('.tool-btn[data-tool="select"]')?.click();
-      else if (e.key === "2") document.querySelector('.tool-btn[data-tool="count"]')?.click();
-      else if (e.key === "3") document.querySelector('.tool-btn[data-tool="wire"]')?.click();
-      else if (e.key === "4") document.querySelector('.tool-btn[data-tool="riser"]')?.click();
-      else if (e.key === "5") document.querySelector('.tool-btn[data-tool="rack"]')?.click();
-      else if (e.key === "o" || e.key === "O") document.getElementById("btnOrthoLock")?.click();
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "1") document.querySelector('.tool-btn[data-tool="select"]')?.click();
+        else if (e.key === "2") document.querySelector('.tool-btn[data-tool="count"]')?.click();
+        else if (e.key === "3") document.querySelector('.tool-btn[data-tool="wire"]')?.click();
+        else if (e.key === "4") document.querySelector('.tool-btn[data-tool="riser"]')?.click();
+        else if (e.key === "5") document.querySelector('.tool-btn[data-tool="rack"]')?.click();
+        else if (e.key === "o" || e.key === "O") document.getElementById("btnOrthoLock")?.click();
+      }
       else if (e.key === "Delete" || (e.key === "Backspace" && state.routingPhase === "idle")) {
         if (state.checkedItemIds.size > 0) {
           e.preventDefault();
@@ -4207,69 +4231,6 @@
     });
 
     // ==================== 11. HIROISHO SUMMARY, EXCEL (.xlsx) & NON-FLATTEN PDF ====================
-    function getFloorSortRank(floorStr) {
-      const raw = toHalfWidthKatakana(floorStr || "").toUpperCase().replace(/\s+/g, "");
-      if (!raw || raw === "-") return 999999;
-
-      // 1. ชั้นใต้ดิน (เช่น B2F, B1F, 地下1階, BF) -> เรียงจากลึกสุดขึ้นมาหา 1F
-      const basementMatch = raw.match(/^(?:B|地下)(\d+)(?:F|階)?$/) || raw.match(/^(\d+)BF$/);
-      if (basementMatch) {
-        return -Number(basementMatch[1]);
-      }
-      if (raw === "BF" || raw === "B" || raw === "地下") {
-        return -1;
-      }
-
-      // 2. ชั้นดาดฟ้า / Penthouse (เช่น RF, R1F, PH, PH1, 屋上) -> อยู่หลังชั้นบนสุด
-      if (/^(?:RF|R\d*F?|R階|屋上)/.test(raw)) {
-        const rNum = raw.match(/(\d+)/);
-        return 10000 + (rNum ? Number(rNum[1]) : 0);
-      }
-      if (/^(?:PH|塔屋)/.test(raw)) {
-        const pNum = raw.match(/(\d+)/);
-        return 20000 + (pNum ? Number(pNum[1]) : 0);
-      }
-
-      // 3. ชั้นปกติ (เช่น 1F, 2F, 3F, 10F, 1階, 2階) -> เรียงตามเลขชั้น 1, 2, 3...
-      const normalMatch = raw.match(/^(\d+)(?:F|階)?$/);
-      if (normalMatch) {
-        return Number(normalMatch[1]);
-      }
-
-      // 4. กรณีข้อความอื่นๆ ที่มีตัวเลขผสมอยู่
-      const anyNumMatch = raw.match(/(\d+)/);
-      if (anyNumMatch) {
-        return 5000 + Number(anyNumMatch[1]);
-      }
-
-      return 50000;
-    }
-
-    function compareHiroishoRows(a, b, secondaryKeyFn) {
-      // 1. เรียงตามระบบงาน (システム)
-      const sysCmp = String(a.system || "").localeCompare(String(b.system || ""), "ja", { numeric: true });
-      if (sysCmp !== 0) return sysCmp;
-
-      // 2. เรียงตามอาคาร (棟)
-      const bldCmp = String(a.building || "").localeCompare(String(b.building || ""), "ja", { numeric: true });
-      if (bldCmp !== 0) return bldCmp;
-
-      // 3. เรียงตามลำดับชั้น (階): B2F -> B1F -> 1F -> 2F -> 3F ... -> RF
-      const rankA = getFloorSortRank(a.floor);
-      const rankB = getFloorSortRank(b.floor);
-      if (rankA !== rankB) return rankA - rankB;
-
-      const floorStrCmp = String(a.floor || "").localeCompare(String(b.floor || ""), "ja", { numeric: true });
-      if (floorStrCmp !== 0) return floorStrCmp;
-
-      // 4. เรียงตามโซน/พื้นที่ย่อย (区分け)
-      const zoneCmp = String(a.zone || "").localeCompare(String(b.zone || ""), "ja", { numeric: true });
-      if (zoneCmp !== 0) return zoneCmp;
-
-      // 5. เรียงตามชื่อรายการ / ชนิดสาย / ขนาดราง
-      return String(secondaryKeyFn(a) || "").localeCompare(String(secondaryKeyFn(b) || ""), "ja", { numeric: true });
-    }
-
     function buildHiroishoSummaries(systemFilter = "__ALL__") {
       const filteredItems = state.project.items.filter(it => {
         if (systemFilter !== "__ALL__" && it.system !== systemFilter) return false;
@@ -4281,10 +4242,7 @@
       const rackMap = new Map();
 
       for (const it of filteredItems) {
-        const bld = it.area?.building || "";
-        const flr = it.area?.floor || "";
-        const zon = it.area?.zone || "";
-        const areaStr = [bld, flr, zon].filter(Boolean).join("/") || "-";
+        const areaStr = [it.area?.building, it.area?.floor, it.area?.zone].filter(Boolean).join("/") || "-";
 
         if (it.kind === "count") {
           const eq = it.equipment || {};
@@ -4292,9 +4250,6 @@
           if (!countMap.has(key)) {
             countMap.set(key, {
               system: it.system,
-              building: bld,
-              floor: flr,
-              zone: zon,
               areaStr,
               category: eq.category || "-",
               name: eq.name || "-",
@@ -4333,9 +4288,6 @@
           if (!wireMap.has(key)) {
             wireMap.set(key, {
               system: it.system,
-              building: bld,
-              floor: flr,
-              zone: zon,
               sideLabel,
               areaStr,
               wire1TypeLabel,
@@ -4367,9 +4319,6 @@
           if (!rackMap.has(key)) {
             rackMap.set(key, {
               system: it.system,
-              building: bld,
-              floor: flr,
-              zone: zon,
               areaStr,
               rackSpecLabel,
               horizTotal: 0,
@@ -4388,24 +4337,14 @@
         }
       }
 
-      const countRows = [...countMap.values()].sort((a, b) =>
-        compareHiroishoRows(a, b, r => `${r.category}|${r.name}|${r.spec1}|${r.spec2}|${r.spec3}`)
-      );
-
-      const wireRows = [...wireMap.values()].sort((a, b) =>
-        compareHiroishoRows(a, b, r => `${r.sideLabel}|${r.wire1TypeLabel}|${r.wire1SizeLabel}|${r.conduitLabel}`)
-      );
-
-      const rackRows = [...rackMap.values()]
-        .map(r => ({
-          ...r,
-          fittingsText: [...r.fittings.entries()].map(([k, q]) => `${k}x${q}`).join(", ") || "-"
-        }))
-        .sort((a, b) => compareHiroishoRows(a, b, r => r.rackSpecLabel));
+      const rackRows = [...rackMap.values()].map(r => ({
+        ...r,
+        fittingsText: [...r.fittings.entries()].map(([k, q]) => `${k}x${q}`).join(", ") || "-"
+      }));
 
       return {
-        countRows,
-        wireRows,
+        countRows: [...countMap.values()],
+        wireRows: [...wireMap.values()],
         rackRows
       };
     }
@@ -4681,17 +4620,19 @@
                 : getCadLinePattern(it.wiringMethod, it.conduitMethod, pageScaleDenom, 1);
               const dashPt = (cadPat.dash || []).map(d => Math.max(0.4, d * 0.45));
 
-              for (let i = 1; i < it.points.length; i++) {
-                const x1 = it.points[i - 1].x * pw;
-                const y1 = ph - it.points[i - 1].y * ph;
-                const x2 = it.points[i].x * pw;
-                const y2 = ph - it.points[i].y * ph;
-                drawDashedPdfLine(page, x1, y1, x2, y2, lineThickness, pdfColor, 0.80, dashPt);
-              }
-
               const startPt = it.points[0];
               const endPt = it.points[it.points.length - 1];
-              const hasDistinctEnds = Math.hypot((endPt.x - startPt.x) * pw, (endPt.y - startPt.y) * ph) > 1.2;
+              const hasDistinctEnds = it.points.length > 2 || Math.hypot((endPt.x - startPt.x) * pw, (endPt.y - startPt.y) * ph) > 1.2;
+
+              if (hasDistinctEnds) {
+                for (let i = 1; i < it.points.length; i++) {
+                  const x1 = it.points[i - 1].x * pw;
+                  const y1 = ph - it.points[i - 1].y * ph;
+                  const x2 = it.points[i].x * pw;
+                  const y2 = ph - it.points[i].y * ph;
+                  drawDashedPdfLine(page, x1, y1, x2, y2, lineThickness, pdfColor, 0.80, dashPt);
+                }
+              }
               if (hasDistinctEnds) {
                 const epRadiusPt = Math.max(1.4, lineThickness * 1.25);
                 page.drawCircle({
@@ -5284,6 +5225,11 @@
           headers: { Authorization: `Bearer ${token}` }
         });
         if (!res.ok) {
+          if (res.status === 401) {
+            gdriveAccessToken = null;
+            gdriveTokenExpiry = 0;
+            updateGDriveUIState();
+          }
           const errText = await res.text();
           throw new Error(errText || `HTTP ${res.status}`);
         }
@@ -5459,7 +5405,12 @@
       if (customGrp) customGrp.classList.toggle("hidden", aiAssistantState.provider !== "custom");
       if (customInp) customInp.value = aiAssistantState.customEndpoint;
       if (keyInp) keyInp.value = aiAssistantState.apiKey;
-      if (modelInp) modelInp.value = aiAssistantState.model;
+      if (modelInp) {
+        let m = aiAssistantState.model || "";
+        if (aiAssistantState.provider === "gemini" && m.startsWith("google/")) m = m.replace(/^google\//, "");
+        if (aiAssistantState.provider === "openai" && m.startsWith("openai/")) m = m.replace(/^openai\//, "");
+        modelInp.value = m;
+      }
     }
 
     function openAiChatDrawer() {
@@ -6803,9 +6754,6 @@
           if (!val) return;
           if (!state.project.areas[arrKey].includes(val)) {
             state.project.areas[arrKey].push(val);
-            if (arrKey === "floors") {
-              state.project.areas.floors.sort((a, b) => getFloorSortRank(a) - getFloorSortRank(b));
-            }
           }
           state.project.activeArea[activeKey] = val;
           inp.value = "";
@@ -7273,13 +7221,56 @@
       document.getElementById("modalWireMasterDb").addEventListener("click", handleDbItemAction);
       document.getElementById("modalRackMasterDb").addEventListener("click", handleDbItemAction);
 
-      document.getElementById("selectWiringMethod").addEventListener("change", updateConduitAutoDefaults);
-      document.getElementById("selectConduitMethod").addEventListener("change", updateConduitAutoDefaults);
-      document.getElementById("selectConduitType").addEventListener("change", updateConduitAutoDefaults);
-      document.getElementById("inputConduitCount").addEventListener("change", updateConduitAutoDefaults);
-      document.getElementById("selectWireType").addEventListener("change", renderConfirmedWirePresetBox);
-      document.getElementById("selectWireSize").addEventListener("change", renderConfirmedWirePresetBox);
-      document.getElementById("inputWireCount").addEventListener("change", renderConfirmedWirePresetBox);
+      const syncActivePresetIfConfirmed = () => {
+        if (!state.confirmedWirePreset) return;
+        const wt = document.getElementById("selectWireType")?.value || state.confirmedWirePreset.wireType;
+        const ws = document.getElementById("selectWireSize")?.value || state.confirmedWirePreset.wireSize;
+        const wc = Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10) || 1);
+        const wm = document.getElementById("selectWiringMethod")?.value || "ｺ";
+        const cond = snapshotConduitFromForm(wm);
+        state.confirmedWirePreset = {
+          wireType: wt,
+          wireSize: ws,
+          wireCount: wc,
+          wiringMethod: wm,
+          conduitMethod: cond.conduitMethod,
+          conduitType: cond.conduitType,
+          conduitCount: cond.conduitCount
+        };
+      };
+
+      document.getElementById("selectWiringMethod").addEventListener("change", () => {
+        updateConduitAutoDefaults();
+        syncActivePresetIfConfirmed();
+        renderConfirmedWirePresetBox();
+      });
+      document.getElementById("selectConduitMethod").addEventListener("change", () => {
+        updateConduitAutoDefaults();
+        syncActivePresetIfConfirmed();
+        renderConfirmedWirePresetBox();
+      });
+      document.getElementById("selectConduitType").addEventListener("change", () => {
+        updateConduitAutoDefaults();
+        syncActivePresetIfConfirmed();
+        renderConfirmedWirePresetBox();
+      });
+      document.getElementById("inputConduitCount").addEventListener("change", () => {
+        updateConduitAutoDefaults();
+        syncActivePresetIfConfirmed();
+        renderConfirmedWirePresetBox();
+      });
+      document.getElementById("selectWireType").addEventListener("change", () => {
+        syncActivePresetIfConfirmed();
+        renderConfirmedWirePresetBox();
+      });
+      document.getElementById("selectWireSize").addEventListener("change", () => {
+        syncActivePresetIfConfirmed();
+        renderConfirmedWirePresetBox();
+      });
+      document.getElementById("inputWireCount").addEventListener("change", () => {
+        syncActivePresetIfConfirmed();
+        renderConfirmedWirePresetBox();
+      });
 
       document.getElementById("btnOpenHiroisho").addEventListener("click", openHiroishoModal);
       document.getElementById("btnCloseHiroisho").addEventListener("click", () => {
@@ -7496,6 +7487,25 @@
         applyCanvasTransform();
       });
       document.getElementById("btnZoomFit").addEventListener("click", fitCanvasToViewport);
+
+      // Enter key convenience for quick input fields
+      const bindEnterClick = (inpId, btnId) => {
+        document.getElementById(inpId)?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            document.getElementById(btnId)?.click();
+          }
+        });
+      };
+      bindEnterClick("newSystemNameInput", "btnAddNewSystemTag");
+      bindEnterClick("inputAddSystemLater", "btnAddSystemLater");
+      bindEnterClick("inputNewBuilding", "btnAddBuilding");
+      bindEnterClick("inputNewFloor", "btnAddFloor");
+      bindEnterClick("inputNewZone", "btnAddZone");
+      bindEnterClick("inputNewRackSpecDb", "btnSaveRackSpecDb");
+      bindEnterClick("inputNewRackFittingDb", "btnSaveRackFittingDb");
+      bindEnterClick("joinRoomCodeInput", "btnJoinRoom");
+      bindEnterClick("startupJoinRoomCodeInput", "btnStartupJoinRoom");
     }
 
     // ==================== 15. APPLICATION BOOTSTRAP ====================
@@ -7520,6 +7530,12 @@
         document.getElementById("startupJoinRoomCodeInput").value = cleanRoomCode;
         document.getElementById("joinRoomCodeInput").value = cleanRoomCode;
       }
+
+      window.addEventListener("resize", () => {
+        if (getActivePdf()) {
+          applyCanvasTransform();
+        }
+      });
 
       initFirebase();
     })();
