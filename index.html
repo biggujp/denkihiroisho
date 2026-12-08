@@ -4291,18 +4291,19 @@
           const bundle = getFullWireBundleSpecs(it);
           const w1 = bundle[0] || { wireType: "VV-F", wireSize: "1.6-2C", wireCount: 1 };
           const w2 = bundle[1] || null;
-          const wire1TypeLabel = `${w1.wireType}${w1.wireCount > 1 ? `x${w1.wireCount}` : ""}`;
-          const wire2TypeLabel = w2 ? `${w2.wireType}${w2.wireCount > 1 ? `x${w2.wireCount}` : ""}` : "-";
-          const wire2SizeLabel = w2 ? w2.wireSize : "-";
+          const wire1TypeLabel = w1.wireType;
+          const wire1SizeLabel = `${w1.wireSize}${w1.wireCount > 1 ? `x${w1.wireCount}` : ""}`;
+          const wire2TypeLabel = w2 ? w2.wireType : "-";
+          const wire2SizeLabel = w2 ? `${w2.wireSize}${w2.wireCount > 1 ? `x${w2.wireCount}` : ""}` : "-";
 
-          const key = `${it.system}||${sideLabel}||${areaStr}||${wire1TypeLabel}||${w1.wireSize}||${wire2TypeLabel}||${wire2SizeLabel}||${conduitLabel}||${methodLabel}`;
+          const key = `${it.system}||${sideLabel}||${areaStr}||${wire1TypeLabel}||${wire1SizeLabel}||${wire2TypeLabel}||${wire2SizeLabel}||${conduitLabel}||${methodLabel}`;
           if (!wireMap.has(key)) {
             wireMap.set(key, {
               system: it.system,
               sideLabel,
               areaStr,
               wire1TypeLabel,
-              wire1SizeLabel: w1.wireSize,
+              wire1SizeLabel,
               wire2TypeLabel,
               wire2SizeLabel,
               conduitLabel,
@@ -7440,29 +7441,54 @@
       document.getElementById("modalWireMasterDb").addEventListener("click", handleDbItemAction);
       document.getElementById("modalRackMasterDb").addEventListener("click", handleDbItemAction);
 
+      const syncActivePresetIfConfirmed = () => {
+        if (!state.confirmedWirePreset) return;
+        const wt = document.getElementById("selectWireType")?.value || state.confirmedWirePreset.wireType;
+        const ws = document.getElementById("selectWireSize")?.value || state.confirmedWirePreset.wireSize;
+        const wc = Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10) || 1);
+        const wm = document.getElementById("selectWiringMethod")?.value || "ｺ";
+        const cond = snapshotConduitFromForm(wm);
+        state.confirmedWirePreset = {
+          wireType: wt,
+          wireSize: ws,
+          wireCount: wc,
+          wiringMethod: wm,
+          conduitMethod: cond.conduitMethod,
+          conduitType: cond.conduitType,
+          conduitCount: cond.conduitCount
+        };
+      };
+
       document.getElementById("selectWiringMethod").addEventListener("change", () => {
         updateConduitAutoDefaults();
+        syncActivePresetIfConfirmed();
         renderConfirmedWirePresetBox();
       });
       document.getElementById("selectConduitMethod").addEventListener("change", () => {
         updateConduitAutoDefaults();
+        syncActivePresetIfConfirmed();
         renderConfirmedWirePresetBox();
       });
       document.getElementById("selectConduitType").addEventListener("change", () => {
         updateConduitAutoDefaults();
+        syncActivePresetIfConfirmed();
         renderConfirmedWirePresetBox();
       });
       document.getElementById("inputConduitCount").addEventListener("change", () => {
         updateConduitAutoDefaults();
+        syncActivePresetIfConfirmed();
         renderConfirmedWirePresetBox();
       });
       document.getElementById("selectWireType").addEventListener("change", () => {
+        syncActivePresetIfConfirmed();
         renderConfirmedWirePresetBox();
       });
       document.getElementById("selectWireSize").addEventListener("change", () => {
+        syncActivePresetIfConfirmed();
         renderConfirmedWirePresetBox();
       });
       document.getElementById("inputWireCount").addEventListener("change", () => {
+        syncActivePresetIfConfirmed();
         renderConfirmedWirePresetBox();
       });
 
