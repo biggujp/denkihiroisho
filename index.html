@@ -115,7 +115,12 @@
       <button id="btnOrthoLock" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700" title="ล็อกเส้นตรงตั้งฉาก 0°/90° (คีย์ลัด: O หรือกด Shift ค้าง)">
         <span>📐</span><span class="hidden lg:inline">Ortho: ปิด</span>
       </button>
-      <button id="btnPalmRejection" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700" title="โหมดกันฝ่ามือ (Apple Pencil / S Pen)">
+      <div class="flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5" title="เลือกโหมดอินพุต: อัตโนมัติ / โหมดเมาส์ / โหมดปากกา (Apple Pencil, Huawei M-Pencil, S Pen)">
+        <button type="button" data-inputmode="auto" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold bg-sky-500 text-slate-950" title="สลับอัตโนมัติตามอุปกรณ์ (เมาส์ / ปากกา)">อัตโนมัติ</button>
+        <button type="button" data-inputmode="mouse" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold text-slate-300 hover:bg-slate-700" title="โหมดเมาส์ (แสดงเส้นเล็ง CAD Crosshair)">🖱️ เมาส์</button>
+        <button type="button" data-inputmode="pen" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold text-slate-300 hover:bg-slate-700" title="โหมดปากกา (Apple Pencil / Huawei M-Pencil / S Pen — ไม่ซ่อนเคอร์เซอร์เมาส์ และกันฝ่ามืออัตโนมัติ)">✒️ ปากกา</button>
+      </div>
+      <button id="btnPalmRejection" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700" title="โหมดกันฝ่ามือ (Apple Pencil / Huawei M-Pencil / S Pen)">
         <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i>
         <span class="hidden lg:inline">กันฝ่ามือ: ปิด</span>
       </button>
@@ -1356,6 +1361,8 @@
       rackInitialMode: "horizontal",
       orthoLock: false,
       shiftKeyDown: false,
+      inputMode: localStorage.getItem("hiroisho_input_mode") || "auto",
+      lastPointerType: "mouse",
       palmRejection: false,
       calibrating2Pt: false,
       calibPoints: [],
@@ -3034,8 +3041,46 @@
       return true;
     }
 
+    const activePointers = new Map();
+    let initialPinchDist = 0;
+    let initialPinchZoom = 1;
+    let lastPanCenter = null;
+    let lastTapTime = 0;
+    let lastTapPos = null;
+    let lastStylusActivityTime = 0;
+
+    function isStylusModeActive() {
+      if (state.inputMode === "pen") return true;
+      if (state.inputMode === "mouse") return false;
+      return state.lastPointerType === "pen" || (Date.now() - lastStylusActivityTime < 2500);
+    }
+
+    function syncInputModeUI() {
+      document.querySelectorAll(".input-mode-btn").forEach(btn => {
+        const isSelected = btn.dataset.inputmode === state.inputMode;
+        btn.className = isSelected
+          ? "input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold bg-sky-500 text-slate-950"
+          : "input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold text-slate-300 hover:bg-slate-700";
+      });
+      const palmBtn = document.getElementById("btnPalmRejection");
+      if (palmBtn) {
+        const effectivePalm = state.palmRejection || state.inputMode === "pen";
+        palmBtn.className = effectivePalm
+          ? "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-emerald-500 text-slate-950 border border-emerald-400"
+          : "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700";
+        const span = palmBtn.querySelector("span.hidden");
+        if (span) {
+          span.textContent = state.inputMode === "pen"
+            ? "กันฝ่ามือ: อัตโนมัติ (ปากกา)"
+            : (state.palmRejection ? "กันฝ่ามือ: เปิด" : "กันฝ่ามือ: ปิด");
+        }
+      }
+    }
+
     function isCadCrosshairToolActive() {
       if (isAnyModalOpen()) return false;
+      // ในโหมดปากกา (Apple Pencil / Huawei M-Pencil / S Pen) ไม่แสดงเส้นเล็ง Crosshair และไม่ซ่อนเคอร์เซอร์เมาส์
+      if (isStylusModeActive()) return false;
       const hasPdf = Boolean(getActivePdf());
       if (!hasPdf) return false;
       return state.tool === "count" || state.tool === "wire" || state.tool === "riser" || state.tool === "rack" || state.calibrating2Pt || Boolean(state.aiRegionMode);
@@ -3059,6 +3104,7 @@
         return;
       }
       if (!cadCrosshairOverlayEl || !isCadCrosshairToolActive()) {
+        workspaceEl.classList.remove("cad-crosshair-active");
         setHudHoverState(false);
         if (cadCrosshairOverlayEl) cadCrosshairOverlayEl.classList.add("hidden");
         return;
@@ -3114,7 +3160,19 @@
     }
 
     document.addEventListener("pointermove", (e) => {
-      if (e.pointerType === "mouse" || e.pointerType === "pen") {
+      if (e.pointerType === "pen") {
+        lastStylusActivityTime = Date.now();
+        if (state.lastPointerType !== "pen") {
+          state.lastPointerType = "pen";
+          updateCadCrosshairMode();
+        }
+        return;
+      }
+      if (e.pointerType === "mouse") {
+        if (state.lastPointerType !== "mouse") {
+          state.lastPointerType = "mouse";
+          updateCadCrosshairMode();
+        }
         lastKnownPointerClient = { x: e.clientX, y: e.clientY };
         if (isAnyModalOpen()) {
           forceRestoreCursorForModals();
@@ -3132,14 +3190,6 @@
         }
       }
     }, true);
-
-    const activePointers = new Map();
-    let initialPinchDist = 0;
-    let initialPinchZoom = 1;
-    let lastPanCenter = null;
-    let lastTapTime = 0;
-    let lastTapPos = null;
-    let lastStylusActivityTime = 0;
 
     [wireFloatingBarEl, zoomHudBarEl, document.getElementById('btnCancelAiRegion')].forEach(el => {
       if (!el) return;
@@ -3168,10 +3218,10 @@
 
     function isTouchBlockedByPalmGuard(e) {
       if (e.pointerType !== "touch") return false;
-      if (state.palmRejection) {
+      if (state.inputMode === "pen" || state.palmRejection) {
         return activePointers.size < 2;
       }
-      if (Date.now() - lastStylusActivityTime < 1200 && activePointers.size < 2) {
+      if (Date.now() - lastStylusActivityTime < 2500 && activePointers.size < 2) {
         return true;
       }
       return false;
@@ -3441,11 +3491,16 @@
         setHudHoverState(true);
         return;
       }
-      if (isCadCrosshairToolActive()) {
-        updateCadCrosshairPosition(e.clientX, e.clientY);
-      }
       if (e.pointerType === "pen") {
         lastStylusActivityTime = Date.now();
+        state.lastPointerType = "pen";
+        updateCadCrosshairMode();
+      } else if (e.pointerType === "mouse") {
+        state.lastPointerType = "mouse";
+        updateCadCrosshairMode();
+      }
+      if (isCadCrosshairToolActive()) {
+        updateCadCrosshairPosition(e.clientX, e.clientY);
       }
       if (e.pointerType === "touch") {
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
@@ -4291,18 +4346,19 @@
           const bundle = getFullWireBundleSpecs(it);
           const w1 = bundle[0] || { wireType: "VV-F", wireSize: "1.6-2C", wireCount: 1 };
           const w2 = bundle[1] || null;
-          const wire1TypeLabel = `${w1.wireType}${w1.wireCount > 1 ? `x${w1.wireCount}` : ""}`;
-          const wire2TypeLabel = w2 ? `${w2.wireType}${w2.wireCount > 1 ? `x${w2.wireCount}` : ""}` : "-";
-          const wire2SizeLabel = w2 ? w2.wireSize : "-";
+          const wire1TypeLabel = w1.wireType;
+          const wire1SizeLabel = `${w1.wireSize}${w1.wireCount > 1 ? `x${w1.wireCount}` : ""}`;
+          const wire2TypeLabel = w2 ? w2.wireType : "-";
+          const wire2SizeLabel = w2 ? `${w2.wireSize}${w2.wireCount > 1 ? `x${w2.wireCount}` : ""}` : "-";
 
-          const key = `${it.system}||${sideLabel}||${areaStr}||${wire1TypeLabel}||${w1.wireSize}||${wire2TypeLabel}||${wire2SizeLabel}||${conduitLabel}||${methodLabel}`;
+          const key = `${it.system}||${sideLabel}||${areaStr}||${wire1TypeLabel}||${wire1SizeLabel}||${wire2TypeLabel}||${wire2SizeLabel}||${conduitLabel}||${methodLabel}`;
           if (!wireMap.has(key)) {
             wireMap.set(key, {
               system: it.system,
               sideLabel,
               areaStr,
               wire1TypeLabel,
-              wire1SizeLabel: w1.wireSize,
+              wire1SizeLabel,
               wire2TypeLabel,
               wire2SizeLabel,
               conduitLabel,
@@ -6666,14 +6722,28 @@
         if (state.routingPhase === "horizontal" && state.activeWirePoints.length > 0) renderOverlay();
       });
 
+      document.querySelectorAll(".input-mode-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.inputMode = btn.dataset.inputmode;
+          localStorage.setItem("hiroisho_input_mode", state.inputMode);
+          syncInputModeUI();
+          updateCadCrosshairMode();
+          const modeLabels = {
+            auto: "โหมดอินพุต: อัตโนมัติ (สลับเมาส์/ปากกาอัตโนมัติ)",
+            mouse: "โหมดเมาส์: เปิดใช้งานเส้นเล็ง CAD Crosshair",
+            pen: "โหมดปากกา (Apple Pencil / Huawei M-Pencil / S Pen): ไม่ซ่อนเคอร์เซอร์และกันฝ่ามืออัตโนมัติ"
+          };
+          showToast(modeLabels[state.inputMode] || "เปลี่ยนโหมดอินพุตแล้ว", "info");
+        });
+      });
+
       document.getElementById("btnPalmRejection").addEventListener("click", () => {
+        if (state.inputMode === "pen") {
+          showToast("โหมดปากกาเปิดระบบกันฝ่ามืออัตโนมัติอยู่แล้ว (รับเฉพาะหัวปากกา / 2 นิ้วซูม)", "info");
+          return;
+        }
         state.palmRejection = !state.palmRejection;
-        const btn = document.getElementById("btnPalmRejection");
-        btn.className = state.palmRejection
-          ? "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-emerald-500 text-slate-950 border border-emerald-400"
-          : "px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700";
-        const span = btn.querySelector("span.hidden");
-        if (span) span.textContent = state.palmRejection ? "กันฝ่ามือ: เปิด" : "กันฝ่ามือ: ปิด";
+        syncInputModeUI();
         showToast(state.palmRejection ? "เปิดโหมดกันฝ่ามือ (รับเฉพาะปากกา / 2 นิ้วซูม)" : "ปิดโหมดกันฝ่ามือแล้ว", "info");
       });
 
@@ -7440,55 +7510,17 @@
       document.getElementById("modalWireMasterDb").addEventListener("click", handleDbItemAction);
       document.getElementById("modalRackMasterDb").addEventListener("click", handleDbItemAction);
 
-      const syncActivePresetIfConfirmed = () => {
-        if (!state.confirmedWirePreset) return;
-        const wt = document.getElementById("selectWireType")?.value || state.confirmedWirePreset.wireType;
-        const ws = document.getElementById("selectWireSize")?.value || state.confirmedWirePreset.wireSize;
-        const wc = Math.max(1, parseInt(document.getElementById("inputWireCount")?.value || "1", 10) || 1);
-        const wm = document.getElementById("selectWiringMethod")?.value || "ｺ";
-        const cond = snapshotConduitFromForm(wm);
-        state.confirmedWirePreset = {
-          wireType: wt,
-          wireSize: ws,
-          wireCount: wc,
-          wiringMethod: wm,
-          conduitMethod: cond.conduitMethod,
-          conduitType: cond.conduitType,
-          conduitCount: cond.conduitCount
-        };
-      };
-
       document.getElementById("selectWiringMethod").addEventListener("change", () => {
         updateConduitAutoDefaults();
-        syncActivePresetIfConfirmed();
-        renderConfirmedWirePresetBox();
       });
       document.getElementById("selectConduitMethod").addEventListener("change", () => {
         updateConduitAutoDefaults();
-        syncActivePresetIfConfirmed();
-        renderConfirmedWirePresetBox();
       });
       document.getElementById("selectConduitType").addEventListener("change", () => {
         updateConduitAutoDefaults();
-        syncActivePresetIfConfirmed();
-        renderConfirmedWirePresetBox();
       });
       document.getElementById("inputConduitCount").addEventListener("change", () => {
         updateConduitAutoDefaults();
-        syncActivePresetIfConfirmed();
-        renderConfirmedWirePresetBox();
-      });
-      document.getElementById("selectWireType").addEventListener("change", () => {
-        syncActivePresetIfConfirmed();
-        renderConfirmedWirePresetBox();
-      });
-      document.getElementById("selectWireSize").addEventListener("change", () => {
-        syncActivePresetIfConfirmed();
-        renderConfirmedWirePresetBox();
-      });
-      document.getElementById("inputWireCount").addEventListener("change", () => {
-        syncActivePresetIfConfirmed();
-        renderConfirmedWirePresetBox();
       });
 
       document.getElementById("btnOpenHiroisho").addEventListener("click", openHiroishoModal);
@@ -7743,6 +7775,7 @@
     // ==================== 15. APPLICATION BOOTSTRAP ====================
     (async function bootstrap() {
       lucide.createIcons();
+      syncInputModeUI();
       renderFavoriteColors();
       renderDraftSystemChips();
       loadLocalMasterDb();
