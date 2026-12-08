@@ -4291,19 +4291,18 @@
           const bundle = getFullWireBundleSpecs(it);
           const w1 = bundle[0] || { wireType: "VV-F", wireSize: "1.6-2C", wireCount: 1 };
           const w2 = bundle[1] || null;
-          const wire1TypeLabel = w1.wireType;
-          const wire1SizeLabel = `${w1.wireSize}${w1.wireCount > 1 ? `x${w1.wireCount}` : ""}`;
-          const wire2TypeLabel = w2 ? w2.wireType : "-";
-          const wire2SizeLabel = w2 ? `${w2.wireSize}${w2.wireCount > 1 ? `x${w2.wireCount}` : ""}` : "-";
+          const wire1TypeLabel = `${w1.wireType}${w1.wireCount > 1 ? `x${w1.wireCount}` : ""}`;
+          const wire2TypeLabel = w2 ? `${w2.wireType}${w2.wireCount > 1 ? `x${w2.wireCount}` : ""}` : "-";
+          const wire2SizeLabel = w2 ? w2.wireSize : "-";
 
-          const key = `${it.system}||${sideLabel}||${areaStr}||${wire1TypeLabel}||${wire1SizeLabel}||${wire2TypeLabel}||${wire2SizeLabel}||${conduitLabel}||${methodLabel}`;
+          const key = `${it.system}||${sideLabel}||${areaStr}||${wire1TypeLabel}||${w1.wireSize}||${wire2TypeLabel}||${wire2SizeLabel}||${conduitLabel}||${methodLabel}`;
           if (!wireMap.has(key)) {
             wireMap.set(key, {
               system: it.system,
               sideLabel,
               areaStr,
               wire1TypeLabel,
-              wire1SizeLabel,
+              wire1SizeLabel: w1.wireSize,
               wire2TypeLabel,
               wire2SizeLabel,
               conduitLabel,
