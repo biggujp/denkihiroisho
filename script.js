@@ -5266,7 +5266,87 @@ function appendAiMessage(role, text, images = []) {
 }
 
 // Capture cropped image; if box.polygon exists, dim outside polygon so AI focuses strictly inside the free-form zone
-function captureBlueprintCropDataUrl(box = null, maxSidePx = 2200) {
+function drawCoordinateGridForAi(ctx, outW, outH) {
+  ctx.save();
+  const step = 0.1;
+  ctx.font = "bold 11px monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (let i = 1; i <= 9; i++) {
+    const t = +(i * step).toFixed(1);
+    const gx = Math.round(t * outW);
+    const gy = Math.round(t * outH);
+
+    // Subtle dashed grid lines
+    ctx.strokeStyle = "rgba(14, 116, 144, 0.18)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, outH);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(outW, gy);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+
+    // Top & bottom X coordinate labels
+    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+    ctx.fillRect(gx - 15, 2, 30, 14);
+    ctx.fillRect(gx - 15, outH - 16, 30, 14);
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillText(t.toFixed(1), gx, 9);
+    ctx.fillText(t.toFixed(1), gx, outH - 9);
+
+    // Left & right Y coordinate labels
+    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+    ctx.fillRect(2, gy - 7, 28, 14);
+    ctx.fillRect(outW - 30, gy - 7, 28, 14);
+    ctx.fillStyle = "#f472b6";
+    ctx.fillText(t.toFixed(1), 16, gy);
+    ctx.fillText(t.toFixed(1), outW - 16, gy);
+  }
+  ctx.restore();
+}
+
+function resolveNormalizedPointFromAi(pt, box) {
+  let rx = Number(pt?.x);
+  let ry = Number(pt?.y);
+  if (Array.isArray(pt?.bbox) && pt.bbox.length === 4) {
+    const ymin = Number(pt.bbox[0]);
+    const xmin = Number(pt.bbox[1]);
+    const ymax = Number(pt.bbox[2]);
+    const xmax = Number(pt.bbox[3]);
+    if (![ymin, xmin, ymax, xmax].some(Number.isNaN)) {
+      rx = (xmin + xmax) * 0.5;
+      ry = (ymin + ymax) * 0.5;
+    }
+  }
+  if (Number.isNaN(rx) || Number.isNaN(ry) || rx < 0 || rx > 1 || ry < 0 || ry > 1) return null;
+
+  const globalX = box ? (box.xMin + rx * (box.xMax - box.xMin)) : rx;
+  const globalY = box ? (box.yMin + ry * (box.yMax - box.yMin)) : ry;
+  return {
+    x: Math.min(0.999, Math.max(0.001, globalX)),
+    y: Math.min(0.999, Math.max(0.001, globalY))
+  };
+}
+
+function dedupeNearbyPoints(points, minDist = 0.006) {
+  const accepted = [];
+  for (const p of points) {
+    const tooClose = accepted.some(q => Math.hypot(p.x - q.x, p.y - q.y) < minDist);
+    if (!tooClose) accepted.push(p);
+  }
+  return accepted;
+}
+
+function captureBlueprintCropDataUrl(box = null, maxSidePx = 3600, withGrid = false) {
   const pdfCanvas = document.getElementById("pdfRenderCanvas");
   if (!pdfCanvas || !pdfCanvas.width || !pdfCanvas.height) return null;
 
@@ -5318,7 +5398,11 @@ function captureBlueprintCropDataUrl(box = null, maxSidePx = 2200) {
     ctx.restore();
   }
 
-  return tmp.toDataURL("image/jpeg", 0.90);
+  if (withGrid) {
+    drawCoordinateGridForAi(ctx, outW, outH);
+  }
+
+  return tmp.toDataURL("image/jpeg", 0.95);
 }
 
 async function callMultiProviderVisionApi(contentParts, maxTokens = 8192, expectJson = false) {
@@ -5556,7 +5640,7 @@ async function runAiAutoCount(box = null) {
   const eqDesc = [eq.category, eq.name, eq.spec1, eq.spec2, eq.spec3].filter(Boolean).join(" / ");
   const perClick = Math.max(1, parseInt(document.getElementById("inputCountPerClick")?.value || "1", 10) || 1);
 
-  const imgDataUrl = captureBlueprintCropDataUrl(box, 2200);
+  const imgDataUrl = captureBlueprintCropDataUrl(box, 3600, true);
   if (!imgDataUrl) return;
 
   aiAssistantState.isBusy = true;
@@ -5574,7 +5658,7 @@ async function runAiAutoCount(box = null) {
     if (aiAssistantState.legendRefDataUrl) {
       contentParts.push({
         type: "text",
-        text: `Reference Legend Symbol Image (use this visual symbol style to match "${eqDesc}" on the blueprint):`
+        text: `Reference Legend Symbol Image (match the EXACT visual symbol shape & markings for "${eqDesc}" on the blueprint):`
       });
       contentParts.push({
         type: "image_url",
@@ -5584,13 +5668,14 @@ async function runAiAutoCount(box = null) {
     contentParts.push({
       type: "text",
       text: `You are an expert Japanese electrical CAD blueprint takeoff engineer.
-Locate ALL occurrences of the electrical equipment "${eqDesc}" in the following blueprint image.
+Locate ALL occurrences of the electrical equipment "${eqDesc}" in the following blueprint image (which includes a 0.1-to-0.9 coordinate grid for exact positioning).
 ${zoneRule}
-Return ONLY a strict JSON object with normalized center coordinates (0.0000 to 1.0000 relative to the provided blueprint image, where top-left is 0,0 and bottom-right is 1,1):
-{"points":[{"x":0.1234,"y":0.5678}],"note":"brief explanation"}
+Return ONLY a strict JSON object with normalized center coordinates (0.000 to 1.000 relative to the provided blueprint image, where top-left is 0,0 and bottom-right is 1,1):
+{"points":[{"x":0.123,"y":0.567}],"note":"brief explanation"}
 Rules:
-- Be extremely accurate with the center (x, y) of each symbol.
-- Do not double-count labels or text; mark the symbol center once per device.
+- Match ONLY symbols whose visual geometry (shape, inner marks, lines) matches "${eqDesc}". Do NOT confuse similar-looking but different symbols.
+- Use the 0.1..0.9 grid lines to place (x, y) right at the CENTER of the symbol graphic itself—NOT on floating text labels or wire numbers.
+- Count each physical symbol ONCE.
 - If none are found, return {"points":[],"note":"not found"}.`
     });
     contentParts.push({
@@ -5602,24 +5687,18 @@ Rules:
     const parsed = extractJsonFromAiResponse(rawReply);
     const rawPoints = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.points) ? parsed.points : []);
 
-    const addedIds = [];
-    if (rawPoints.length > 0) pushUndoSnapshot(`AI นับ ${eq.name}`);
+    const resolvedPts = [];
     for (const pt of rawPoints) {
-      const rx = Number(pt.x);
-      const ry = Number(pt.y);
-      if (Number.isNaN(rx) || Number.isNaN(ry) || rx < 0 || rx > 1 || ry < 0 || ry > 1) continue;
+      const normPt = resolveNormalizedPointFromAi(pt, box);
+      if (!normPt) continue;
+      if (box?.polygon && !isPointInPolygonNorm(normPt, box.polygon)) continue;
+      resolvedPts.push(normPt);
+    }
+    const cleanPts = dedupeNearbyPoints(resolvedPts, 0.006);
 
-      const globalX = box ? (box.xMin + rx * (box.xMax - box.xMin)) : rx;
-      const globalY = box ? (box.yMin + ry * (box.yMax - box.yMin)) : ry;
-      const normPt = {
-        x: Math.min(0.999, Math.max(0.001, globalX)),
-        y: Math.min(0.999, Math.max(0.001, globalY))
-      };
-
-      // Strict polygon filter if user drew a free-form polygon / lasso
-      if (box?.polygon && !isPointInPolygonNorm(normPt, box.polygon)) {
-        continue;
-      }
+    const addedIds = [];
+    if (cleanPts.length > 0) pushUndoSnapshot(`AI นับ ${eq.name}`);
+    for (const normPt of cleanPts) {
 
       const newItem = {
         id: `aicnt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -5674,7 +5753,7 @@ async function runAiAutoCountAllFromLegend(box = null) {
   }
   if (aiAssistantState.isBusy) return;
 
-  const imgDataUrl = captureBlueprintCropDataUrl(box, 2200);
+  const imgDataUrl = captureBlueprintCropDataUrl(box, 3600, true);
   if (!imgDataUrl) return;
 
   const perClick = Math.max(1, parseInt(document.getElementById("inputCountPerClick")?.value || "1", 10) || 1);
@@ -5690,15 +5769,25 @@ async function runAiAutoCountAllFromLegend(box = null) {
       ? "CRITICAL ZONE RULE: The target blueprint image has a purple boundary outline with darkened exterior. ONLY detect symbols located INSIDE the bright unmasked polygon boundary. Ignore anything in the darkened outer area."
       : "Detect all matching equipment symbols inside the target blueprint image.";
 
+    const scannedEquipList = Array.isArray(aiAssistantState.scannedLegendItems?.equipment)
+      ? aiAssistantState.scannedLegendItems.equipment
+      : [];
+    const scannedHint = scannedEquipList.length > 0
+      ? `Previously scanned legend items (use these exact names/specs when matching):
+${scannedEquipList.map((e, i) => `${i + 1}. [${e.category || "照明器具"}] ${e.name} ${[e.spec1, e.spec2, e.spec3].filter(Boolean).join(" / ")}`).join("
+")}
+`
+      : "";
+
     const contentParts = [
       {
         type: "text",
         text: `You are an expert Japanese electrical CAD blueprint takeoff engineer.
-IMAGE 1 below is the LEGEND REFERENCE IMAGE showing multiple electrical equipment symbols and their names/specifications.
-IMAGE 2 below is the TARGET BLUEPRINT AREA where you must find and count ALL equipment types shown in Image 1.
-${zoneRule}
+IMAGE 1 below is the LEGEND REFERENCE IMAGE showing equipment symbols paired with their names/specifications.
+IMAGE 2 below is the TARGET BLUEPRINT AREA (with a 0.1-to-0.9 coordinate grid) where you must find and count ALL equipment types shown in Image 1.
+${scannedHint}${zoneRule}
 
-Analyze Image 1 (Legend), identify every distinct electrical equipment symbol in Image 1, and find EVERY occurrence of each symbol in Image 2.
+Carefully inspect each symbol in Image 1 (exact outer shape, inner cross/dot/slash/hatch/letters), then scan Image 2 systematically across the 0.1..0.9 grid to find EVERY matching symbol.
 Return ONLY a strict JSON object in this format:
 {
   "groups": [
@@ -5708,15 +5797,16 @@ Return ONLY a strict JSON object in this format:
       "spec1": "LED100W",
       "spec2": "",
       "spec3": "",
-      "points": [{"x": 0.1234, "y": 0.5678}]
+      "points": [{"x": 0.123, "y": 0.567}]
     }
   ],
-  "note": "brief summary"
+  "note": "brief summary of symbol shapes & counts per grid area"
 }
 Rules:
 - Convert Japanese katakana to half-width katakana (半角カタカナ) where appropriate.
-- Coordinates (x, y) must be normalized numbers rounded to 3 decimal places (0.000 to 1.000) relative to Image 2.
-- Group points strictly by their exact equipment type from the Legend.
+- Coordinates (x, y) must be normalized numbers (0.000 to 1.000) relative to Image 2, aligned using the 0.1..0.9 grid lines and placed directly on the CENTER of the symbol mark (NOT on text labels or wire callouts).
+- Strictly separate visually distinct symbols into separate groups; do NOT group different symbol shapes together.
+- Do not double-count the same symbol twice.
 - Output strictly valid RFC-8259 JSON with no trailing commas, no comments, and no markdown fences.`
       },
       {
@@ -5773,22 +5863,16 @@ Rules:
       const autoColor = AI_AUTO_PALETTE[gIdx % AI_AUTO_PALETTE.length];
       let grpPlaced = 0;
 
+      const resolvedGroupPts = [];
       for (const pt of (Array.isArray(grp.points) ? grp.points : [])) {
-        const rx = Number(pt.x);
-        const ry = Number(pt.y);
-        if (Number.isNaN(rx) || Number.isNaN(ry) || rx < 0 || rx > 1 || ry < 0 || ry > 1) continue;
+        const normPt = resolveNormalizedPointFromAi(pt, box);
+        if (!normPt) continue;
+        if (box?.polygon && !isPointInPolygonNorm(normPt, box.polygon)) continue;
+        resolvedGroupPts.push(normPt);
+      }
+      const cleanGroupPts = dedupeNearbyPoints(resolvedGroupPts, 0.006);
 
-        const globalX = box ? (box.xMin + rx * (box.xMax - box.xMin)) : rx;
-        const globalY = box ? (box.yMin + ry * (box.yMax - box.yMin)) : ry;
-        const normPt = {
-          x: Math.min(0.999, Math.max(0.001, globalX)),
-          y: Math.min(0.999, Math.max(0.001, globalY))
-        };
-
-        // Strict polygon filter if free-form polygon / lasso zone
-        if (box?.polygon && !isPointInPolygonNorm(normPt, box.polygon)) {
-          continue;
-        }
+      for (const normPt of cleanGroupPts) {
 
         const newItem = {
           id: `aicnt_${Date.now()}_${gIdx}_${Math.random().toString(36).slice(2, 7)}`,
