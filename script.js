@@ -5321,7 +5321,7 @@ function captureBlueprintCropDataUrl(box = null, maxSidePx = 2200) {
   return tmp.toDataURL("image/jpeg", 0.90);
 }
 
-async function callMultiProviderVisionApi(contentParts, maxTokens = 4096) {
+async function callMultiProviderVisionApi(contentParts, maxTokens = 8192, expectJson = false) {
   const apiKey = (aiAssistantState.apiKey || "").trim();
   if (!apiKey) {
     document.getElementById("aiApiSettingsPanel").classList.remove("hidden");
@@ -5349,16 +5349,20 @@ async function callMultiProviderVisionApi(contentParts, maxTokens = 4096) {
         }
       }
     }
+    const generationConfig = {
+      temperature: 0.1,
+      maxOutputTokens: Math.max(maxTokens, 8192)
+    };
+    if (expectJson) {
+      generationConfig.responseMimeType = "application/json";
+    }
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts: geminiParts }],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: maxTokens
-        }
+        generationConfig
       })
     });
     const data = await res.json();
@@ -5393,21 +5397,121 @@ async function callMultiProviderVisionApi(contentParts, maxTokens = 4096) {
     headers["X-Title"] = "Hiroisho Pro";
   }
 
+  const payload = {
+    model,
+    temperature: 0.1,
+    max_tokens: Math.max(maxTokens, 8192),
+    messages: [{ role: "user", content: contentParts }]
+  };
+  if (expectJson && (provider === "openai" || provider === "openrouter")) {
+    payload.response_format = { type: "json_object" };
+  }
+
   const res = await fetch(endpointUrl, {
     method: "POST",
     headers,
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      max_tokens: maxTokens,
-      messages: [{ role: "user", content: contentParts }]
-    })
+    body: JSON.stringify(payload)
   });
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error?.message || `HTTP ${res.status}`);
   }
   return data?.choices?.[0]?.message?.content || "";
+}
+
+function repairTruncatedOrMalformedJson(jsonStr) {
+  // 1. Remove JS-style comments outside strings & trailing commas before } or ]
+  let s = jsonStr
+    .replace(/,\s*([}\]])/g, "$1")
+    .trim();
+
+  // Try direct parse first
+  try {
+    return JSON.parse(s);
+  } catch (_) {}
+
+  // 2. Fix missing commas between adjacent objects/arrays/primitives (e.g. `}{` or `][` or `"a""b"` or `0.5"y"`)
+  const fixedCommas = s
+    .replace(/}\s*{/g, "},{")
+    .replace(/]\s*\[/g, "],[")
+    .replace(/(\d)\s*"/g, '$1,"')
+    .replace(/"\s*"(?!(?:\s*:))/g, '","')
+    .replace(/,\s*([}\]])/g, "$1");
+
+  try {
+    return JSON.parse(fixedCommas);
+  } catch (_) {}
+
+  // 3. Salvage truncated JSON response by walking character-by-character, tracking open brackets/braces,
+  // stripping any incomplete trailing key/value/coordinate pair, and closing open containers.
+  let inString = false;
+  let escape = false;
+  const stack = [];
+  let lastValidCut = 0;
+
+  for (let i = 0; i < fixedCommas.length; i++) {
+    const ch = fixedCommas[i];
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (ch === "\\" && inString) {
+      escape = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+
+    if (ch === "{" || ch === "[") {
+      stack.push(ch === "{" ? "}" : "]");
+    } else if (ch === "}" || ch === "]") {
+      if (stack.length > 0 && stack[stack.length - 1] === ch) {
+        stack.pop();
+        lastValidCut = i + 1;
+      }
+    } else if (ch === ",") {
+      lastValidCut = i;
+    }
+  }
+
+  // Try cutting at last complete element/object boundary and closing remaining open brackets
+  const cutPoints = [lastValidCut, fixedCommas.length];
+  for (const cut of cutPoints) {
+    let candidate = fixedCommas.slice(0, cut).replace(/,\s*$/, "").trim();
+    // Recalculate open stack on candidate
+    let strFlag = false;
+    let escFlag = false;
+    const remStack = [];
+    for (let i = 0; i < candidate.length; i++) {
+      const c = candidate[i];
+      if (escFlag) { escFlag = false; continue; }
+      if (c === "\\" && strFlag) { escFlag = true; continue; }
+      if (c === '"') { strFlag = !strFlag; continue; }
+      if (strFlag) continue;
+      if (c === "{") remStack.push("}");
+      else if (c === "[") remStack.push("]");
+      else if ((c === "}" || c === "]") && remStack.length && remStack[remStack.length - 1] === c) {
+        remStack.pop();
+      }
+    }
+    if (strFlag) candidate += '"';
+    candidate = candidate.replace(/,\s*$/, "");
+    while (remStack.length > 0) {
+      candidate += remStack.pop();
+    }
+    candidate = candidate.replace(/,\s*([}\]])/g, "$1");
+    try {
+      const salvaged = JSON.parse(candidate);
+      console.warn("Salvaged malformed/truncated AI JSON successfully.");
+      return salvaged;
+    } catch (_) {}
+  }
+
+  // Last resort: throw clean error with snippet
+  throw new Error("รูปแบบ JSON ที่ AI ส่งกลับมาไม่สมบูรณ์ (อาจมีสัญลักษณ์จำนวนมากเกินไป แนะนำให้ตีกรอบโซนย่อยเพื่อนับทีละส่วน)");
 }
 
 function extractJsonFromAiResponse(rawText) {
@@ -5423,7 +5527,8 @@ function extractJsonFromAiResponse(rawText) {
   const lastBrace = cleaned.lastIndexOf("}");
   const lastBracket = cleaned.lastIndexOf("]");
   const end = Math.max(lastBrace, lastBracket);
-  return JSON.parse(cleaned.slice(start, end + 1));
+  const candidate = end > start ? cleaned.slice(start, end + 1) : cleaned.slice(start);
+  return repairTruncatedOrMalformedJson(candidate);
 }
 
 function updateAiUndoBatchUI() {
@@ -5493,7 +5598,7 @@ Rules:
       image_url: { url: imgDataUrl }
     });
 
-    const rawReply = await callMultiProviderVisionApi(contentParts, 4096);
+    const rawReply = await callMultiProviderVisionApi(contentParts, 8192, true);
     const parsed = extractJsonFromAiResponse(rawReply);
     const rawPoints = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.points) ? parsed.points : []);
 
@@ -5610,8 +5715,9 @@ Return ONLY a strict JSON object in this format:
 }
 Rules:
 - Convert Japanese katakana to half-width katakana (半角カタカナ) where appropriate.
-- Coordinates (x, y) must be normalized (0.0000 to 1.0000) relative to Image 2.
-- Group points strictly by their exact equipment type from the Legend.`
+- Coordinates (x, y) must be normalized numbers rounded to 3 decimal places (0.000 to 1.000) relative to Image 2.
+- Group points strictly by their exact equipment type from the Legend.
+- Output strictly valid RFC-8259 JSON with no trailing commas, no comments, and no markdown fences.`
       },
       {
         type: "image_url",
@@ -5623,7 +5729,7 @@ Rules:
       }
     ];
 
-    const rawReply = await callMultiProviderVisionApi(contentParts, 6000);
+    const rawReply = await callMultiProviderVisionApi(contentParts, 16384, true);
     const parsed = extractJsonFromAiResponse(rawReply);
     const groups = Array.isArray(parsed.groups) ? parsed.groups : [];
 
@@ -5814,7 +5920,7 @@ Rules:
       image_url: { url: imgDataUrl }
     });
 
-    const rawReply = await callMultiProviderVisionApi(contentParts, 6000);
+    const rawReply = await callMultiProviderVisionApi(contentParts, 16384, true);
     const parsed = extractJsonFromAiResponse(rawReply);
     const rawRoutes = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.routes) ? parsed.routes : []);
 
@@ -5968,7 +6074,7 @@ Return ONLY a strict JSON object with this structure:
       }
     ];
 
-    const rawReply = await callMultiProviderVisionApi(contentParts, 4096);
+    const rawReply = await callMultiProviderVisionApi(contentParts, 8192, true);
     const parsed = extractJsonFromAiResponse(rawReply);
 
     const eqItems = Array.isArray(parsed.equipment) ? parsed.equipment : (Array.isArray(parsed.items) ? parsed.items : []);
