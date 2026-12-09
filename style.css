@@ -1,56 +1,77 @@
 body {
-      font-family: "Inter", "Noto Sans Thai", "Noto Sans JP", sans-serif;
-    }
-    .font-gothic {
-      font-family: "ＭＳ ゴシック", "MS Gothic", "Osaka-Mono", monospace;
-    }
-    #canvasWorkspace {
-      touch-action: none;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-    #canvasWorkspace.cad-crosshair-active:not(.hud-hover-active),
-    #canvasWorkspace.cad-crosshair-active:not(.hud-hover-active) #canvasTransformLayer,
-    #canvasWorkspace.cad-crosshair-active:not(.hud-hover-active) #canvasTransformLayer * {
-      cursor: none !important;
-    }
-    #canvasWorkspace.hud-hover-active,
-    #wireTouchFloatingBar,
-    #wireTouchFloatingBar *,
-    #zoomHudBar,
-    #zoomHudBar *,
-    #aiRegionBanner,
-    #aiRegionBanner *,
-    [id^="modal"],
-    [id^="modal"] *,
-    #toastNotification,
-    #toastNotification * {
-      cursor: default !important;
-    }
-    #wireTouchFloatingBar button,
-    #wireTouchFloatingBar label,
-    #wireTouchFloatingBar select,
-    #zoomHudBar button,
-    #aiRegionBanner button,
-    [id^="modal"] button,
-    [id^="modal"] label,
-    [id^="modal"] select,
-    [id^="modal"] input[type="checkbox"],
-    [id^="modal"] input[type="radio"],
-    [id^="modal"] summary {
-      cursor: pointer !important;
-    }
-    [id^="modal"] input[type="text"],
-    [id^="modal"] input[type="password"],
-    [id^="modal"] input[type="number"],
-    [id^="modal"] textarea,
-    #wireTouchFloatingBar input[type="number"] {
-      cursor: text !important;
-    }
-    [id^="modal"] {
-      pointer-events: auto !important;
-    }
-    ::-webkit-scrollbar { width: 5px; height: 5px; }
-    ::-webkit-scrollbar-track { background: #0f172a; }
-    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
-    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  font-family: "Inter", "Noto Sans Thai", "Noto Sans JP", sans-serif;
+}
+
+.font-gothic {
+  font-family: "ＭＳ ゴシック", "MS Gothic", "Osaka-Mono", monospace;
+}
+
+#canvasWorkspace {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#canvasWorkspace.cad-crosshair-active:not(.hud-hover-active),
+#canvasWorkspace.cad-crosshair-active:not(.hud-hover-active) #canvasTransformLayer,
+#canvasWorkspace.cad-crosshair-active:not(.hud-hover-active) #canvasTransformLayer * {
+  cursor: none !important;
+}
+
+#canvasWorkspace.hud-hover-active,
+#wireTouchFloatingBar,
+#wireTouchFloatingBar *,
+#zoomHudBar,
+#zoomHudBar *,
+#aiRegionBanner,
+#aiRegionBanner *,
+[id^="modal"],
+[id^="modal"] *,
+#toastNotification,
+#toastNotification * {
+  cursor: default !important;
+}
+
+#wireTouchFloatingBar button,
+#wireTouchFloatingBar label,
+#wireTouchFloatingBar select,
+#zoomHudBar button,
+#aiRegionBanner button,
+[id^="modal"] button,
+[id^="modal"] label,
+[id^="modal"] select,
+[id^="modal"] input[type="checkbox"],
+[id^="modal"] input[type="radio"],
+[id^="modal"] summary {
+  cursor: pointer !important;
+}
+
+[id^="modal"] input[type="text"],
+[id^="modal"] input[type="password"],
+[id^="modal"] input[type="number"],
+[id^="modal"] textarea,
+#wireTouchFloatingBar input[type="number"] {
+  cursor: text !important;
+}
+
+[id^="modal"] {
+  pointer-events: auto !important;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
