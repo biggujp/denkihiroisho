@@ -28,6 +28,17 @@ const AI_AUTO_PALETTE = [
   "#06b6d4", "#e11d48", "#8b5cf6", "#eab308", "#22c55e"
 ];
 
+function readLocalJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+const savedTagVisibility = readLocalJson("hiroisho_tag_visibility", {});
+
 const state = {
   tool: "select",
   rackInitialMode: "horizontal",
@@ -39,7 +50,10 @@ const state = {
   calibrating2Pt: false,
   calibPoints: [],
   selectedColor: "#ef4444",
-  favoriteColors: JSON.parse(localStorage.getItem("hiroisho_fav_colors") || '["#ef4444","#0ea5e9","#10b981","#f59e0b","#a855f7","#ec4899"]'),
+  favoriteColors: readLocalJson("hiroisho_fav_colors", ["#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
+  showCountTags: savedTagVisibility.count ?? true,
+  showWireTags: savedTagVisibility.wire ?? true,
+  showRackTags: savedTagVisibility.rack ?? true,
 
   user: null,
   clientUid: localStorage.getItem("hiroisho_client_uid") || (() => {
@@ -1044,7 +1058,7 @@ async function renderCurrentPdfPage() {
   if (!pdf || !pdf.pdfDocObj) {
     emptyPrompt.classList.remove("hidden");
     transformLayer.classList.add("hidden");
-    document.getElementById("pageIndicatorText").textContent = "0/0";
+    syncPageInputUI(0, 0);
     updateCadCrosshairMode();
     return;
   }
@@ -1054,7 +1068,7 @@ async function renderCurrentPdfPage() {
 
   const pageNum = Math.min(Math.max(1, state.project.activePage), pdf.numPages);
   state.project.activePage = pageNum;
-  document.getElementById("pageIndicatorText").textContent = `${pageNum}/${pdf.numPages}`;
+  syncPageInputUI(pageNum, pdf.numPages);
 
   const pageScale = getCurrentPageScale();
   syncScaleDropdownUI(pageScale);
@@ -1139,6 +1153,34 @@ function calcPolylineHorizontalMeters(points) {
   return Number(total.toFixed(2));
 }
 
+function getPolylineMidpoint(points) {
+  if (!Array.isArray(points) || points.length === 0) return { x: 0.5, y: 0.5 };
+  if (points.length === 1) return { ...points[0] };
+  const pdf = getActivePdf();
+  const W = pdf?.pagePtWidth || 595.28;
+  const H = pdf?.pagePtHeight || 841.89;
+  let total = 0;
+  const segLens = [];
+  for (let i = 1; i < points.length; i++) {
+    const len = Math.hypot((points[i].x - points[i - 1].x) * W, (points[i].y - points[i - 1].y) * H);
+    segLens.push(len);
+    total += len;
+  }
+  if (total <= 0) return { ...points[0] };
+  let remain = total / 2;
+  for (let i = 0; i < segLens.length; i++) {
+    if (remain <= segLens[i]) {
+      const t = segLens[i] > 0 ? remain / segLens[i] : 0;
+      return {
+        x: points[i].x + (points[i + 1].x - points[i].x) * t,
+        y: points[i].y + (points[i + 1].y - points[i].y) * t
+      };
+    }
+    remain -= segLens[i];
+  }
+  return { ...points[points.length - 1] };
+}
+
 function isConduitlessWiringMethod(wm) {
   return wm === "ｺ" || wm === "ﾗ" || wm === "ｻ" || wm === "ﾄﾞ";
 }
@@ -1166,6 +1208,67 @@ function formatWireMethodTag(wiringMethod, conduitMethod) {
     return wiringMethod;
   }
   return `${wiringMethod}､${conduitMethod}`;
+}
+
+// Default tag offsets (same for draw, hit test, drag and PDF export)
+const COUNT_TAG_OFFSET = { x: 0.008, y: -0.006 };
+const LINE_TAG_LIFT = 0.008;
+const LINE_TAG_SIDE_OFFSET = 0.005;
+
+function calcVerticalStemPx(verticalLength, scaleFactor, maxPx = 48, minPx = 16, factor = 6.5) {
+  return Math.min(maxPx, Math.max(minPx, Number(verticalLength || 0) * factor * scaleFactor));
+}
+
+function getCountTagAnchor(item) {
+  return { x: item.x + COUNT_TAG_OFFSET.x, y: item.y + COUNT_TAG_OFFSET.y };
+}
+
+// All meter values shown on screen use 1 decimal place
+function fmtMeters(value) {
+  return Number(value || 0).toFixed(1);
+}
+
+function buildWireTagText(item) {
+  const hVal = Number(item.horizontalLength || 0);
+  const vVal = Number(item.verticalLength || 0);
+  const methodTag = formatWireMethodTag(item.wiringMethod, item.conduitMethod);
+  if (hVal > 0 && vVal > 0) {
+    return `${fmtMeters(hVal)}m ${methodTag} ${item.verticalDir || "↑"}${fmtMeters(vVal)}m`;
+  }
+  if (vVal > 0) {
+    return `${item.verticalDir || "↑"}${fmtMeters(vVal)}m ${methodTag}`;
+  }
+  return `${fmtMeters(hVal)}m ${methodTag}`;
+}
+
+// Default tag anchor for a wire/rack line. Pure vertical runs put the tag at the middle of the riser stem.
+function getWireTagAnchor(item, stemPx = null, canvasH = null) {
+  const mid = getPolylineMidpoint(item.points);
+  const vVal = Number(item.verticalLength || 0);
+  const hVal = Number(item.horizontalLength || 0);
+  if (vVal <= 0 || hVal > 0) return { x: mid.x, y: mid.y - LINE_TAG_LIFT };
+  const stem = stemPx ?? calcVerticalStemPx(
+    vVal,
+    getCalibratedDraftingMetrics(getCurrentPageScale(), state.zoom || 1).scaleFactor
+  );
+  const H = canvasH || document.getElementById("overlayRenderCanvas")?.height || 842;
+  const dir = item.verticalDir === "↓" ? 1 : -1;
+  return { x: mid.x + LINE_TAG_SIDE_OFFSET, y: mid.y + dir * (stem / (2 * H)) };
+}
+
+function buildRackTagText(item) {
+  const hVal = Number(item.horizontalLength || 0);
+  const vVal = Number(item.verticalLength || 0);
+  const rMult = Number(item.rackCount || 1) > 1 ? `x${item.rackCount}` : "";
+  const fitNote = (item.fittingName && (item.fittingQty || 0) > 0) ? ` [${item.fittingName}x${item.fittingQty}]` : "";
+  const spec = `${item.rackSpec || ""}${rMult}`;
+  if (hVal > 0 && vVal > 0) {
+    return `水平${fmtMeters(hVal)}m ${spec} ${item.verticalDir || "↑"}垂直${fmtMeters(vVal)}m${fitNote}`;
+  }
+  if (vVal > 0) {
+    return `${item.verticalDir || "↑"}垂直${fmtMeters(vVal)}m ${spec}${fitNote}`;
+  }
+  return `水平${fmtMeters(hVal)}m ${spec}${fitNote}`;
 }
 
 function updateConduitAutoDefaults() {
@@ -1375,9 +1478,10 @@ function renderOverlay() {
       }
       ctx.restore();
 
-      if ((item.qty || 1) >= 2) {
-        const tx = (item.tagX ?? (item.x + 0.008)) * W;
-        const ty = (item.tagY ?? (item.y - 0.006)) * H;
+      if (state.showCountTags && (item.qty || 1) >= 2) {
+        const anchor = getCountTagAnchor(item);
+        const tx = (item.tagX ?? anchor.x) * W;
+        const ty = (item.tagY ?? anchor.y) * H;
         drawCleanTagText(ctx, `x${item.qty}`, tx, ty, translucentColor, isSelected, tagFontPx, invZoom, item.id);
       }
     } else if ((item.kind === "wire" || item.kind === "rack") && Array.isArray(item.points) && item.points.length >= 2) {
@@ -1449,7 +1553,7 @@ function renderOverlay() {
         const vDir = item.verticalDir || "↑";
         const endPxX = endPt.x * W;
         const endPxY = endPt.y * H;
-        const stemPxLen = Math.min(48, Math.max(16, Number(item.verticalLength) * 6.5 * metrics.scaleFactor));
+        const stemPxLen = calcVerticalStemPx(item.verticalLength, metrics.scaleFactor);
         const stemEndY = vDir === "↑" ? endPxY - stemPxLen : endPxY + stemPxLen;
 
         ctx.save();
@@ -1486,38 +1590,14 @@ function renderOverlay() {
         ctx.restore();
       }
 
-      const midPt = item.points[Math.floor(item.points.length / 2)];
-      const hVal = Number(item.horizontalLength || 0);
-      const vVal = Number(item.verticalLength || 0);
-      let tagStr = "";
-      if (isRack) {
-        const rCnt = Math.max(1, Number(item.rackCount || 1));
-        const rMult = rCnt > 1 ? `x${rCnt}` : "";
-        const fitNote = (item.fittingName && (item.fittingQty || 0) > 0) ? ` [${item.fittingName}x${item.fittingQty}]` : "";
-        if (hVal > 0 && vVal > 0) {
-          tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec}${rMult} ${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m${fitNote}`;
-        } else if (vVal > 0) {
-          tagStr = `${item.verticalDir || "↑"}垂直${vVal.toFixed(2)}m ${item.rackSpec}${rMult}${fitNote}`;
-        } else {
-          tagStr = `水平${hVal.toFixed(2)}m ${item.rackSpec}${rMult}${fitNote}`;
-        }
-      } else {
-        const methodTag = formatWireMethodTag(item.wiringMethod, item.conduitMethod);
-        const circuitPrefix = item.wireSideType === "1次側"
-          ? `[1次側${item.circuitName ? `:${item.circuitName}` : ""}] `
-          : (item.circuitName ? `[${item.circuitName}] ` : "");
-        const wireSpecShort = formatWireBundleLabel(item);
-        if (hVal > 0 && vVal > 0) {
-          tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag} ${item.verticalDir || "↑"}${vVal.toFixed(2)}m`;
-        } else if (vVal > 0) {
-          tagStr = `${circuitPrefix}${item.verticalDir || "↑"}${vVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
-        } else {
-          tagStr = `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
-        }
+      const tagStr = isRack ? buildRackTagText(item) : buildWireTagText(item);
+      const showThisTag = isRack ? state.showRackTags : state.showWireTags;
+      if (showThisTag) {
+        const anchor = getWireTagAnchor(item);
+        const tx = (item.tagX ?? anchor.x) * W;
+        const ty = (item.tagY ?? anchor.y) * H;
+        drawCleanTagText(ctx, tagStr, tx, ty, routeColor, isSelected, tagFontPx, invZoom, item.id);
       }
-      const tx = (item.tagX ?? (midPt.x + 0.007)) * W;
-      const ty = (item.tagY ?? (midPt.y - 0.008)) * H;
-      drawCleanTagText(ctx, tagStr, tx, ty, routeColor, isSelected, tagFontPx, invZoom, item.id);
     }
   }
 
@@ -1556,7 +1636,7 @@ function renderOverlay() {
       ? [...state.activeWirePoints, getOrthoSnappedPoint(state.activeWirePoints[state.activeWirePoints.length - 1], state.mousePosNorm)]
       : state.activeWirePoints;
     const liveM = calcPolylineHorizontalMeters(previewPts);
-    document.getElementById("liveWireLengthBadge").textContent = `${isRackTool ? "水平CR" : "ราบ"} ${liveM.toFixed(2)}m`;
+    document.getElementById("liveWireLengthBadge").textContent = `${isRackTool ? "水平CR" : "ราบ"} ${fmtMeters(liveM)}m`;
   }
 
   // Phase 2 Preview: Vertical Riser / Drop Stretch
@@ -1602,10 +1682,10 @@ function renderOverlay() {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const hPrefix = state.lockedHorizontalMeters > 0 ? `${isRackTool ? "水平" : "ราบ"} ${state.lockedHorizontalMeters.toFixed(2)}m + ` : "";
-    drawCleanTagText(ctx, `${state.riserDir}${isRackTool ? "垂直" : ""}${state.riserMeters.toFixed(2)}m`, ax + 8 * invZoom, targetY, previewColor, true, tagFontPx, invZoom);
+    const hPrefix = state.lockedHorizontalMeters > 0 ? `${isRackTool ? "水平" : "ราบ"} ${fmtMeters(state.lockedHorizontalMeters)}m + ` : "";
+    drawCleanTagText(ctx, `${state.riserDir}${isRackTool ? "垂直" : ""}${fmtMeters(state.riserMeters)}m`, ax + 8 * invZoom, targetY, previewColor, true, tagFontPx, invZoom);
     ctx.restore();
-    document.getElementById("liveWireLengthBadge").textContent = `${hPrefix}${isRackTool ? "垂直CR" : "ดิ่ง"} ${state.riserDir}${state.riserMeters.toFixed(2)}m`;
+    document.getElementById("liveWireLengthBadge").textContent = `${hPrefix}${isRackTool ? "垂直CR" : "ดิ่ง"} ${state.riserDir}${fmtMeters(state.riserMeters)}m`;
   }
 
   if (state.calibrating2Pt && state.calibPoints.length > 0) {
@@ -1885,7 +1965,7 @@ function updateSelectedItemInspector() {
     const rCnt = Math.max(1, Number(item.rackCount || 1));
     summaryHtml = `
       <div class="font-bold text-orange-300 font-gothic">🪜 ${escapeHtml(item.rackSpec || "CR")}${rCnt > 1 ? `x${rCnt}` : ""}</div>
-      <div class="text-[10px] text-slate-300 font-gothic">水平: ${Number(item.horizontalLength || 0).toFixed(2)}m • 垂直: ${Number(item.verticalLength || 0).toFixed(2)}m</div>
+      <div class="text-[10px] text-slate-300 font-gothic">水平: ${fmtMeters(item.horizontalLength)}m • 垂直: ${fmtMeters(item.verticalLength)}m</div>
     `;
   } else {
     const mTag = formatWireMethodTag(item.wiringMethod, item.conduitMethod);
@@ -1894,7 +1974,7 @@ function updateSelectedItemInspector() {
     const cLabel = (cCnt > 0 && item.conduitType) ? ` • ท่อ: ${item.conduitType}${cCnt > 1 ? `x${cCnt}` : ""}` : "";
     summaryHtml = `
       <div class="font-bold text-sky-300 font-gothic">${escapeHtml(bundleText)}${escapeHtml(cLabel)}</div>
-      <div class="text-[10px] text-slate-300 font-gothic">วิธีเดิน: ${escapeHtml(mTag)} • ราบ: ${Number(item.horizontalLength || 0).toFixed(2)}m${item.verticalLength ? ` • ดิ่ง: ${item.verticalDir || "↑"}${Number(item.verticalLength).toFixed(2)}m` : ""}</div>
+      <div class="text-[10px] text-slate-300 font-gothic">วิธีเดิน: ${escapeHtml(mTag)} • ราบ: ${fmtMeters(item.horizontalLength)}m${item.verticalLength ? ` • ดิ่ง: ${item.verticalDir || "↑"}${fmtMeters(item.verticalLength)}m` : ""}</div>
     `;
   }
   detailsEl.innerHTML = summaryHtml;
@@ -1974,9 +2054,7 @@ function findItemHit(normPt, checkTagFirst = false, customCountHitPx = null) {
           return { item: it, hitType: "tag" };
         }
       } else {
-        const basePt = it.kind === "count"
-          ? { x: it.x + 0.009, y: it.y - 0.007 }
-          : it.points[Math.floor(it.points.length / 2)];
+        const basePt = it.kind === "count" ? getCountTagAnchor(it) : getWireTagAnchor(it);
         const txPx = (it.tagX ?? basePt.x) * dispW;
         const tyPx = (it.tagY ?? basePt.y) * dispH;
         if (clickPxX >= txPx - 12 && clickPxX <= txPx + 96 && Math.abs(clickPxY - tyPx) <= 14) {
@@ -2684,8 +2762,8 @@ workspaceEl.addEventListener("pointerdown", (e) => {
       if (hit.hitType === "tag") {
         pushUndoSnapshot("ย้ายป้าย Tag");
         const basePt = hit.item.kind === "count"
-          ? { x: hit.item.x + 0.009, y: hit.item.y - 0.007 }
-          : hit.item.points[Math.floor(hit.item.points.length / 2)];
+          ? getCountTagAnchor(hit.item)
+          : getWireTagAnchor(hit.item);
         state.draggingTagItemId = hit.item.id;
         state.dragTagOffset = {
           x: norm.x - (hit.item.tagX ?? basePt.x),
@@ -3264,6 +3342,18 @@ window.addEventListener("keydown", (e) => {
     }
   }
 
+  // PDF page navigation (no clash with tool shortcuts)
+  if (e.key === "PageUp" || (e.altKey && e.key === "ArrowLeft")) {
+    e.preventDefault();
+    document.getElementById("btnPrevPage")?.click();
+    return;
+  }
+  if (e.key === "PageDown" || (e.altKey && e.key === "ArrowRight")) {
+    e.preventDefault();
+    document.getElementById("btnNextPage")?.click();
+    return;
+  }
+
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     const k = e.key.toLowerCase();
     if (k === "z" && !e.shiftKey) {
@@ -3285,6 +3375,10 @@ window.addEventListener("keydown", (e) => {
     else if (e.key === "4") document.querySelector('.tool-btn[data-tool="riser"]')?.click();
     else if (e.key === "5") document.querySelector('.tool-btn[data-tool="rack"]')?.click();
     else if (e.key === "o" || e.key === "O") document.getElementById("btnOrthoLock")?.click();
+    else if (e.key === "t" || e.key === "T") toggleAllTags();
+    else if (e.key === "e" || e.key === "E") document.getElementById("btnToggleTagCount")?.click();
+    else if (e.key === "w" || e.key === "W") document.getElementById("btnToggleTagWire")?.click();
+    else if (e.key === "r" || e.key === "R") document.getElementById("btnToggleTagRack")?.click();
   }
   else if (e.key === "Delete" || (e.key === "Backspace" && state.routingPhase === "idle")) {
     if (state.checkedItemIds.size > 0) {
@@ -3349,12 +3443,12 @@ function renderPageItemsSidebar() {
       const rCnt = Math.max(1, Number(it.rackCount || 1));
       const rMult = rCnt > 1 ? `x${rCnt}` : "";
       const fitTxt = it.fittingName && it.fittingQty > 0 ? ` + ${it.fittingName}x${it.fittingQty}` : "";
-      title = `🪜 ${it.rackSpec}${rMult} (水平${it.horizontalLength}m${it.verticalLength ? ` / 垂直${it.verticalLength}m` : ""}${fitTxt})`;
+      title = `🪜 ${it.rackSpec}${rMult} (水平${fmtMeters(it.horizontalLength)}m${it.verticalLength ? ` / 垂直${fmtMeters(it.verticalLength)}m` : ""}${fitTxt})`;
     } else {
       const cPrefix = it.wireSideType === "1次側" ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] ` : (it.circuitName ? `[${it.circuitName}] ` : "");
       const cCnt = Math.max(0, Number(it.conduitCount || 0));
       const cSuffix = (cCnt > 0 && it.conduitType) ? ` [${it.conduitType}${cCnt > 1 ? `x${cCnt}` : ""}]` : "";
-      title = `${cPrefix}${formatWireBundleLabel(it)}${cSuffix} (${it.horizontalLength}m${it.verticalLength ? ` + ${it.verticalDir}${it.verticalLength}m` : ""})`;
+      title = `${cPrefix}${formatWireBundleLabel(it)}${cSuffix} (${fmtMeters(it.horizontalLength)}m${it.verticalLength ? ` + ${it.verticalDir}${fmtMeters(it.verticalLength)}m` : ""})`;
     }
     return `
       <div class="flex items-center justify-between gap-1.5 p-2 rounded-lg border ${isSel ? "bg-amber-500/15 border-amber-500/50" : "bg-slate-900 border-slate-800"}">
@@ -3699,8 +3793,8 @@ function renderHiroishoTables(systemFilter) {
           <td class="py-1.5 px-2 text-sky-300">${escapeHtml(w.wire2SizeLabel)}</td>
           <td class="py-1.5 px-2 text-amber-300">${escapeHtml(w.conduitLabel)}</td>
           <td class="py-1.5 px-2 text-slate-300">${escapeHtml(w.methodLabel)}</td>
-          <td class="py-1.5 px-2 text-right font-mono font-bold text-emerald-400">${w.horizTotal.toFixed(2)}</td>
-          <td class="py-1.5 px-2 text-right font-mono font-bold text-sky-400">${w.vertTotal.toFixed(2)}</td>
+          <td class="py-1.5 px-2 text-right font-mono font-bold text-emerald-400">${fmtMeters(w.horizTotal)}</td>
+          <td class="py-1.5 px-2 text-right font-mono font-bold text-sky-400">${fmtMeters(w.vertTotal)}</td>
           <td class="py-1.5 px-2 text-right font-mono text-slate-300">${w.riserPlaces}</td>
         </tr>
       `).join("");
@@ -3713,8 +3807,8 @@ function renderHiroishoTables(systemFilter) {
           <td class="py-1.5 px-2.5 text-emerald-300">${escapeHtml(r.system)}</td>
           <td class="py-1.5 px-2.5 text-slate-300">${escapeHtml(r.areaStr)}</td>
           <td class="py-1.5 px-2.5 font-bold text-orange-300">${escapeHtml(r.rackSpecLabel)}</td>
-          <td class="py-1.5 px-2.5 font-mono font-bold text-emerald-400">${r.horizTotal.toFixed(2)}</td>
-          <td class="py-1.5 px-2.5 font-mono font-bold text-sky-400">${r.vertTotal.toFixed(2)}</td>
+          <td class="py-1.5 px-2.5 font-mono font-bold text-emerald-400">${fmtMeters(r.horizTotal)}</td>
+          <td class="py-1.5 px-2.5 font-mono font-bold text-sky-400">${fmtMeters(r.vertTotal)}</td>
           <td class="py-1.5 px-2.5 text-right font-mono text-slate-300">${r.riserPlaces}</td>
           <td class="py-1.5 px-2.5 text-amber-300">${escapeHtml(r.fittingsText)}</td>
         </tr>
@@ -3738,7 +3832,7 @@ function exportHiroishoExcel() {
     ...wireRows.map(w => [
       w.system, w.sideLabel, w.areaStr, w.wire1TypeLabel, w.wire1SizeLabel,
       w.wire2TypeLabel, w.wire2SizeLabel, w.conduitLabel, w.methodLabel,
-      Number(w.horizTotal.toFixed(2)), Number(w.vertTotal.toFixed(2)), w.riserPlaces
+      Number(fmtMeters(w.horizTotal)), Number(fmtMeters(w.vertTotal)), w.riserPlaces
     ])
   ];
   const ws2 = XLSX.utils.aoa_to_sheet(ws2Data);
@@ -3748,7 +3842,7 @@ function exportHiroishoExcel() {
     ["システム", "棟/階/区分け", "ラック種別・サイズ", "水平長(m)", "垂直長(m)", "立上り箇所", "継手・数量"],
     ...rackRows.map(r => [
       r.system, r.areaStr, r.rackSpecLabel,
-      Number(r.horizTotal.toFixed(2)), Number(r.vertTotal.toFixed(2)), r.riserPlaces, r.fittingsText
+      Number(fmtMeters(r.horizTotal)), Number(fmtMeters(r.vertTotal)), r.riserPlaces, r.fittingsText
     ])
   ];
   const ws3 = XLSX.utils.aoa_to_sheet(ws3Data);
@@ -3762,32 +3856,7 @@ function buildCanvasEquivalentTagText(it) {
   if (it.kind === "count") {
     return (it.qty || 1) >= 2 ? `x${it.qty}` : "";
   }
-  const hVal = Number(it.horizontalLength || 0);
-  const vVal = Number(it.verticalLength || 0);
-  if (it.kind === "rack") {
-    const rCnt = Math.max(1, Number(it.rackCount || 1));
-    const rMult = rCnt > 1 ? `x${rCnt}` : "";
-    const fitNote = (it.fittingName && (it.fittingQty || 0) > 0) ? ` [${it.fittingName}x${it.fittingQty}]` : "";
-    if (hVal > 0 && vVal > 0) {
-      return `水平${hVal.toFixed(2)}m ${it.rackSpec || ""}${rMult} ${it.verticalDir || "↑"}垂直${vVal.toFixed(2)}m${fitNote}`;
-    } else if (vVal > 0) {
-      return `${it.verticalDir || "↑"}垂直${vVal.toFixed(2)}m ${it.rackSpec || ""}${rMult}${fitNote}`;
-    } else {
-      return `水平${hVal.toFixed(2)}m ${it.rackSpec || ""}${rMult}${fitNote}`;
-    }
-  }
-  const methodTag = formatWireMethodTag(it.wiringMethod, it.conduitMethod);
-  const circuitPrefix = it.wireSideType === "1次側"
-    ? `[1次側${it.circuitName ? `:${it.circuitName}` : ""}] `
-    : (it.circuitName ? `[${it.circuitName}] ` : "");
-  const wireSpecShort = formatWireBundleLabel(it);
-  if (hVal > 0 && vVal > 0) {
-    return `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag} ${it.verticalDir || "↑"}${vVal.toFixed(2)}m`;
-  } else if (vVal > 0) {
-    return `${circuitPrefix}${it.verticalDir || "↑"}${vVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
-  } else {
-    return `${circuitPrefix}${hVal.toFixed(2)}m ${wireSpecShort} ${methodTag}`;
-  }
+  return it.kind === "rack" ? buildRackTagText(it) : buildWireTagText(it);
 }
 
 function drawDashedPdfLine(page, x1, y1, x2, y2, thickness, pdfColor, opacity, dashPatternPt = []) {
@@ -3890,8 +3959,9 @@ async function exportNonFlattenPdf() {
             borderWidth: pMetrics.pdfPenPt * 0.75
           });
           if (tagStr) {
-            const tx = (it.tagX ?? (it.x + 0.008)) * pw;
-            const ty = ph - (it.tagY ?? (it.y - 0.006)) * ph;
+            const anchor = getCountTagAnchor(it);
+            const tx = (it.tagX ?? anchor.x) * pw;
+            const ty = ph - (it.tagY ?? anchor.y) * ph;
             const asciiOnly = tagStr.replace(/[^\x20-\x7E]/g, "");
             if (asciiOnly === tagStr) {
               page.drawText(tagStr, {
@@ -3995,9 +4065,10 @@ async function exportNonFlattenPdf() {
           }
 
           if (tagStr) {
-            const midPt = it.points[Math.floor(it.points.length / 2)];
-            const tx = (it.tagX ?? (midPt.x + 0.007)) * pw;
-            const ty = ph - (it.tagY ?? (midPt.y - 0.008)) * ph;
+            const pdfStemPt = calcVerticalStemPx(it.verticalLength, pMetrics.scaleFactor, 28, 10, 4.0);
+            const anchor = getWireTagAnchor(it, pdfStemPt, ph);
+            const tx = (it.tagX ?? anchor.x) * pw;
+            const ty = ph - (it.tagY ?? anchor.y) * ph;
             const asciiOnly = tagStr.replace(/[^\x20-\x7E]/g, "");
             if (asciiOnly === tagStr) {
               page.drawText(tagStr, {
@@ -5346,7 +5417,310 @@ function dedupeNearbyPoints(points, minDist = 0.006) {
   return accepted;
 }
 
-function captureBlueprintCropDataUrl(box = null, maxSidePx = 3600, withGrid = false) {
+// ==================== 13.0 LOCAL VISION HELPERS (snap dots to symbols, trace wires on drawn lines) ====================
+async function loadVisionImageData(dataUrl, maxSide = 1800) {
+  if (!dataUrl) return null;
+  const img = await new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error("โหลดภาพสำหรับวิเคราะห์ไม่สำเร็จ"));
+    im.src = dataUrl;
+  });
+  const sw = img.naturalWidth || 1;
+  const sh = img.naturalHeight || 1;
+  const scale = Math.min(1, maxSide / Math.max(sw, sh));
+  const w = Math.max(8, Math.round(sw * scale));
+  const h = Math.max(8, Math.round(sh * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+  return ctx.getImageData(0, 0, w, h);
+}
+
+// mask = pixels that look like drawing content (dark ink, colored symbols); excludes white paper
+function buildVisionMask(imgData, inkOnly = false) {
+  const { data, width, height } = imgData;
+  const mask = new Uint8Array(width * height);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const sat = Math.max(r, g, b) - Math.min(r, g, b);
+    mask[p] = (lum < 205 && (!inkOnly || sat < 105)) ? 1 : 0;
+  }
+  return mask;
+}
+
+async function captureVisionMasks(box) {
+  try {
+    const url = captureBlueprintCropDataUrl(box, 2200, false, false);
+    const imgData = await loadVisionImageData(url, 1400);
+    if (!imgData) return null;
+    return {
+      W: imgData.width,
+      H: imgData.height,
+      mask: buildVisionMask(imgData, false),
+      inkMask: buildVisionMask(imgData, true)
+    };
+  } catch (err) {
+    console.warn("Local vision analysis unavailable:", err);
+    return null;
+  }
+}
+
+// Pull each AI point onto the nearest symbol mark, then to that mark's local centroid.
+// Points with no ink/colored mark nearby are dropped so stray dots do not land on empty paper.
+function refineVisionPoints(points, vision) {
+  if (!vision) return points;
+  const { mask, W, H } = vision;
+  const searchR = Math.max(8, Math.round(Math.min(W, H) * 0.025));
+  const centerR = 18;
+  const out = [];
+
+  for (const pt of points) {
+    const px = Math.round(pt.x * W);
+    const py = Math.round(pt.y * H);
+    let bestX = -1, bestY = -1, bestD = Infinity;
+    for (let y = Math.max(0, py - searchR); y <= Math.min(H - 1, py + searchR); y++) {
+      for (let x = Math.max(0, px - searchR); x <= Math.min(W - 1, px + searchR); x++) {
+        if (!mask[y * W + x]) continue;
+        const d = (x - px) * (x - px) + (y - py) * (y - py);
+        if (d < bestD) { bestD = d; bestX = x; bestY = y; }
+      }
+    }
+    if (bestX < 0) continue;
+
+    let minX = W, minY = H, maxX = -1, maxY = -1, hits = 0;
+    for (let y = Math.max(0, bestY - centerR); y <= Math.min(H - 1, bestY + centerR); y++) {
+      for (let x = Math.max(0, bestX - centerR); x <= Math.min(W - 1, bestX + centerR); x++) {
+        if (!mask[y * W + x]) continue;
+        const dx = x - bestX, dy = y - bestY;
+        if (dx * dx + dy * dy > centerR * centerR) continue;
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        hits++;
+      }
+    }
+    if (hits >= 4) out.push({ x: (minX + maxX) / (2 * W), y: (minY + maxY) / (2 * H) });
+  }
+  return out;
+}
+
+function snapPointToMask(px, py, mask, W, H, maxR) {
+  const cx = Math.round(px), cy = Math.round(py);
+  if (cx >= 0 && cy >= 0 && cx < W && cy < H && mask[cy * W + cx]) return { x: cx, y: cy };
+  for (let r = 1; r <= maxR; r++) {
+    let best = null;
+    let bestD = Infinity;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = cx + dx, y = cy + dy;
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        if (!mask[y * W + x]) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bestD) { bestD = d; best = { x, y }; }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+// Keep thin CAD lines when scaling down: a target pixel is ink if any source pixel in its block is ink
+function downscaleVisionMask(mask, W, H, maxSide) {
+  const scale = Math.min(1, maxSide / Math.max(W, H));
+  const w = Math.max(8, Math.round(W * scale));
+  const h = Math.max(8, Math.round(H * scale));
+  if (scale >= 0.999) return { mask, W, H, scale: 1 };
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const sy0 = Math.floor((y * H) / h);
+    const sy1 = Math.max(sy0 + 1, Math.floor(((y + 1) * H) / h));
+    for (let x = 0; x < w; x++) {
+      const sx0 = Math.floor((x * W) / w);
+      const sx1 = Math.max(sx0 + 1, Math.floor(((x + 1) * W) / w));
+      let hit = 0;
+      for (let sy = sy0; sy < sy1 && !hit; sy++) {
+        const row = sy * W;
+        for (let sx = sx0; sx < sx1; sx++) {
+          if (mask[row + sx]) { hit = 1; break; }
+        }
+      }
+      out[y * w + x] = hit;
+    }
+  }
+  return { mask: out, W: w, H: h, scale };
+}
+
+function simplifyPathPx(points, tolerance) {
+  if (points.length <= 2) return points;
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const stack = [[0, points.length - 1]];
+  const tol2 = tolerance * tolerance;
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const p0 = points[a], p1 = points[b];
+    const vx = p1.x - p0.x, vy = p1.y - p0.y;
+    const len2 = vx * vx + vy * vy;
+    let maxD2 = -1, maxIdx = -1;
+    for (let i = a + 1; i < b; i++) {
+      const p = points[i];
+      let t = len2 > 0 ? ((p.x - p0.x) * vx + (p.y - p0.y) * vy) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const dx = p.x - (p0.x + t * vx), dy = p.y - (p0.y + t * vy);
+      const d2 = dx * dx + dy * dy;
+      if (d2 > maxD2) { maxD2 = d2; maxIdx = i; }
+    }
+    if (maxD2 > tol2 && maxIdx > 0) {
+      keep[maxIdx] = 1;
+      stack.push([a, maxIdx], [maxIdx, b]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
+}
+
+function findInkPath(mask, W, H, sx, sy, ex, ey) {
+  const N = W * H;
+  const start = sy * W + sx;
+  const goal = ey * W + ex;
+  if (start === goal) return [{ x: sx, y: sy }];
+
+  const gScore = new Float32Array(N).fill(Infinity);
+  const cameFrom = new Int32Array(N).fill(-1);
+  const closed = new Uint8Array(N);
+  const heapIdx = [];
+  const heapF = [];
+  const heapPush = (idx, f) => {
+    let i = heapIdx.length;
+    heapIdx.push(idx);
+    heapF.push(f);
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (heapF[parent] <= heapF[i]) break;
+      [heapIdx[parent], heapIdx[i]] = [heapIdx[i], heapIdx[parent]];
+      [heapF[parent], heapF[i]] = [heapF[i], heapF[parent]];
+      i = parent;
+    }
+  };
+  const heapPop = () => {
+    const top = heapIdx[0];
+    const lastIdx = heapIdx.pop();
+    const lastF = heapF.pop();
+    if (heapIdx.length > 0) {
+      heapIdx[0] = lastIdx;
+      heapF[0] = lastF;
+      let i = 0;
+      for (;;) {
+        const l = i * 2 + 1, r = l + 1;
+        let m = i;
+        if (l < heapF.length && heapF[l] < heapF[m]) m = l;
+        if (r < heapF.length && heapF[r] < heapF[m]) m = r;
+        if (m === i) break;
+        [heapIdx[m], heapIdx[i]] = [heapIdx[i], heapIdx[m]];
+        [heapF[m], heapF[i]] = [heapF[i], heapF[m]];
+        i = m;
+      }
+    }
+    return top;
+  };
+  const octile = (x, y) => {
+    const dx = Math.abs(x - ex), dy = Math.abs(y - ey);
+    return Math.max(dx, dy) + 0.41421356 * Math.min(dx, dy);
+  };
+
+  gScore[start] = 0;
+  heapPush(start, octile(sx, sy));
+  while (heapIdx.length > 0) {
+    const cur = heapPop();
+    if (cur === goal) break;
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    const cx = cur % W;
+    const cy = (cur - cx) / W;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (closed[ni]) continue;
+        // Heavily prefer drawing ink; jumping across a gap is allowed but expensive
+        const step = dx !== 0 && dy !== 0 ? 1.41421356 : 1;
+        const cost = step * (mask[ni] ? 1 : 12);
+        const ng = gScore[cur] + cost;
+        if (ng < gScore[ni]) {
+          gScore[ni] = ng;
+          cameFrom[ni] = cur;
+          heapPush(ni, ng + octile(nx, ny));
+        }
+      }
+    }
+  }
+
+  if (goal !== start && cameFrom[goal] === -1) return null;
+  const path = [];
+  let node = goal;
+  while (node !== -1) {
+    path.push({ x: node % W, y: Math.floor(node / W) });
+    if (node === start) break;
+    node = cameFrom[node];
+  }
+  return path.reverse();
+}
+
+function traceInkSegment(a, b, mask, W, H) {
+  const pad = Math.round(Math.max(W, H) * 0.06);
+  const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x) - pad));
+  const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y) - pad));
+  const x1 = Math.min(W - 1, Math.ceil(Math.max(a.x, b.x) + pad));
+  const y1 = Math.min(H - 1, Math.ceil(Math.max(a.y, b.y) + pad));
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  if (bw * bh > 640000) return null;
+
+  const sub = new Uint8Array(bw * bh);
+  for (let y = 0; y < bh; y++) {
+    const src = (y + y0) * W + x0;
+    sub.set(mask.subarray(src, src + bw), y * bw);
+  }
+
+  const snapR = Math.max(8, Math.round(Math.max(W, H) * 0.035));
+  const s = snapPointToMask(a.x - x0, a.y - y0, sub, bw, bh, snapR);
+  const e = snapPointToMask(b.x - x0, b.y - y0, sub, bw, bh, snapR);
+  if (!s || !e) return null;
+
+  const path = findInkPath(sub, bw, bh, s.x, s.y, e.x, e.y);
+  if (!path || path.length < 2) return null;
+
+  let pathLen = 0;
+  for (let i = 1; i < path.length; i++) {
+    pathLen += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  }
+  const straight = Math.hypot(e.x - s.x, e.y - s.y);
+  if (pathLen > straight * 3 + 24) return null;
+
+  return simplifyPathPx(path, 1.4).map(p => ({ x: (p.x + x0) / W, y: (p.y + y0) / H }));
+}
+
+function tracePolylineOnVision(points, vision) {
+  if (!vision || !Array.isArray(points) || points.length < 2) return points;
+  const scaled = downscaleVisionMask(vision.inkMask, vision.W, vision.H, 720);
+  const out = [];
+  for (let i = 1; i < points.length; i++) {
+    const a = { x: points[i - 1].x * scaled.W, y: points[i - 1].y * scaled.H };
+    const b = { x: points[i].x * scaled.W, y: points[i].y * scaled.H };
+    const traced = traceInkSegment(a, b, scaled.mask, scaled.W, scaled.H);
+    const seg = traced || [{ x: a.x / scaled.W, y: a.y / scaled.H }, { x: b.x / scaled.W, y: b.y / scaled.H }];
+    if (out.length > 0 && seg.length > 0) seg.shift();
+    out.push(...seg);
+  }
+  return out.length >= 2 ? out : points;
+}
+
+function captureBlueprintCropDataUrl(box = null, maxSidePx = 3600, withGrid = false, withZoneDim = true) {
   const pdfCanvas = document.getElementById("pdfRenderCanvas");
   if (!pdfCanvas || !pdfCanvas.width || !pdfCanvas.height) return null;
 
@@ -5370,7 +5744,7 @@ function captureBlueprintCropDataUrl(box = null, maxSidePx = 3600, withGrid = fa
   ctx.drawImage(pdfCanvas, sx, sy, sw, sh, 0, 0, outW, outH);
 
   // If a custom polygon/freehand zone was drawn, visually highlight the boundary & dim exterior
-  if (box && Array.isArray(box.polygon) && box.polygon.length >= 3) {
+  if (withZoneDim && box && Array.isArray(box.polygon) && box.polygon.length >= 3) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, outW, outH);
@@ -5642,6 +6016,7 @@ async function runAiAutoCount(box = null) {
 
   const imgDataUrl = captureBlueprintCropDataUrl(box, 3600, true);
   if (!imgDataUrl) return;
+  const vision = await captureVisionMasks(box);
 
   aiAssistantState.isBusy = true;
   const scopeLabel = box
@@ -5675,6 +6050,7 @@ Return ONLY a strict JSON object with normalized center coordinates (0.000 to 1.
 Rules:
 - Match ONLY symbols whose visual geometry (shape, inner marks, lines) matches "${eqDesc}". Do NOT confuse similar-looking but different symbols.
 - Use the 0.1..0.9 grid lines to place (x, y) right at the CENTER of the symbol graphic itself—NOT on floating text labels or wire numbers.
+- Place every point on a real symbol mark. Do not return points on empty white paper.
 - Count each physical symbol ONCE.
 - If none are found, return {"points":[],"note":"not found"}.`
     });
@@ -5687,14 +6063,12 @@ Rules:
     const parsed = extractJsonFromAiResponse(rawReply);
     const rawPoints = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.points) ? parsed.points : []);
 
-    const resolvedPts = [];
-    for (const pt of rawPoints) {
-      const normPt = resolveNormalizedPointFromAi(pt, box);
-      if (!normPt) continue;
-      if (box?.polygon && !isPointInPolygonNorm(normPt, box.polygon)) continue;
-      resolvedPts.push(normPt);
-    }
-    const cleanPts = dedupeNearbyPoints(resolvedPts, 0.006);
+    // Snap in crop space first (the vision mask is the cropped image), then map to page coordinates
+    const cropPts = rawPoints.map(pt => resolveNormalizedPointFromAi(pt, null)).filter(Boolean);
+    const resolvedPts = refineVisionPoints(cropPts, vision)
+      .map(p => resolveNormalizedPointFromAi(p, box))
+      .filter(p => p && (!box?.polygon || isPointInPolygonNorm(p, box.polygon)));
+    const cleanPts = dedupeNearbyPoints(resolvedPts, 0.008);
 
     const addedIds = [];
     if (cleanPts.length > 0) pushUndoSnapshot(`AI นับ ${eq.name}`);
@@ -5755,6 +6129,7 @@ async function runAiAutoCountAllFromLegend(box = null) {
 
   const imgDataUrl = captureBlueprintCropDataUrl(box, 3600, true);
   if (!imgDataUrl) return;
+  const vision = await captureVisionMasks(box);
 
   const perClick = Math.max(1, parseInt(document.getElementById("inputCountPerClick")?.value || "1", 10) || 1);
   aiAssistantState.isBusy = true;
@@ -5774,9 +6149,7 @@ async function runAiAutoCountAllFromLegend(box = null) {
       : [];
     const scannedHint = scannedEquipList.length > 0
       ? `Previously scanned legend items (use these exact names/specs when matching):
-${scannedEquipList.map((e, i) => `${i + 1}. [${e.category || "照明器具"}] ${e.name} ${[e.spec1, e.spec2, e.spec3].filter(Boolean).join(" / ")}`).join("
-")}
-`
+${scannedEquipList.map((e, i) => `${i + 1}. [${e.category || "照明器具"}] ${e.name} ${[e.spec1, e.spec2, e.spec3].filter(Boolean).join(" / ")}`).join("\n")}`
       : "";
 
     const contentParts = [
@@ -5863,14 +6236,15 @@ Rules:
       const autoColor = AI_AUTO_PALETTE[gIdx % AI_AUTO_PALETTE.length];
       let grpPlaced = 0;
 
-      const resolvedGroupPts = [];
-      for (const pt of (Array.isArray(grp.points) ? grp.points : [])) {
-        const normPt = resolveNormalizedPointFromAi(pt, box);
-        if (!normPt) continue;
-        if (box?.polygon && !isPointInPolygonNorm(normPt, box.polygon)) continue;
-        resolvedGroupPts.push(normPt);
-      }
-      const cleanGroupPts = dedupeNearbyPoints(resolvedGroupPts, 0.006);
+      const groupCropPts = (Array.isArray(grp.points) ? grp.points : [])
+        .map(pt => resolveNormalizedPointFromAi(pt, null))
+        .filter(Boolean);
+      const cleanGroupPts = dedupeNearbyPoints(
+        refineVisionPoints(groupCropPts, vision)
+          .map(p => resolveNormalizedPointFromAi(p, box))
+          .filter(p => p && (!box?.polygon || isPointInPolygonNorm(p, box.polygon))),
+        0.008
+      );
 
       for (const normPt of cleanGroupPts) {
 
@@ -5936,6 +6310,7 @@ async function runAiAutoWire(box = null) {
 
   const imgDataUrl = captureBlueprintCropDataUrl(box, 2200);
   if (!imgDataUrl) return;
+  const vision = await captureVisionMasks(box);
 
   const fallbackWireType = state.confirmedWirePreset?.wireType || document.getElementById("selectWireType")?.value || "VV-F";
   const fallbackWireSize = state.confirmedWirePreset?.wireSize || document.getElementById("selectWireSize")?.value || "1.6-2C";
@@ -5997,6 +6372,8 @@ Rules:
 - If a route has no visible text label on the drawing, use fallback: wireType="${fallbackWireType}", wireSize="${fallbackWireSize}", wireCount=${fallbackWireCount}, wiringMethod="${fallbackWm}", conduitMethod="${fallbackCm}", conduitType="${fallbackCt}", conduitCount=${fallbackCc}.
 - For conduitless methods ("ｺ", "ﾗ", "ｻ", "ﾄﾞ"), set conduitType="" and conduitCount=0.
 - Each route must have at least 2 normalized points (0.0000 to 1.0000 relative to the provided image) following the drawn line path accurately.
+- Add a point at EVERY bend of the route. Every point must sit exactly on the drawn line (on its centerline), not beside it or on nearby text/labels.
+- Follow each line continuously along its full visible run. Do not shortcut across empty space between separate lines.
 - Group and separate routes cleanly by wireType + wireSize + conduitType.`
     });
     contentParts.push({
@@ -6015,19 +6392,26 @@ Rules:
 
     for (const rt of rawRoutes) {
       if (!Array.isArray(rt.points) || rt.points.length < 2) continue;
-      let normPoints = rt.points
+      let cropPts = rt.points
         .map(p => {
           const rx = Number(p.x);
           const ry = Number(p.y);
           if (Number.isNaN(rx) || Number.isNaN(ry) || rx < 0 || rx > 1 || ry < 0 || ry > 1) return null;
-          const gx = box ? (box.xMin + rx * (box.xMax - box.xMin)) : rx;
-          const gy = box ? (box.yMin + ry * (box.yMax - box.yMin)) : ry;
-          return {
-            x: Math.min(0.999, Math.max(0.001, gx)),
-            y: Math.min(0.999, Math.max(0.001, gy))
-          };
+          return { x: rx, y: ry };
         })
         .filter(Boolean);
+      if (cropPts.length < 2) continue;
+
+      // Re-trace each AI segment along the actual ink line in the blueprint
+      cropPts = tracePolylineOnVision(cropPts, vision);
+      const normPoints = cropPts.map(p => {
+        const gx = box ? (box.xMin + p.x * (box.xMax - box.xMin)) : p.x;
+        const gy = box ? (box.yMin + p.y * (box.yMax - box.yMin)) : p.y;
+        return {
+          x: Math.min(0.999, Math.max(0.001, gx)),
+          y: Math.min(0.999, Math.max(0.001, gy))
+        };
+      });
 
       if (normPoints.length < 2) continue;
 
@@ -6098,7 +6482,7 @@ Rules:
     saveProjectToLocalHistory();
 
     const breakdownLines = [...specSummaryMap.entries()]
-      .map(([k, m]) => `• ${k}: ${m.toFixed(2)} m`)
+      .map(([k, m]) => `• ${k}: ${fmtMeters(m)} m`)
       .join("\n");
 
     appendAiMessage(
@@ -6627,6 +7011,46 @@ function renderFavoriteColors() {
   }).join("");
 }
 
+// Tag Visibility Toggles: [button id, state key, saved key]
+const TAG_TOGGLES = [
+  ["btnToggleTagCount", "showCountTags", "count"],
+  ["btnToggleTagWire", "showWireTags", "wire"],
+  ["btnToggleTagRack", "showRackTags", "rack"]
+];
+
+function syncTagVisibilityUI() {
+  for (const [id, key] of TAG_TOGGLES) {
+    const btn = document.getElementById(id);
+    if (!btn) continue;
+    const on = Boolean(state[key]);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.className = on
+      ? "tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border bg-amber-500 text-slate-950 border-amber-400"
+      : "tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border bg-slate-900 text-slate-500 border-slate-700 line-through";
+  }
+}
+
+function applyTagVisibility() {
+  const saved = {};
+  for (const [, key, savedKey] of TAG_TOGGLES) saved[savedKey] = state[key];
+  localStorage.setItem("hiroisho_tag_visibility", JSON.stringify(saved));
+  syncTagVisibilityUI();
+  renderOverlay();
+}
+
+function toggleAllTags() {
+  const showAll = !TAG_TOGGLES.every(([, key]) => state[key]);
+  for (const [, key] of TAG_TOGGLES) state[key] = showAll;
+  applyTagVisibility();
+}
+
+for (const [id, key] of TAG_TOGGLES) {
+  document.getElementById(id)?.addEventListener("click", () => {
+    state[key] = !state[key];
+    applyTagVisibility();
+  });
+}
+
 document.getElementById("favoriteColorsContainer").addEventListener("click", (e) => {
   const delBtn = e.target.closest("[data-delcolor]");
   if (delBtn) {
@@ -6717,6 +7141,49 @@ document.getElementById("btnNextPage").addEventListener("click", async () => {
     state.project.activePage++;
     resetRoutingState();
     await renderCurrentPdfPage();
+  }
+});
+
+function syncPageInputUI(pageNum, totalPages) {
+  const input = document.getElementById("pageInput");
+  const totalEl = document.getElementById("pageTotalText");
+  if (!input || !totalEl) return;
+  input.disabled = !totalPages;
+  input.max = totalPages || "";
+  input.value = totalPages ? pageNum : "";
+  totalEl.textContent = `/${totalPages}`;
+}
+
+async function jumpToPageFromInput() {
+  const pdf = getActivePdf();
+  const total = pdf ? pdf.numPages : 0;
+  const typed = parseInt(document.getElementById("pageInput").value, 10);
+  if (!pdf || !Number.isFinite(typed)) {
+    syncPageInputUI(state.project.activePage, total);
+    return;
+  }
+  const target = Math.min(Math.max(1, typed), total);
+  if (target !== typed) showToast(`หน้ามีตั้งแต่ 1 ถึง ${total}`, "warn");
+  if (target !== state.project.activePage) {
+    state.project.activePage = target;
+    resetRoutingState();
+    await renderCurrentPdfPage();
+    return;
+  }
+  syncPageInputUI(target, total);
+}
+
+const pageInputEl = document.getElementById("pageInput");
+pageInputEl?.addEventListener("change", jumpToPageFromInput);
+pageInputEl?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    jumpToPageFromInput();
+    e.target.blur();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    syncPageInputUI(state.project.activePage, getActivePdf()?.numPages || 0);
+    e.target.blur();
   }
 });
 
@@ -7653,6 +8120,7 @@ document.getElementById("btnSaveFirebaseConfig").addEventListener("click", async
   renderConfirmedWirePresetBox();
   renderExtraWireBundleList();
   renderFavoriteColors();
+  syncTagVisibilityUI();
   renderPendingNewSystemsChips();
   await renderSavedProjectsTable();
   refreshProjectUI();

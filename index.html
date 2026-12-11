@@ -53,7 +53,9 @@
         <span>↕️</span><span class="hidden md:inline">แนวดิ่ง ↑/↓</span>
       </button>
       <button data-tool="rack" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 5 (ถอดปริมาณ ｹｰﾌﾞﾙﾗｯｸ / CR)">
-        <span>🪜</span><span class="hidden md:inline">ราง CR</span>
+        <svg viewBox="0 0 16 16" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M2 4h12M2 12h12M4.5 4v8M8 4v8M11.5 4v8" />
+        </svg><span class="hidden md:inline">ราง CR</span>
       </button>
       <button id="btnOrthoLock" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700" title="ล็อกเส้นตรงตั้งฉาก 0°/90° (คีย์ลัด: O หรือกด Shift ค้าง)">
         <span>📐</span><span class="hidden lg:inline">Ortho: ปิด</span>
@@ -135,9 +137,10 @@
 
         <div class="flex items-center justify-between gap-1">
           <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1 py-0.5">
-            <button id="btnPrevPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold">◀</button>
-            <span id="pageIndicatorText" class="font-mono text-[11px] text-slate-200 px-1">0/0</span>
-            <button id="btnNextPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold">▶</button>
+            <button id="btnPrevPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold" title="หน้าก่อนหน้า (PageUp / Alt+←)">◀</button>
+            <input id="pageInput" type="number" min="1" disabled class="w-11 bg-transparent text-center font-mono text-[11px] text-slate-200 rounded focus:outline-none focus:bg-slate-800 disabled:opacity-50" title="พิมพ์เลขหน้าที่ต้องการ แล้วกด Enter">
+            <span id="pageTotalText" class="font-mono text-[11px] text-slate-400">/0</span>
+            <button id="btnNextPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold" title="หน้าถัดไป (PageDown / Alt+→)">▶</button>
           </div>
 
           <div class="flex items-center gap-1">
@@ -188,6 +191,19 @@
           </label>
         </div>
         <div id="favoriteColorsContainer" class="flex flex-wrap gap-1.5 items-center"></div>
+      </div>
+
+      <!-- 3B. Tag Visibility Toggles -->
+      <div class="p-2.5 border-b border-slate-800 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-200">🏷 แท็กบนแบบ</span>
+          <span class="text-[9px] text-slate-500">T: ทั้งหมด · E/W/R: แยกชนิด</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1">
+          <button type="button" id="btnToggleTagCount" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กจำนวนอุปกรณ์นับ (คีย์ลัด: E)">อุปกรณ์นับ</button>
+          <button type="button" id="btnToggleTagWire" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กสายไฟ/ท่อ (คีย์ลัด: W)">สายไฟ</button>
+          <button type="button" id="btnToggleTagRack" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กราง CR (คีย์ลัด: R)">ราง CR</button>
+        </div>
       </div>
 
       <!-- 4A. Equipment Count Tool Settings -->
@@ -322,7 +338,12 @@
       <!-- 4C. Cable Rack (ｹｰﾌﾞﾙﾗｯｸ / CR) Takeoff Settings -->
       <div id="panelRackSettings" class="hidden p-2.5 border-b border-slate-800 space-y-2">
         <div class="flex items-center justify-between">
-          <span class="font-bold text-orange-400">🪜 ถอดปริมาณ ｹｰﾌﾞﾙﾗｯｸ (CR)</span>
+          <span class="font-bold text-orange-400 inline-flex items-center gap-1">
+            <svg viewBox="0 0 16 16" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M2 4h12M2 12h12M4.5 4v8M8 4v8M11.5 4v8" />
+            </svg>
+            ถอดปริมาณ ｹｰﾌﾞﾙﾗｯｸ (CR)
+          </span>
           <button id="btnOpenRackMasterDb" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-orange-300 text-[11px] font-semibold">
             ฐานข้อมูลราง/ข้อต่อ
           </button>
