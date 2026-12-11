@@ -58,6 +58,29 @@ body {
   pointer-events: auto !important;
 }
 
+#headerMoreSlot > * {
+  width: 100%;
+  justify-content: center;
+}
+
+/* Show the text labels again inside the menu (they are icon-only in the header). */
+#headerMoreSlot span {
+  display: inline !important;
+}
+
+#headerMoreSlot button {
+  gap: 6px;
+}
+
+#headerMoreSlot #systemSwitcherGroup {
+  padding: 4px 6px;
+}
+
+#headerMoreSlot #systemSwitcherGroup select {
+  flex: 1;
+  max-width: none;
+}
+
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;

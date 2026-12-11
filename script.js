@@ -8,6 +8,28 @@ import {
 setLogLevel("error");
 pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
+// Japanese/Chinese/Korean PDFs that use CID fonts without an embedded font need
+// the CMaps and the standard font files. Without them the text on the drawing is blank.
+const PDFJS_CMAP_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/";
+const PDFJS_STANDARD_FONTS_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/";
+function pdfDocParams(data) {
+  return {
+    data,
+    cMapUrl: PDFJS_CMAP_URL,
+    cMapPacked: true,
+    standardFontDataUrl: PDFJS_STANDARD_FONTS_URL,
+    useSystemFonts: true
+  };
+}
+
+// Sharpness of the PDF image. 2 = the normal value, higher = sharper and heavier.
+const PDF_RENDER_SCALE_KEY = "hiroisho_pdf_render_scale";
+const PDF_RENDER_SCALES = [1, 1.5, 2, 3, 4];
+function getPdfRenderScale() {
+  const v = Number(localStorage.getItem(PDF_RENDER_SCALE_KEY));
+  return PDF_RENDER_SCALES.includes(v) ? v : 2;
+}
+
 // ==================== 1. GLOBAL STATE ====================
 const APP_ID = typeof __app_id !== "undefined" ? __app_id : "hiroisho-pro-takeoff";
 const DEFAULT_FIREBASE_CONFIG = (typeof __firebase_config !== "undefined" && __firebase_config)
@@ -909,7 +931,7 @@ async function loadProjectIntoWorkspace(projData) {
     let pdfDocObj = null;
     if (p.base64) {
       try {
-        pdfDocObj = await pdfjsLib.getDocument({ data: base64ToUint8Array(p.base64) }).promise;
+        pdfDocObj = await pdfjsLib.getDocument(pdfDocParams(base64ToUint8Array(p.base64))).promise;
       } catch (pdfErr) {
         console.warn("Failed to parse stored PDF:", p.name, pdfErr);
       }
@@ -1016,7 +1038,7 @@ async function handlePdfUpload(fileList) {
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) continue;
     const buf = await file.arrayBuffer();
     const base64 = arrayBufferToBase64(buf);
-    const pdfDocObj = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+    const pdfDocObj = await pdfjsLib.getDocument(pdfDocParams(new Uint8Array(buf))).promise;
     const newPdf = {
       id: `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: file.name,
@@ -1076,7 +1098,7 @@ async function renderCurrentPdfPage() {
   const page = await pdf.pdfDocObj.getPage(pageNum);
   if (renderSeq !== pdfRenderSeq) return;
 
-  const renderScale = 2.0;
+  const renderScale = getPdfRenderScale();
   const viewport = page.getViewport({ scale: renderScale });
 
   const pdfCanvas = document.getElementById("pdfRenderCanvas");
@@ -1092,6 +1114,8 @@ async function renderCurrentPdfPage() {
   pdf.pagePtHeight = viewport.height / renderScale;
 
   const ctx = pdfCanvas.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   const renderTask = page.render({ canvasContext: ctx, viewport });
   currentPdfRenderTask = renderTask;
   try {
@@ -4555,7 +4579,7 @@ function subscribeToRoom(roomCode) {
         const fullBase64 = chunks.map(ch => ch.data).join("");
         const meta = chunks[0];
         try {
-          const pdfDocObj = await pdfjsLib.getDocument({ data: base64ToUint8Array(fullBase64) }).promise;
+          const pdfDocObj = await pdfjsLib.getDocument(pdfDocParams(base64ToUint8Array(fullBase64))).promise;
           const existingIdx = state.project.pdfs.findIndex(p => p.id === pdfId);
           const pdfObj = {
             id: pdfId,
@@ -4966,7 +4990,7 @@ const aiAssistantState = {
   provider: localStorage.getItem("hiroisho_ai_provider") || "openrouter",
   customEndpoint: localStorage.getItem("hiroisho_ai_custom_endpoint") || "",
   apiKey: localStorage.getItem("hiroisho_ai_api_key") || localStorage.getItem("hiroisho_openrouter_api_key") || "",
-  model: localStorage.getItem("hiroisho_ai_model") || localStorage.getItem("hiroisho_openrouter_model") || "google/gemini-2.5-flash",
+  model: localStorage.getItem("hiroisho_ai_model") || localStorage.getItem("hiroisho_openrouter_model") || "google/gemini-3.5-flash",
   messages: [],
   pendingAttachments: [],
   legendRefDataUrl: null,
@@ -5790,7 +5814,7 @@ async function callMultiProviderVisionApi(contentParts, maxTokens = 8192, expect
   let model = (aiAssistantState.model || "").trim();
 
   if (provider === "gemini") {
-    model = (model || "gemini-2.5-flash").replace(/^google\//, "");
+    model = (model || "gemini-3.5-flash").replace(/^google\//, "");
     const geminiParts = [];
     for (const part of contentParts) {
       if (part.type === "text") {
@@ -5850,7 +5874,7 @@ async function callMultiProviderVisionApi(contentParts, maxTokens = 8192, expect
     }
     model = model || "gpt-4o";
   } else {
-    model = model || "google/gemini-2.5-flash";
+    model = model || "google/gemini-3.5-flash";
     headers["HTTP-Referer"] = window.location.origin || "https://hiroisho.app";
     headers["X-Title"] = "Hiroisho Pro";
   }
@@ -6667,7 +6691,7 @@ async function handleAiAttachedFiles(fileList) {
     } else if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
       try {
         const buf = await file.arrayBuffer();
-        const pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+        const pdfDoc = await pdfjsLib.getDocument(pdfDocParams(new Uint8Array(buf))).promise;
         const page = await pdfDoc.getPage(1);
         const viewport = page.getViewport({ scale: 1.5 });
         const c = document.createElement("canvas");
@@ -6762,7 +6786,7 @@ document.getElementById("btnSaveOpenRouterConfig")?.addEventListener("click", ()
   aiAssistantState.provider = document.getElementById("selectAiProvider").value;
   aiAssistantState.customEndpoint = document.getElementById("inputAiCustomEndpoint").value.trim();
   aiAssistantState.apiKey = document.getElementById("inputOpenRouterApiKey").value.trim();
-  aiAssistantState.model = document.getElementById("inputAiModelName").value.trim() || "google/gemini-2.5-flash";
+  aiAssistantState.model = document.getElementById("inputAiModelName").value.trim() || "google/gemini-3.5-flash";
 
   localStorage.setItem("hiroisho_ai_provider", aiAssistantState.provider);
   localStorage.setItem("hiroisho_ai_custom_endpoint", aiAssistantState.customEndpoint);
@@ -6989,6 +7013,72 @@ document.getElementById("btnRiserCommit").addEventListener("click", commitCurren
 document.getElementById("btnToggleLeftSidebar").addEventListener("click", () => {
   document.getElementById("leftSidebar").classList.toggle("hidden");
 });
+// On a small screen the left panel covers the drawing, so start with it closed.
+if (window.innerWidth < 640) {
+  document.getElementById("leftSidebar").classList.add("hidden");
+}
+
+// ==================== SMALL SCREEN HEADER MENU ====================
+// Below 768 px the rarely used header buttons go into one "more" menu,
+// so the header keeps 2 rows and the drawing keeps its space.
+const HEADER_MORE_ITEMS = [
+  "systemSwitcherGroup",
+  "inputModeGroup",
+  "btnOrthoLock",
+  "btnPalmRejection",
+  "btnOpenCollab",
+  "btnOpenHiroisho",
+  "btnSaveProjectJson",
+  "btnSaveGoogleDriveHeader"
+];
+const headerMoreMenuEl = document.getElementById("headerMoreMenu");
+const headerMoreSlotEl = document.getElementById("headerMoreSlot");
+const headerMoreBtn = document.getElementById("btnHeaderMore");
+const headerMoreHomes = new Map();
+
+function closeHeaderMoreMenu() {
+  headerMoreMenuEl?.classList.add("hidden");
+  headerMoreBtn?.setAttribute("aria-expanded", "false");
+}
+
+function layoutHeaderMoreMenu() {
+  if (!headerMoreSlotEl) return;
+  const small = window.innerWidth < 768;
+  for (const id of HEADER_MORE_ITEMS) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const inMenu = el.parentElement === headerMoreSlotEl;
+    if (small && !inMenu) {
+      headerMoreHomes.set(id, { parent: el.parentElement, next: el.nextSibling });
+      headerMoreSlotEl.appendChild(el);
+    } else if (!small && inMenu) {
+      const home = headerMoreHomes.get(id);
+      if (home) home.parent.insertBefore(el, home.next);
+    }
+  }
+  if (!small) closeHeaderMoreMenu();
+}
+
+headerMoreBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const isHidden = headerMoreMenuEl.classList.toggle("hidden");
+  headerMoreBtn.setAttribute("aria-expanded", String(!isHidden));
+});
+document.addEventListener("click", (e) => {
+  if (!headerMoreMenuEl || headerMoreMenuEl.classList.contains("hidden")) return;
+  if (headerMoreMenuEl.contains(e.target) || headerMoreBtn?.contains(e.target)) return;
+  closeHeaderMoreMenu();
+});
+headerMoreSlotEl?.addEventListener("click", (e) => {
+  if (e.target.closest("select")) return;
+  if (e.target.closest("button")) setTimeout(closeHeaderMoreMenu, 0);
+});
+let headerMoreResizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(headerMoreResizeTimer);
+  headerMoreResizeTimer = setTimeout(layoutHeaderMoreMenu, 150);
+});
+layoutHeaderMoreMenu();
 document.getElementById("btnToggleRightSidebar").addEventListener("click", () => {
   const rs = document.getElementById("rightSidebar");
   const opening = rs.classList.contains("hidden");
@@ -7107,7 +7197,7 @@ document.getElementById("inputRevisionPdf").addEventListener("change", async (e)
   }
   const buf = await file.arrayBuffer();
   const base64 = arrayBufferToBase64(buf);
-  const pdfDocObj = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+  const pdfDocObj = await pdfjsLib.getDocument(pdfDocParams(new Uint8Array(buf))).promise;
   activePdf.name = file.name;
   activePdf.base64 = base64;
   activePdf.numPages = pdfDocObj.numPages;
@@ -7196,6 +7286,17 @@ document.getElementById("btnZoomOut").addEventListener("click", () => {
   applyCanvasTransform();
 });
 document.getElementById("btnZoomFit").addEventListener("click", fitCanvasToViewport);
+
+// PDF sharpness setting (keeps the original look by default, can be raised)
+const selectPdfRenderScaleEl = document.getElementById("selectPdfRenderScale");
+if (selectPdfRenderScaleEl) {
+  selectPdfRenderScaleEl.value = String(getPdfRenderScale());
+  selectPdfRenderScaleEl.addEventListener("change", async (e) => {
+    localStorage.setItem(PDF_RENDER_SCALE_KEY, e.target.value);
+    await renderCurrentPdfPage();
+    showToast(`ปรับความคมชัดแบบเป็น ${e.target.value}x แล้ว`, "success");
+  });
+}
 
 // Scale Dropdown & 2-Point Calibration Modal
 let scaleModalCallback = null;

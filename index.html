@@ -18,9 +18,9 @@
 <body class="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-100">
 
   <!-- ==================== TOP HEADER BAR ==================== -->
-  <header class="h-12 bg-slate-950 border-b border-slate-800 px-2.5 flex items-center justify-between gap-2 shrink-0 z-30">
+  <header class="min-h-12 bg-slate-950 border-b border-slate-800 px-2 py-1.5 flex flex-wrap items-center justify-between gap-1 shrink-0 z-30">
     <!-- Left: Sidebar Toggle, Logo & Project/System -->
-    <div class="flex items-center gap-2 min-w-0">
+    <div class="flex flex-wrap items-center gap-1.5 min-w-0 max-xl:order-1">
       <button id="btnToggleLeftSidebar" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 shrink-0" title="พับ/เปิดแถบเครื่องมือซ้าย">
         <i data-lucide="panel-left" class="w-4 h-4"></i>
       </button>
@@ -29,7 +29,7 @@
         <span id="headerProjectName" class="max-w-[110px] sm:max-w-[160px] truncate">โครงการใหม่</span>
       </button>
       <!-- Active System Switcher -->
-      <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-0.5 shrink-0">
+      <div id="systemSwitcherGroup" class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-0.5 shrink-0">
         <span class="text-[10px] text-slate-400 hidden sm:inline">ระบบ:</span>
         <select id="selectActiveSystem" class="bg-transparent text-xs font-bold text-emerald-400 focus:outline-none max-w-[100px] sm:max-w-[140px] cursor-pointer"></select>
         <button id="btnManageSystems" class="p-1 rounded hover:bg-slate-800 text-slate-300" title="เพิ่ม/แก้ไขชื่อระบบงาน">
@@ -39,7 +39,7 @@
     </div>
 
     <!-- Center: Main Takeoff Mode Tools -->
-    <div class="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 shrink-0">
+    <div class="flex flex-wrap items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 min-w-0 max-xl:order-3 max-xl:w-full max-xl:justify-center">
       <button data-tool="select" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-amber-500 text-slate-950" title="คีย์ลัด: 1 (เลือกและย้ายจุดนับ/เส้นสาย/ป้าย Tag)">
         <span>🖐</span><span class="hidden md:inline">เลือก/เลื่อน</span>
       </button>
@@ -58,21 +58,21 @@
         </svg><span class="hidden md:inline">ราง CR</span>
       </button>
       <button id="btnOrthoLock" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700" title="ล็อกเส้นตรงตั้งฉาก 0°/90° (คีย์ลัด: O หรือกด Shift ค้าง)">
-        <span>📐</span><span class="hidden lg:inline">Ortho: ปิด</span>
+        <span>📐</span><span class="hidden xl:inline">Ortho: ปิด</span>
       </button>
-      <div class="flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5" title="เลือกโหมดอินพุต: อัตโนมัติ / โหมดเมาส์ / โหมดปากกา (Apple Pencil, Huawei M-Pencil, S Pen)">
+      <div id="inputModeGroup" class="flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5" title="เลือกโหมดอินพุต: อัตโนมัติ / โหมดเมาส์ / โหมดปากกา (Apple Pencil, Huawei M-Pencil, S Pen)">
         <button type="button" data-inputmode="auto" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold bg-sky-500 text-slate-950" title="สลับอัตโนมัติตามอุปกรณ์ (เมาส์ / ปากกา)">อัตโนมัติ</button>
         <button type="button" data-inputmode="mouse" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold text-slate-300 hover:bg-slate-700" title="โหมดเมาส์ (แสดงเส้นเล็ง CAD Crosshair)">🖱️ เมาส์</button>
         <button type="button" data-inputmode="pen" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold text-slate-300 hover:bg-slate-700" title="โหมดปากกา (Apple Pencil / Huawei M-Pencil / S Pen — ไม่ซ่อนเคอร์เซอร์เมาส์ และกันฝ่ามืออัตโนมัติ)">✒️ ปากกา</button>
       </div>
       <button id="btnPalmRejection" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700" title="โหมดกันฝ่ามือ (Apple Pencil / Huawei M-Pencil / S Pen)">
         <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i>
-        <span class="hidden lg:inline">กันฝ่ามือ: ปิด</span>
+        <span class="hidden xl:inline">กันฝ่ามือ: ปิด</span>
       </button>
     </div>
 
     <!-- Right: Undo/Redo, Hiroisho, Save, Collab, Right Drawer -->
-    <div class="flex items-center gap-1.5 shrink-0">
+    <div class="relative flex flex-wrap items-center gap-1.5 min-w-0 max-xl:order-2 max-xl:ml-auto">
       <div class="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5 shrink-0" title="ย้อนกลับ / ทำซ้ำ">
         <button id="btnUndo" type="button" disabled class="px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none" title="ย้อนกลับ (Ctrl+Z)">
           <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
@@ -104,6 +104,14 @@
       <button id="btnToggleRightSidebar" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 shrink-0" title="พับ/เปิดรายการด้านขวา">
         <i data-lucide="panel-right" class="w-4 h-4"></i>
       </button>
+      <!-- Small screens: rarely used buttons collect in this menu -->
+      <button id="btnHeaderMore" type="button" class="md:hidden p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 shrink-0" title="เมนูเพิ่มเติม (โหมดอินพุต, กันฝ่ามือ, Ortho, แชร์ห้อง ฯ)" aria-expanded="false">
+        <i data-lucide="more-horizontal" class="w-4 h-4"></i>
+      </button>
+      <div id="headerMoreMenu" class="hidden absolute right-0 top-full mt-1 z-50 w-64 max-w-[92vw] max-h-[70vh] overflow-y-auto p-2 rounded-xl bg-slate-950 border border-slate-700 shadow-2xl">
+        <div class="text-[10px] font-bold text-slate-400 mb-1.5 px-0.5">เมนูเพิ่มเติม</div>
+        <div id="headerMoreSlot" class="space-y-1.5"></div>
+      </div>
     </div>
   </header>
 
@@ -111,7 +119,7 @@
   <div class="flex-1 flex min-h-0 overflow-hidden relative">
 
     <!-- LEFT COLLAPSIBLE SIDEBAR -->
-    <aside id="leftSidebar" class="w-64 sm:w-72 bg-slate-950/95 border-r border-slate-800 flex flex-col shrink-0 z-20 overflow-y-auto text-xs">
+    <aside id="leftSidebar" class="w-64 sm:w-72 bg-slate-950/95 border-r border-slate-800 flex flex-col shrink-0 z-20 overflow-y-auto overflow-x-hidden text-xs max-sm:absolute max-sm:inset-y-0 max-sm:left-0 max-sm:z-40 max-sm:shadow-2xl">
 
       <!-- 1. PDF Files, Revision & Per-Page Scale -->
       <div class="p-2.5 border-b border-slate-800 space-y-2">
@@ -135,15 +143,15 @@
           <option value="">-- ยังไม่มีไฟล์ PDF --</option>
         </select>
 
-        <div class="flex items-center justify-between gap-1">
-          <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1 py-0.5">
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1 py-0.5 shrink-0">
             <button id="btnPrevPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold" title="หน้าก่อนหน้า (PageUp / Alt+←)">◀</button>
             <input id="pageInput" type="number" min="1" disabled class="w-11 bg-transparent text-center font-mono text-[11px] text-slate-200 rounded focus:outline-none focus:bg-slate-800 disabled:opacity-50" title="พิมพ์เลขหน้าที่ต้องการ แล้วกด Enter">
             <span id="pageTotalText" class="font-mono text-[11px] text-slate-400">/0</span>
             <button id="btnNextPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold" title="หน้าถัดไป (PageDown / Alt+→)">▶</button>
           </div>
 
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1 min-w-0">
             <select id="selectPageScale" class="bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-amber-300 font-bold" title="มาตราส่วนแยกอิสระรายหน้า">
               <option value="50">1:50</option>
               <option value="100" selected>1:100</option>
@@ -153,10 +161,21 @@
               <option value="300">1:300</option>
               <option value="custom">กำหนดเอง...</option>
             </select>
-            <button id="btnCalibrate2Pt" type="button" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-bold" title="วัดระยะอ้างอิง 2 จุด">
+            <button id="btnCalibrate2Pt" type="button" class="shrink-0 whitespace-nowrap px-1.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-bold" title="วัดระยะอ้างอิง 2 จุด">
               📏2จุด
             </button>
           </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[11px] text-slate-400" title="ความละเอียดของภาพแบบบนจอ">ความคมชัดแบบ</span>
+          <select id="selectPdfRenderScale" class="bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-sky-300 font-bold" title="2x = ค่ามาตรฐานเดิม · เพิ่มเป็น 3x/4x เพื่อให้เส้นและตัวหนังสือคมขึ้น">
+            <option value="1">1x ต้นฉบับ</option>
+            <option value="1.5">1.5x</option>
+            <option value="2" selected>2x มาตรฐาน</option>
+            <option value="3">3x คมชัด</option>
+            <option value="4">4x คมชัดสูง</option>
+          </select>
         </div>
       </div>
 
@@ -518,7 +537,7 @@
     </main>
 
     <!-- RIGHT COLLAPSIBLE SIDEBAR (Page Items) -->
-    <aside id="rightSidebar" class="sidebar-right hidden w-72 bg-slate-950/95 border-l border-slate-800 flex-col shrink-0 z-20 overflow-hidden">
+    <aside id="rightSidebar" class="sidebar-right hidden w-72 bg-slate-950/95 border-l border-slate-800 flex-col shrink-0 z-20 overflow-hidden max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-40 max-sm:shadow-2xl">
       <div class="p-2.5 border-b border-slate-800 space-y-2">
         <div class="flex items-center justify-between">
           <span class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
@@ -599,14 +618,14 @@
         <div>
           <label class="block text-[10px] text-slate-400 mb-0.5">ชื่อโมเดล (Model ID)</label>
           <div class="flex gap-1">
-            <input type="text" id="inputAiModelName" list="aiModelSuggestions" placeholder="เช่น google/gemini-2.5-flash" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-amber-300 font-mono focus:border-purple-400 focus:outline-none" />
+            <input type="text" id="inputAiModelName" list="aiModelSuggestions" placeholder="เช่น google/gemini-3.5-flash" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-amber-300 font-mono focus:border-purple-400 focus:outline-none" />
             <datalist id="aiModelSuggestions">
-              <option value="google/gemini-2.5-flash"></option>
-              <option value="google/gemini-2.5-pro"></option>
-              <option value="anthropic/claude-sonnet-4"></option>
-              <option value="openai/gpt-4o"></option>
-              <option value="gemini-2.5-flash"></option>
-              <option value="gemini-2.5-pro"></option>
+              <option value="google/gemini-3.5-flash"></option>
+              <option value="google/gemini-3.1-pro-preview"></option>
+              <option value="anthropic/claude-sonnet-5"></option>
+              <option value="openai/gpt-5.4"></option>
+              <option value="gemini-3.5-flash"></option>
+              <option value="gemini-3.1-pro-preview"></option>
               <option value="gpt-4o"></option>
             </datalist>
             <button id="btnSaveOpenRouterConfig" type="button" class="shrink-0 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]">บันทึก</button>
