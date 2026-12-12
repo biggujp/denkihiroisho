@@ -198,6 +198,13 @@
             <option value="">区分け (ว่าง)</option>
           </select>
         </div>
+        <div class="flex items-center justify-between gap-1.5">
+          <span id="pageFloorHintText" class="text-[10px] leading-snug text-slate-400">ชั้นของหน้านี้: -</span>
+          <span class="flex shrink-0 items-center gap-1">
+            <button id="btnUseSuggestedFloor" type="button" class="hidden px-1.5 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-bold" title="ใช้ชั้นที่เดาจากชื่อแบบ"></button>
+            <button id="btnForgetPageFloor" type="button" class="hidden px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]" title="ลืมชั้นที่จำไว้ของหน้านี้">ลืม</button>
+          </span>
+        </div>
       </div>
 
       <!-- 3. Favorite & Custom Translucent Colors -->
@@ -1102,6 +1109,20 @@
     </div>
   </div>
 
+  <!-- 7B. FLOOR WARNING BEFORE SAVE -->
+  <div id="modalFloorWarning" class="hidden fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-amber-500/60 rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl">
+      <h3 class="text-sm font-bold text-amber-400">⚠ ตรวจสอบชั้นก่อนบันทึก</h3>
+      <p id="floorWarningText" class="text-xs text-slate-200 leading-relaxed whitespace-pre-line"></p>
+      <div class="flex flex-col gap-1.5 pt-1">
+        <button id="btnFloorWarnPick" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">ไปเลือกชั้นก่อน</button>
+        <button id="btnFloorWarnUseRemembered" class="hidden px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"></button>
+        <button id="btnFloorWarnSave" class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold"></button>
+        <button id="btnFloorWarnCancel" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 8. HIROISHO TABLE & EXPORT MODAL -->
   <div id="modalHiroisho" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
@@ -1136,7 +1157,6 @@
                   <th class="py-2 px-2.5">工種</th>
                   <th class="py-2 px-2.5">名称</th>
                   <th class="py-2 px-2.5">仕様1 / 2 / 3</th>
-                  <th class="py-2 px-2.5">รายการบวก (式)</th>
                   <th class="py-2 px-2.5 text-right">รวม (個)</th>
                 </tr>
               </thead>

@@ -727,7 +727,8 @@ async function saveProjectToLocalHistory() {
       revision: p.revision || 1,
       base64: p.base64,
       numPages: p.numPages,
-      scales: p.scales || { 1: 100 }
+      scales: p.scales || { 1: 100 },
+      pageFloors: p.pageFloors || {}
     }))
   };
   try {
@@ -1031,6 +1032,179 @@ function syncScaleDropdownUI(scaleDenom) {
   }
 }
 
+// ---- PDF page ↔ floor memory (จำว่าหน้าไหนคือชั้นไหน) ----
+// เดาชั้นจากชื่อแบบ เช่น "2階平面図" / "ﾋﾟｯﾄ階平面図" (ใช้เป็นข้อเสนอเท่านั้น ไม่เปลี่ยนชั้นเอง)
+function suggestFloorLabel(rawText) {
+  const text = String(rawText || "").replace(/[Ａ-Ｚａ-ｚ０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  const title = text.match(/(ﾋﾟｯﾄ|ピット|屋上|RF|PH|地下\d{1,2}階|B\d{1,2}F|\d{1,2}F|\d{1,2}階)\s*階?\s*(?:平面図|配置図)/);
+  if (!title) return "";
+  const token = title[1];
+  if (/ﾋﾟｯﾄ|ピット/.test(token)) return "ﾋﾟｯﾄ";
+  if (/屋上|RF/.test(token)) return "RF";
+  if (/PH/.test(token)) return "PH";
+  const basement = token.match(/地下(\d{1,2})階|B(\d{1,2})F/);
+  if (basement) return `B${Number(basement[1] || basement[2])}F`;
+  return `${Number(token.match(/(\d{1,2})/)[0])}F`;
+}
+
+async function suggestFloorFromPage(pdf, pageNum) {
+  if (!pdf?.pdfDocObj) return "";
+  if (!pdf.pageTextCache) pdf.pageTextCache = {};
+  if (pdf.pageTextCache[pageNum] === undefined) {
+    try {
+      const page = await pdf.pdfDocObj.getPage(pageNum);
+      const content = await page.getTextContent();
+      pdf.pageTextCache[pageNum] = content.items.map(item => item.str || "").join(" ");
+    } catch (e) {
+      return "";
+    }
+  }
+  return suggestFloorLabel(pdf.pageTextCache[pageNum]);
+}
+
+function setActiveFloor(floorLabel) {
+  const floor = String(floorLabel || "").trim();
+  const sel = document.getElementById("selectSiteFloor");
+  if (floor && !state.project.areas.floors.includes(floor)) {
+    state.project.areas.floors.push(floor);
+    if (sel) {
+      const opt = document.createElement("option");
+      opt.value = floor;
+      opt.textContent = floor;
+      sel.appendChild(opt);
+    }
+  }
+  state.project.activeArea.floor = floor;
+  if (sel) sel.value = floor;
+}
+
+function rememberFloorForCurrentPage(floorLabel) {
+  const pdf = getActivePdf();
+  if (!pdf) return;
+  if (!pdf.pageFloors) pdf.pageFloors = {};
+  const page = state.project.activePage;
+  const floor = String(floorLabel || "").trim();
+  if ((pdf.pageFloors[page] || "") === floor) return;
+  if (floor) pdf.pageFloors[page] = floor;
+  else delete pdf.pageFloors[page];
+  triggerAutoSave();
+}
+
+function updatePageFloorHint({ suggested = "" } = {}) {
+  const textEl = document.getElementById("pageFloorHintText");
+  const useBtn = document.getElementById("btnUseSuggestedFloor");
+  const forgetBtn = document.getElementById("btnForgetPageFloor");
+  if (!textEl) return;
+
+  const pdf = getActivePdf();
+  const floor = state.project.activeArea.floor;
+  const remembered = pdf?.pageFloors?.[state.project.activePage] || "";
+
+  const showUse = !!suggested && suggested !== floor;
+  if (useBtn) {
+    useBtn.dataset.floor = showUse ? suggested : "";
+    useBtn.textContent = `ใช้ ${suggested}`;
+    useBtn.classList.toggle("hidden", !showUse);
+  }
+  forgetBtn?.classList.toggle("hidden", !remembered);
+
+  if (!pdf) {
+    textEl.textContent = "ชั้นของหน้านี้: -";
+    textEl.className = "text-[10px] leading-snug text-slate-400";
+  } else if (!floor) {
+    textEl.textContent = "หน้านี้ยังไม่จำชั้น — เลือกชั้นก่อนนับ/เดินสาย";
+    textEl.className = "text-[10px] leading-snug text-amber-400";
+  } else if (remembered) {
+    textEl.textContent = `ชั้นของหน้านี้: ${floor} · จำไว้แล้ว`;
+    textEl.className = "text-[10px] leading-snug text-emerald-300";
+  } else {
+    textEl.textContent = `ชั้นของหน้านี้: ${floor} · ยังไม่จำ (เลือกชั้นเพื่อจำ)`;
+    textEl.className = "text-[10px] leading-snug text-amber-400";
+  }
+}
+
+// ---- เตือนก่อนบันทึกเมื่อชั้นของหน้านี้ไม่ตรง/ยังไม่กำหนด ----
+const floorWarningAck = new Set();
+let pendingFloorSaveAction = null;
+
+function getFloorSaveWarning() {
+  const pdf = getActivePdf();
+  if (!pdf) return null;
+  const page = state.project.activePage;
+  const used = state.project.activeArea.floor;
+  const remembered = pdf.pageFloors?.[page] || "";
+  if (remembered && used !== remembered) return { type: "mismatch", pdfId: pdf.id, page, used, remembered };
+  if (!remembered) return { type: "unset", pdfId: pdf.id, page, used, remembered: "" };
+  return null;
+}
+
+// คืนค่า Promise<boolean> — true = บันทึกต่อ, false = ยกเลิก
+function guardFloorBeforeSave(doSave) {
+  const warn = getFloorSaveWarning();
+  const ackKey = warn ? `${warn.pdfId}:${warn.page}` : "";
+  if (!warn || floorWarningAck.has(ackKey)) {
+    doSave?.();
+    return Promise.resolve(true);
+  }
+  const modal = document.getElementById("modalFloorWarning");
+  if (!modal || !modal.classList.contains("hidden")) return Promise.resolve(false);
+
+  const useBtn = document.getElementById("btnFloorWarnUseRemembered");
+  const textEl = document.getElementById("floorWarningText");
+  const usedText = warn.used ? `«${warn.used}»` : "(ว่าง)";
+
+  textEl.textContent = warn.type === "mismatch"
+    ? `หน้านี้ (หน้า ${warn.page}) จำไว้ว่าเป็น ${warn.remembered} แต่ชั้นที่ใช้อยู่คือ ${usedText}\nถ้ายังไม่บันทึก ให้เลือกชั้นให้ตรงก่อน`
+    : `หน้านี้ (หน้า ${warn.page}) ยังไม่กำหนดชั้น\nชั้นที่ใช้อยู่: ${usedText}${warn.used ? " (อาจมาจากหน้าก่อน)" : ""}\nเลือกชั้นก่อนนับ/เดินสาย เพื่อกันลงผิดชั้น`;
+
+  useBtn.classList.toggle("hidden", warn.type !== "mismatch");
+  useBtn.textContent = `ใช้ ${warn.remembered} ตามที่จำไว้`;
+  document.getElementById("btnFloorWarnSave").textContent = warn.used
+    ? `บันทึกต่อโดยใช้ ${warn.used}`
+    : "บันทึกโดยไม่ระบุชั้น";
+  modal.classList.remove("hidden");
+  return new Promise(resolve => {
+    pendingFloorSaveAction = { doSave, ackKey, resolve };
+  });
+}
+
+function closeFloorWarning() {
+  document.getElementById("modalFloorWarning")?.classList.add("hidden");
+  pendingFloorSaveAction = null;
+}
+
+// ตรวจชั้นก่อนให้ AI บันทึก — คืน true = บันทึกต่อได้, false = ไม่มีรายการ/ผู้ใช้ยกเลิก/กล่องเตือนค้างอยู่
+async function confirmAiFloorSave(hasItems) {
+  if (!hasItems) return false;
+  const modal = document.getElementById("modalFloorWarning");
+  if (modal && !modal.classList.contains("hidden")) {
+    appendAiMessage("assistant", "⏳ มีกล่องเตือนตรวจชั้นเปิดอยู่ — ปิดกล่องนั้นก่อน แล้วสั่ง AI ใหม่ (ยังไม่มีรายการถูกบันทึก)");
+    return false;
+  }
+  if (await guardFloorBeforeSave()) return true;
+  appendAiMessage("assistant", "⏸ ยกเลิกการบันทึกจาก AI — ยังไม่ได้ยืนยันชั้นของหน้านี้");
+  return false;
+}
+
+async function applyFloorForCurrentPage() {
+  const pdf = getActivePdf();
+  if (!pdf) {
+    updatePageFloorHint();
+    return;
+  }
+  const page = state.project.activePage;
+  const remembered = pdf.pageFloors?.[page] || "";
+  if (!remembered) {
+    updatePageFloorHint({ suggested: await suggestFloorFromPage(pdf, page) });
+    return;
+  }
+  if (state.project.activeArea.floor !== remembered) {
+    setActiveFloor(remembered);
+    showToast(`สลับชั้นเป็น ${remembered} ตามที่จำไว้ของหน้า ${page}`, "info");
+  }
+  updatePageFloorHint();
+}
+
 async function handlePdfUpload(fileList) {
   if (!fileList || fileList.length === 0) return;
   const newlyAddedPdfs = [];
@@ -1046,6 +1220,7 @@ async function handlePdfUpload(fileList) {
       base64,
       numPages: pdfDocObj.numPages,
       scales: { 1: 100 },
+      pageFloors: {},
       pdfDocObj
     };
     state.project.pdfs.push(newPdf);
@@ -1135,6 +1310,8 @@ async function renderCurrentPdfPage() {
   renderOverlay();
   renderPageItemsSidebar();
   updateCadCrosshairMode();
+
+  if (renderSeq === pdfRenderSeq) await applyFloorForCurrentPage();
 }
 
 function fitCanvasToViewport() {
@@ -2480,7 +2657,11 @@ function enterVerticalRiserPhase(anchorNorm, dir = "↑", attachedWirePoints = [
   renderOverlay();
 }
 
-function commitWireItem({ points, horizontalLength = 0, verticalLength = 0, verticalDir = "↑" }) {
+function commitWireItem(args) {
+  guardFloorBeforeSave(() => commitWireItemNow(args));
+}
+
+function commitWireItemNow({ points, horizontalLength = 0, verticalLength = 0, verticalDir = "↑" }) {
   const pdf = getActivePdf();
   if (!pdf || !Array.isArray(points) || points.length < 2) return;
 
@@ -2831,6 +3012,7 @@ workspaceEl.addEventListener("pointerdown", (e) => {
       id: "custom", category: "一般", name: "ｳｫｰﾙｺﾝｾﾝﾄ", spec1: "", spec2: "", spec3: ""
     };
 
+    guardFloorBeforeSave(() => {
     if (hit && hit.item.kind === "count" && hit.item.equipment?.id === eq.id) {
       if (!canModifyItem(hit.item)) {
         showToast("ไม่สามารถเพิ่มจำนวนบนจุดนับของสมาชิกอื่นได้ (คลิกข้างๆ เพื่อสร้างจุดใหม่)", "warn");
@@ -2866,6 +3048,7 @@ workspaceEl.addEventListener("pointerdown", (e) => {
     renderOverlay();
     renderPageItemsSidebar();
     triggerAutoSave(newItem);
+    });
     return;
   }
 
@@ -3652,6 +3835,33 @@ document.getElementById("pageItemsList").addEventListener("click", (e) => {
 });
 
 // ==================== 11. HIROISHO SUMMARY, EXCEL (.xlsx) & NON-FLATTEN PDF ====================
+// ลำดับชั้น: ﾋﾟｯﾄ → 地下 → 1F, 2F, ... → PH/PS/RF → ชั้นที่อ่านไม่ชัด
+function floorOrderKey(floorRaw) {
+  const s = String(floorRaw || "")
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/\s+/g, "")
+    .toLowerCase();
+  if (!s) return [5, 0];
+  if (/^(ﾋﾟｯﾄ|ピット|pit|基礎|地下|地階)/.test(s)) return [0, 0];
+  const basement = s.match(/^b(\d+)/);
+  if (basement) return [1, -Number(basement[1])];
+  const numbered = s.match(/(\d+)/);
+  if (numbered) return [2, Number(numbered[1])];
+  if (/^(rf|屋上|ph|pf|ps|塔屋)/.test(s)) return [3, 0];
+  return [4, 0];
+}
+
+function compareTakeoffRows(a, b) {
+  const cmpText = (x, y) => String(x || "").localeCompare(String(y || ""), "ja");
+  const [rankA, numA] = floorOrderKey(a.floor);
+  const [rankB, numB] = floorOrderKey(b.floor);
+  return cmpText(a.building, b.building)
+    || rankA - rankB
+    || numA - numB
+    || cmpText(a.floor, b.floor)
+    || cmpText(a.zone, b.zone);
+}
+
 function buildHiroishoSummaries(systemFilter = "__ALL__") {
   const filteredItems = state.project.items.filter(it => {
     if (systemFilter !== "__ALL__" && it.system !== systemFilter) return false;
@@ -3663,7 +3873,9 @@ function buildHiroishoSummaries(systemFilter = "__ALL__") {
   const rackMap = new Map();
 
   for (const it of filteredItems) {
-    const areaStr = [it.area?.building, it.area?.floor, it.area?.zone].filter(Boolean).join("/") || "-";
+    const area = it.area || {};
+    const areaStr = [area.building, area.floor, area.zone].filter(Boolean).join("/") || "-";
+    const loc = { building: area.building || "", floor: area.floor || "", zone: area.zone || "" };
 
     if (it.kind === "count") {
       const eq = it.equipment || {};
@@ -3672,6 +3884,7 @@ function buildHiroishoSummaries(systemFilter = "__ALL__") {
         countMap.set(key, {
           system: it.system,
           areaStr,
+          ...loc,
           category: eq.category || "-",
           name: eq.name || "-",
           spec1: eq.spec1 || "",
@@ -3712,6 +3925,7 @@ function buildHiroishoSummaries(systemFilter = "__ALL__") {
           system: it.system,
           sideLabel,
           areaStr,
+          ...loc,
           wire1TypeLabel,
           wire1SizeLabel,
           wire2TypeLabel,
@@ -3742,6 +3956,7 @@ function buildHiroishoSummaries(systemFilter = "__ALL__") {
         rackMap.set(key, {
           system: it.system,
           areaStr,
+          ...loc,
           rackSpecLabel,
           horizTotal: 0,
           vertTotal: 0,
@@ -3765,9 +3980,9 @@ function buildHiroishoSummaries(systemFilter = "__ALL__") {
   }));
 
   return {
-    countRows: [...countMap.values()],
-    wireRows: [...wireMap.values()],
-    rackRows
+    countRows: [...countMap.values()].sort(compareTakeoffRows),
+    wireRows: [...wireMap.values()].sort(compareTakeoffRows),
+    rackRows: rackRows.sort(compareTakeoffRows)
   };
 }
 
@@ -3787,7 +4002,7 @@ function renderHiroishoTables(systemFilter) {
 
   const cBody = document.getElementById("hiroishoCountTableBody");
   cBody.innerHTML = countRows.length === 0
-    ? `<tr><td colspan="7" class="py-4 text-center text-slate-500">ไม่มีข้อมูลนับอุปกรณ์</td></tr>`
+    ? `<tr><td colspan="6" class="py-4 text-center text-slate-500">ไม่มีข้อมูลนับอุปกรณ์</td></tr>`
     : countRows.map(r => {
         const specs = [r.spec1, r.spec2, r.spec3].filter(Boolean).join(" / ") || "-";
         return `
@@ -3797,7 +4012,6 @@ function renderHiroishoTables(systemFilter) {
             <td class="py-1.5 px-2.5 text-slate-300">${escapeHtml(r.category)}</td>
             <td class="py-1.5 px-2.5 font-bold text-white">${escapeHtml(r.name)}</td>
             <td class="py-1.5 px-2.5 text-slate-300">${escapeHtml(specs)}</td>
-            <td class="py-1.5 px-2.5 text-slate-400 font-mono">${escapeHtml(r.parts.join(" + "))}</td>
             <td class="py-1.5 px-2.5 text-right font-bold text-amber-400 font-mono">${r.total}</td>
           </tr>
         `;
@@ -3846,7 +4060,12 @@ function exportHiroishoExcel() {
 
   const ws1Data = [
     ["システム", "棟/階/区分け", "工種", "名称", "仕様1", "仕様2", "仕様3", "内訳式", "合計"],
-    ...countRows.map(r => [r.system, r.areaStr, r.category, r.name, r.spec1, r.spec2, r.spec3, r.parts.join("+"), r.total])
+    ...countRows.map(r => [
+      r.system, r.areaStr, r.category, r.name, r.spec1, r.spec2, r.spec3,
+      // ช่อง "内訳式" เป็นสูตรบวกจริงของทุกรายการ เช่น =1+2+5+1
+      { t: "n", f: r.parts.join("+"), v: r.total },
+      r.total
+    ])
   ];
   const ws1 = XLSX.utils.aoa_to_sheet(ws1Data);
   XLSX.utils.book_append_sheet(wb, ws1, "個数もの集計");
@@ -4399,7 +4618,8 @@ async function createHostRoom() {
         name: p.name,
         revision: p.revision || 1,
         numPages: p.numPages,
-        scales: p.scales || { 1: 100 }
+        scales: p.scales || { 1: 100 },
+        pageFloors: p.pageFloors || {}
       })),
       members: {
         [uid]: initialMember
@@ -4626,7 +4846,8 @@ async function syncRoomMetadata() {
         name: p.name,
         revision: p.revision || 1,
         numPages: p.numPages,
-        scales: p.scales || { 1: 100 }
+        scales: p.scales || { 1: 100 },
+        pageFloors: p.pageFloors || {}
       })),
       updatedAt: Date.now()
     }));
@@ -4802,7 +5023,8 @@ function buildProjectExportPayload() {
         revision: p.revision || 1,
         base64: p.base64,
         numPages: p.numPages,
-        scales: p.scales || { 1: 100 }
+        scales: p.scales || { 1: 100 },
+        pageFloors: p.pageFloors || {}
       }))
     },
     masterDb: state.masterDb
@@ -6095,7 +6317,10 @@ Rules:
     const cleanPts = dedupeNearbyPoints(resolvedPts, 0.008);
 
     const addedIds = [];
-    if (cleanPts.length > 0) pushUndoSnapshot(`AI นับ ${eq.name}`);
+    if (cleanPts.length > 0) {
+      if (!(await confirmAiFloorSave(true))) return;
+      pushUndoSnapshot(`AI นับ ${eq.name}`);
+    }
     for (const normPt of cleanPts) {
 
       const newItem = {
@@ -6229,6 +6454,7 @@ Rules:
     const addedIds = [];
     const summaryLines = [];
     let catalogChanged = false;
+    if (!(await confirmAiFloorSave(true))) return;
     pushUndoSnapshot("AI นับอุปกรณ์ตาม Legend");
 
     for (let gIdx = 0; gIdx < groups.length; gIdx++) {
@@ -6412,7 +6638,10 @@ Rules:
     const addedIds = [];
     const specColorMap = new Map();
     const specSummaryMap = new Map();
-    if (rawRoutes.length > 0) pushUndoSnapshot("AI ถอดสายไฟ/ท่อ");
+    if (rawRoutes.length > 0) {
+      if (!(await confirmAiFloorSave(true))) return;
+      pushUndoSnapshot("AI ถอดสายไฟ/ท่อ");
+    }
 
     for (const rt of rawRoutes) {
       if (!Array.isArray(rt.points) || rt.points.length < 2) continue;
@@ -7202,6 +7431,7 @@ document.getElementById("inputRevisionPdf").addEventListener("change", async (e)
   activePdf.base64 = base64;
   activePdf.numPages = pdfDocObj.numPages;
   activePdf.pdfDocObj = pdfDocObj;
+  activePdf.pageTextCache = {};
   activePdf.revision = (activePdf.revision || 1) + 1;
   refreshProjectUI();
   await renderCurrentPdfPage();
@@ -7673,8 +7903,64 @@ document.getElementById("modalAreaSetup").addEventListener("click", (e) => {
   const mapKey = ["building", "floor", "zone"][idx];
   document.getElementById(id).addEventListener("change", (e) => {
     state.project.activeArea[mapKey] = e.target.value;
+    if (mapKey === "floor") {
+      rememberFloorForCurrentPage(e.target.value);
+      updatePageFloorHint();
+    }
   });
 });
+
+document.getElementById("btnUseSuggestedFloor")?.addEventListener("click", (e) => {
+  const floor = e.currentTarget.dataset.floor;
+  if (!floor) return;
+  setActiveFloor(floor);
+  rememberFloorForCurrentPage(floor);
+  updatePageFloorHint();
+});
+
+document.getElementById("btnForgetPageFloor")?.addEventListener("click", async () => {
+  rememberFloorForCurrentPage("");
+  await applyFloorForCurrentPage();
+});
+
+document.getElementById("btnFloorWarnSave")?.addEventListener("click", () => {
+  const pending = pendingFloorSaveAction;
+  closeFloorWarning();
+  if (!pending) return;
+  if (pending.ackKey) floorWarningAck.add(pending.ackKey);
+  pending.doSave?.();
+  pending.resolve?.(true);
+});
+
+document.getElementById("btnFloorWarnUseRemembered")?.addEventListener("click", () => {
+  const pending = pendingFloorSaveAction;
+  const warn = getFloorSaveWarning();
+  closeFloorWarning();
+  if (!pending) return;
+  if (warn?.remembered) setActiveFloor(warn.remembered);
+  updatePageFloorHint();
+  if (pending.ackKey) floorWarningAck.add(pending.ackKey);
+  pending.doSave?.();
+  pending.resolve?.(true);
+});
+
+function cancelFloorWarning() {
+  const pending = pendingFloorSaveAction;
+  closeFloorWarning();
+  pending?.resolve?.(false);
+}
+
+document.getElementById("btnFloorWarnPick")?.addEventListener("click", () => {
+  cancelFloorWarning();
+  const sel = document.getElementById("selectSiteFloor");
+  if (sel) {
+    sel.focus();
+    sel.scrollIntoView({ block: "nearest" });
+  }
+  showToast("เลือกชั้นให้ตรงก่อน แล้วกดบันทึกใหม่", "info");
+});
+
+document.getElementById("btnFloorWarnCancel")?.addEventListener("click", cancelFloorWarning);
 
 // Master Count Catalog Modal
 document.getElementById("selectCatalogCategoryFilter").addEventListener("change", refreshMasterDbUI);
