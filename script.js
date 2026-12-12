@@ -719,6 +719,7 @@ async function deleteProjectFromIDB(projId) {
 
 async function saveProjectToLocalHistory() {
   state.project.updatedAt = Date.now();
+  markDriveAutoSaveDirty();
   const serializableProject = {
     ...state.project,
     pdfs: state.project.pdfs.map(p => ({
@@ -904,6 +905,7 @@ async function renderSavedProjectsTable() {
 }
 
 async function loadProjectIntoWorkspace(projData) {
+  await prepareDriveAutoSaveForProjectSwitch();
   resetRoutingState();
   clearHistoryStacks();
   state.aiLastZoneBox = null;
@@ -3862,6 +3864,15 @@ function compareTakeoffRows(a, b) {
     || cmpText(a.zone, b.zone);
 }
 
+// เก็บความยาวของแต่ละรายการไว้ เพื่อทำช่องยอดรวมเป็นสูตรบวกใน Excel
+function addLengthParts(rec, it) {
+  const hLen = Number(it.horizontalLength || 0);
+  const vLen = Number(it.verticalLength || 0);
+  rec.horizParts.push(hLen);
+  rec.vertParts.push(vLen);
+  if (vLen > 0) rec.riserParts.push(1);
+}
+
 function buildHiroishoSummaries(systemFilter = "__ALL__") {
   const filteredItems = state.project.items.filter(it => {
     if (systemFilter !== "__ALL__" && it.system !== systemFilter) return false;
@@ -3932,22 +3943,16 @@ function buildHiroishoSummaries(systemFilter = "__ALL__") {
           wire2SizeLabel,
           conduitLabel,
           methodLabel,
-          horizTotal: 0,
-          vertTotal: 0,
-          riserPlaces: 0
+          horizParts: [],
+          vertParts: [],
+          riserParts: []
         });
       }
-      const wRec = wireMap.get(key);
-      wRec.horizTotal += Number(it.horizontalLength || 0);
-      const vLen = Number(it.verticalLength || 0);
-      wRec.vertTotal += vLen;
-      if (vLen > 0) wRec.riserPlaces += 1;
+      addLengthParts(wireMap.get(key), it);
     } else if (it.kind === "rack") {
       const rSpec = it.rackSpec || "CR-200";
       const rCnt = Math.max(1, Number(it.rackCount || 1));
       const rackSpecLabel = rCnt > 1 ? `${rSpec}x${rCnt}` : rSpec;
-      const hLen = Number(it.horizontalLength || 0);
-      const vLen = Number(it.verticalLength || 0);
       const fitName = it.fittingName || "";
       const fitQty = fitName ? Math.max(0, Number(it.fittingQty || 0)) : 0;
 
@@ -3958,16 +3963,14 @@ function buildHiroishoSummaries(systemFilter = "__ALL__") {
           areaStr,
           ...loc,
           rackSpecLabel,
-          horizTotal: 0,
-          vertTotal: 0,
-          riserPlaces: 0,
+          horizParts: [],
+          vertParts: [],
+          riserParts: [],
           fittings: new Map()
         });
       }
       const rRec = rackMap.get(key);
-      rRec.horizTotal += hLen;
-      rRec.vertTotal += vLen;
-      if (vLen > 0) rRec.riserPlaces += 1;
+      addLengthParts(rRec, it);
       if (fitName && fitQty > 0) {
         rRec.fittings.set(fitName, (rRec.fittings.get(fitName) || 0) + fitQty);
       }
@@ -4031,9 +4034,9 @@ function renderHiroishoTables(systemFilter) {
           <td class="py-1.5 px-2 text-sky-300">${escapeHtml(w.wire2SizeLabel)}</td>
           <td class="py-1.5 px-2 text-amber-300">${escapeHtml(w.conduitLabel)}</td>
           <td class="py-1.5 px-2 text-slate-300">${escapeHtml(w.methodLabel)}</td>
-          <td class="py-1.5 px-2 text-right font-mono font-bold text-emerald-400">${fmtMeters(w.horizTotal)}</td>
-          <td class="py-1.5 px-2 text-right font-mono font-bold text-sky-400">${fmtMeters(w.vertTotal)}</td>
-          <td class="py-1.5 px-2 text-right font-mono text-slate-300">${w.riserPlaces}</td>
+          <td class="py-1.5 px-2 text-right font-mono font-bold text-emerald-400">${fmtMeters(partsTotal(w.horizParts))}</td>
+          <td class="py-1.5 px-2 text-right font-mono font-bold text-sky-400">${fmtMeters(partsTotal(w.vertParts))}</td>
+          <td class="py-1.5 px-2 text-right font-mono text-slate-300">${w.riserParts.length}</td>
         </tr>
       `).join("");
 
@@ -4045,12 +4048,25 @@ function renderHiroishoTables(systemFilter) {
           <td class="py-1.5 px-2.5 text-emerald-300">${escapeHtml(r.system)}</td>
           <td class="py-1.5 px-2.5 text-slate-300">${escapeHtml(r.areaStr)}</td>
           <td class="py-1.5 px-2.5 font-bold text-orange-300">${escapeHtml(r.rackSpecLabel)}</td>
-          <td class="py-1.5 px-2.5 font-mono font-bold text-emerald-400">${fmtMeters(r.horizTotal)}</td>
-          <td class="py-1.5 px-2.5 font-mono font-bold text-sky-400">${fmtMeters(r.vertTotal)}</td>
-          <td class="py-1.5 px-2.5 text-right font-mono text-slate-300">${r.riserPlaces}</td>
+          <td class="py-1.5 px-2.5 font-mono font-bold text-emerald-400">${fmtMeters(partsTotal(r.horizParts))}</td>
+          <td class="py-1.5 px-2.5 font-mono font-bold text-sky-400">${fmtMeters(partsTotal(r.vertParts))}</td>
+          <td class="py-1.5 px-2.5 text-right font-mono text-slate-300">${r.riserParts.length}</td>
           <td class="py-1.5 px-2.5 text-amber-300">${escapeHtml(r.fittingsText)}</td>
         </tr>
       `).join("");
+}
+
+function partsTotal(parts) {
+  return Number((parts || []).reduce((sum, v) => sum + (Number(v) || 0), 0).toFixed(2));
+}
+
+// ช่องยอดรวมใน Excel เป็นสูตรบวกของทุกรายการที่บันทึก เช่น =1+2+5+1 (รายการเดียวเป็นตัวเลขธรรมดา)
+function sumFormulaCell(parts) {
+  const nums = (parts || []).map(v => Number(Number(v || 0).toFixed(2))).filter(Number.isFinite);
+  const total = partsTotal(nums);
+  const shown = nums.filter(v => v !== 0); // ตัดรายการ 0 ออกจากสูตร เช่น ระยะตั้ง 0
+  if (shown.length < 2 || total === 0) return total;
+  return { t: "n", f: shown.join("+"), v: total };
 }
 
 function exportHiroishoExcel() {
@@ -4059,12 +4075,10 @@ function exportHiroishoExcel() {
   const wb = XLSX.utils.book_new();
 
   const ws1Data = [
-    ["システム", "棟/階/区分け", "工種", "名称", "仕様1", "仕様2", "仕様3", "内訳式", "合計"],
+    ["システム", "棟/階/区分け", "工種", "名称", "仕様1", "仕様2", "仕様3", "合計"],
     ...countRows.map(r => [
       r.system, r.areaStr, r.category, r.name, r.spec1, r.spec2, r.spec3,
-      // ช่อง "内訳式" เป็นสูตรบวกจริงของทุกรายการ เช่น =1+2+5+1
-      { t: "n", f: r.parts.join("+"), v: r.total },
-      r.total
+      sumFormulaCell(r.parts)
     ])
   ];
   const ws1 = XLSX.utils.aoa_to_sheet(ws1Data);
@@ -4075,7 +4089,7 @@ function exportHiroishoExcel() {
     ...wireRows.map(w => [
       w.system, w.sideLabel, w.areaStr, w.wire1TypeLabel, w.wire1SizeLabel,
       w.wire2TypeLabel, w.wire2SizeLabel, w.conduitLabel, w.methodLabel,
-      Number(fmtMeters(w.horizTotal)), Number(fmtMeters(w.vertTotal)), w.riserPlaces
+      sumFormulaCell(w.horizParts), sumFormulaCell(w.vertParts), sumFormulaCell(w.riserParts)
     ])
   ];
   const ws2 = XLSX.utils.aoa_to_sheet(ws2Data);
@@ -4085,7 +4099,7 @@ function exportHiroishoExcel() {
     ["システム", "棟/階/区分け", "ラック種別・サイズ", "水平長(m)", "垂直長(m)", "立上り箇所", "継手・数量"],
     ...rackRows.map(r => [
       r.system, r.areaStr, r.rackSpecLabel,
-      Number(fmtMeters(r.horizTotal)), Number(fmtMeters(r.vertTotal)), r.riserPlaces, r.fittingsText
+      sumFormulaCell(r.horizParts), sumFormulaCell(r.vertParts), sumFormulaCell(r.riserParts), r.fittingsText
     ])
   ];
   const ws3 = XLSX.utils.aoa_to_sheet(ws3Data);
@@ -4592,6 +4606,7 @@ async function createHostRoom() {
     state.roomMembersData = { [uid]: initialMember };
     state.roomPresenceMembers = { [uid]: initialMember };
     renderCollabRoomUI();
+    renderDriveAutoSaveStatus();
 
     const shareUrl = buildRoomShareUrl(roomCode);
     copyTextToClipboard(shareUrl);
@@ -4704,6 +4719,9 @@ async function joinRoomByCode(codeRaw, customName = "") {
     subscribeToRoom(code);
     startRoomPresenceHeartbeat(code);
     renderCollabRoomUI(roomData);
+    // เข้าห้องแล้ว งานค้างของเครื่องนี้ไม่ต้องขึ้น Drive (Host เป็นผู้เซฟ)
+    resetDriveAutoSaveTracking();
+    renderDriveAutoSaveStatus();
     document.getElementById("modalProjects").classList.add("hidden");
     showToast(`เข้าร่วมห้อง ${code} สำเร็จ (${state.userName})`, "success");
   } catch (err) {
@@ -4724,6 +4742,7 @@ function subscribeToRoom(roomCode) {
       state.roomMembersData = {};
       state.roomPresenceMembers = {};
       renderCollabRoomUI();
+      renderDriveAutoSaveStatus();
       return;
     }
     const rData = snap.data();
@@ -4925,6 +4944,7 @@ async function closeOrLeaveRoom() {
   state.roomMembersData = {};
   state.roomPresenceMembers = {};
   renderCollabRoomUI();
+  renderDriveAutoSaveStatus();
 }
 
 // ==================== 12B. GOOGLE DRIVE CLOUD PROJECT STORAGE ====================
@@ -4971,6 +4991,7 @@ function updateGDriveUIState() {
   if (connectedArea) connectedArea.classList.toggle("hidden", !isConnected);
   if (connectBtnText) connectBtnText.textContent = isConnected ? "🟢 เชื่อมต่อ Drive แล้ว" : "เชื่อมต่อ Google Drive";
   if (headerSaveBtn) headerSaveBtn.classList.toggle("hidden", !isConnected);
+  renderDriveAutoSaveStatus();
 }
 
 function connectGoogleDrive(forcePrompt = false) {
@@ -4997,6 +5018,7 @@ function connectGoogleDrive(forcePrompt = false) {
       gdriveTokenExpiry = Date.now() + ((tokenResponse.expires_in || 3500) - 60) * 1000;
       updateGDriveUIState();
       showToast("เชื่อมต่อ Google Drive สำเร็จแล้ว", "success");
+      if (driveAutoSave.dirty) flushDriveAutoSave();
       await listGoogleDriveProjects();
     }
   });
@@ -5089,66 +5111,242 @@ async function listGoogleDriveProjects() {
   }
 }
 
-async function saveCurrentProjectToGoogleDrive(overwriteExisting = true) {
-  const token = await ensureGoogleDriveToken();
-  if (!token) return;
+let driveUploadPromise = null;
+const DRIVE_ROOM_BLOCK_MSG = "ในห้องแชร์ เฉพาะ Host เท่านั้นที่เซฟขึ้น Drive ได้";
+
+// อัปโหลดไฟล์โครงการขึ้น Drive — ใช้ token ที่มีอยู่เท่านั้น (ไม่เปิดหน้าต่างขออนุญาต)
+// ถ้ามีการอัปโหลดค้างอยู่ จะใช้คำขอเดิมต่อ (กันสร้างไฟล์ซ้ำเมื่อกดซ้ำ)
+function uploadProjectToDrive(options = {}) {
+  if (driveUploadPromise) return driveUploadPromise;
+  driveUploadPromise = doUploadProjectToDrive(options).finally(() => {
+    driveUploadPromise = null;
+  });
+  return driveUploadPromise;
+}
+
+async function doUploadProjectToDrive({ silent = false } = {}) {
+  if (isDriveSaveBlockedByRoom()) throw new Error(DRIVE_ROOM_BLOCK_MSG);
+  const token = gdriveAccessToken && Date.now() < gdriveTokenExpiry ? gdriveAccessToken : null;
+  if (!token) throw new Error("ต้องเชื่อมต่อ Google Drive ก่อน");
   const cfg = getGDriveConfig();
   const payload = buildProjectExportPayload();
   const jsonStr = JSON.stringify(payload);
   const fileName = `${state.project.name || "โครงการ"}.hiroisho.json`;
 
-  showToast("กำลังอัปโหลดโครงการขึ้น Google Drive...", "info");
+  if (!silent) showToast("กำลังอัปโหลดโครงการขึ้น Google Drive...", "info");
+  const targetFileId = state.project.driveFileId || null;
+
+  if (!targetFileId) {
+    const metadata = {
+      name: fileName,
+      mimeType: "application/json"
+    };
+    if (cfg.folderId) metadata.parents = [cfg.folderId];
+
+    const boundary = "-------hiroisho_boundary_" + Date.now();
+    const multipartBody =
+      `--${boundary}\r\n` +
+      `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+      `${JSON.stringify(metadata)}\r\n` +
+      `--${boundary}\r\n` +
+      `Content-Type: application/json\r\n\r\n` +
+      `${jsonStr}\r\n` +
+      `--${boundary}--`;
+
+    const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`
+      },
+      body: multipartBody
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const created = await res.json();
+    state.project.driveFileId = created.id;
+    await saveProjectToLocalHistory();
+  } else {
+    const res = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(targetFileId)}?uploadType=media`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: jsonStr
+    });
+    if (!res.ok) throw new Error(await res.text());
+  }
+  return fileName;
+}
+
+async function saveCurrentProjectToGoogleDrive() {
+  if (isDriveSaveBlockedByRoom()) {
+    showToast(DRIVE_ROOM_BLOCK_MSG, "warn");
+    return;
+  }
+  const token = await ensureGoogleDriveToken();
+  if (!token) return;
   try {
-    let targetFileId = overwriteExisting ? state.project.driveFileId : null;
-
-    if (!targetFileId) {
-      const metadata = {
-        name: fileName,
-        mimeType: "application/json"
-      };
-      if (cfg.folderId) metadata.parents = [cfg.folderId];
-
-      const boundary = "-------hiroisho_boundary_" + Date.now();
-      const multipartBody =
-        `--${boundary}\r\n` +
-        `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-        `${JSON.stringify(metadata)}\r\n` +
-        `--${boundary}\r\n` +
-        `Content-Type: application/json\r\n\r\n` +
-        `${jsonStr}\r\n` +
-        `--${boundary}--`;
-
-      const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": `multipart/related; boundary=${boundary}`
-        },
-        body: multipartBody
-      });
-      if (!res.ok) throw new Error(await res.text());
-      const created = await res.json();
-      targetFileId = created.id;
-      state.project.driveFileId = targetFileId;
-      await saveProjectToLocalHistory();
-    } else {
-      const res = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(targetFileId)}?uploadType=media`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json"
-        },
-        body: jsonStr
-      });
-      if (!res.ok) throw new Error(await res.text());
-    }
-
+    const fileName = await uploadProjectToDrive();
+    markDriveAutoSaveClean();
     showToast(`บันทึก "${fileName}" บน Google Drive เรียบร้อยแล้ว`, "success");
     await listGoogleDriveProjects();
   } catch (err) {
     console.error(err);
     showToast("อัปโหลดขึ้น Google Drive ไม่สำเร็จ: " + err.message, "error");
   }
+}
+
+// ==================== 12C. AUTO-SAVE ขึ้น GOOGLE DRIVE ====================
+// จังหวะเซฟ: หลังรายการเปลี่ยน 25 วินาที (รอให้หยุดแก้ก่อน) แต่ไม่ช้ากว่า 3 นาที,
+// และเซฟอีกครั้งเมื่อสลับแท็บ/ซ่อนหน้าต่าง
+const DRIVE_AUTOSAVE_KEY = "hiroisho_gdrive_autosave";
+const DRIVE_AUTOSAVE_DEBOUNCE_MS = 25000;
+const DRIVE_AUTOSAVE_MAX_WAIT_MS = 180000;
+const driveAutoSave = {
+  enabled: localStorage.getItem(DRIVE_AUTOSAVE_KEY) !== "0",
+  dirty: false,
+  timer: null,
+  firstDirtyAt: 0,
+  inFlight: false,
+  againAfter: false,
+  lastSavedAt: 0,
+  lastError: ""
+};
+
+function hasFreshDriveToken() {
+  return Boolean(gdriveAccessToken && Date.now() < gdriveTokenExpiry);
+}
+
+// ในห้องแชร์ ให้เฉพาะ Host เซฟขึ้น Drive (คนอื่นเซฟพร้อมกันจะเกิดไฟล์/ข้อมูลซ้ำ)
+// นอกห้องแชร์ (ทำคนเดียว / ออฟไลน์) เซฟได้ตามปกติ
+function isDriveSaveBlockedByRoom() {
+  return Boolean(state.roomId) && !state.isHost;
+}
+
+function renderDriveAutoSaveStatus() {
+  const el = document.getElementById("gdriveAutoSaveStatus");
+  const chk = document.getElementById("chkGDriveAutoSave");
+  const blocked = isDriveSaveBlockedByRoom();
+  if (chk) {
+    chk.checked = driveAutoSave.enabled && !blocked;
+    chk.disabled = blocked;
+    chk.parentElement?.classList.toggle("opacity-60", blocked);
+  }
+  if (!el) return;
+  if (blocked) {
+    el.textContent = `🔒 ${DRIVE_ROOM_BLOCK_MSG}`;
+  } else if (!driveAutoSave.enabled) {
+    el.textContent = "ปิดอยู่";
+  } else if (!state.project?.driveFileId) {
+    el.textContent = "ยังไม่มีไฟล์บน Drive — กดอัปโหลดครั้งแรกก่อน";
+  } else if (!hasFreshDriveToken()) {
+    el.textContent = "⏸ หยุดชั่วคราว: ต้องเชื่อมต่อ Drive ใหม่";
+  } else if (driveAutoSave.inFlight) {
+    el.textContent = "☁️ กำลังเซฟ...";
+  } else if (driveAutoSave.lastError) {
+    el.textContent = `เซฟไม่สำเร็จ: ${driveAutoSave.lastError} (จะลองใหม่เมื่อแก้ข้อมูลหรือสลับแท็บ)`;
+  } else if (driveAutoSave.dirty) {
+    el.textContent = "รอเซฟ...";
+  } else if (driveAutoSave.lastSavedAt) {
+    el.textContent = `เซฟล่าสุด ${new Date(driveAutoSave.lastSavedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`;
+  } else {
+    el.textContent = "พร้อมเซฟอัตโนมัติ";
+  }
+}
+
+function markDriveAutoSaveDirty() {
+  if (isDriveSaveBlockedByRoom() || !driveAutoSave.enabled || !state.project?.driveFileId) {
+    renderDriveAutoSaveStatus();
+    return;
+  }
+  driveAutoSave.dirty = true;
+  driveAutoSave.lastError = "";
+  const now = Date.now();
+  if (!driveAutoSave.firstDirtyAt) driveAutoSave.firstDirtyAt = now;
+  clearTimeout(driveAutoSave.timer);
+  const wait = Math.max(1000, Math.min(DRIVE_AUTOSAVE_DEBOUNCE_MS, driveAutoSave.firstDirtyAt + DRIVE_AUTOSAVE_MAX_WAIT_MS - now));
+  driveAutoSave.timer = setTimeout(() => {
+    driveAutoSave.timer = null;
+    flushDriveAutoSave();
+  }, wait);
+  renderDriveAutoSaveStatus();
+}
+
+// ล้างงานค้าง/ตัวจับเวลา/ข้อความ error ของโครงการเดิม โดยไม่แตะเวลาที่เซฟล่าสุด
+function resetDriveAutoSaveTracking() {
+  clearTimeout(driveAutoSave.timer);
+  driveAutoSave.timer = null;
+  driveAutoSave.dirty = false;
+  driveAutoSave.firstDirtyAt = 0;
+  driveAutoSave.againAfter = false;
+  driveAutoSave.lastError = "";
+}
+
+function markDriveAutoSaveClean() {
+  resetDriveAutoSaveTracking();
+  driveAutoSave.lastSavedAt = Date.now();
+  renderDriveAutoSaveStatus();
+}
+
+// ก่อนสลับโครงการ: เก็บงานค้างของโครงการเดิมก่อน แล้วล้างสถานะ
+// กันไม่ให้ข้อมูลของโครงการใหม่ถูกอัปโหลดทับไฟล์ของโครงการเดิม
+async function prepareDriveAutoSaveForProjectSwitch() {
+  try {
+    await flushDriveAutoSave();
+    if (driveUploadPromise) await driveUploadPromise;
+  } catch (err) {
+    console.error(err);
+  }
+  resetDriveAutoSaveTracking();
+}
+
+async function flushDriveAutoSave() {
+  if (!driveAutoSave.dirty) return;
+  if (isDriveSaveBlockedByRoom() || !driveAutoSave.enabled || !state.project?.driveFileId || !hasFreshDriveToken()) {
+    renderDriveAutoSaveStatus();
+    return;
+  }
+  if (driveAutoSave.inFlight) {
+    driveAutoSave.againAfter = true;
+    return;
+  }
+  driveAutoSave.inFlight = true;
+  driveAutoSave.dirty = false;
+  driveAutoSave.firstDirtyAt = 0;
+  renderDriveAutoSaveStatus();
+  try {
+    await uploadProjectToDrive({ silent: true });
+    driveAutoSave.inFlight = false;
+    markDriveAutoSaveClean();
+  } catch (err) {
+    console.error(err);
+    driveAutoSave.inFlight = false;
+    driveAutoSave.lastError = err.message;
+    driveAutoSave.dirty = true;
+    renderDriveAutoSaveStatus();
+  }
+  if (driveAutoSave.againAfter) {
+    driveAutoSave.againAfter = false;
+    markDriveAutoSaveDirty();
+  }
+}
+
+function setDriveAutoSaveEnabled(enabled) {
+  if (enabled && isDriveSaveBlockedByRoom()) {
+    showToast(DRIVE_ROOM_BLOCK_MSG, "warn");
+    renderDriveAutoSaveStatus();
+    return;
+  }
+  driveAutoSave.enabled = enabled;
+  localStorage.setItem(DRIVE_AUTOSAVE_KEY, enabled ? "1" : "0");
+  if (!enabled) {
+    clearTimeout(driveAutoSave.timer);
+    driveAutoSave.timer = null;
+    driveAutoSave.dirty = false;
+    driveAutoSave.firstDirtyAt = 0;
+  }
+  renderDriveAutoSaveStatus();
 }
 
 async function loadProjectFromGoogleDrive(fileId, fileName = "") {
@@ -5176,6 +5374,7 @@ async function loadProjectFromGoogleDrive(fileId, fileName = "") {
 
     await loadProjectIntoWorkspace(projData);
     await saveProjectToLocalHistory();
+    resetDriveAutoSaveTracking(); // ข้อมูลที่เพิ่งโหลดมาไม่ต้องอัปโหลดกลับ
     showToast(`เปิดโครงการ "${projData.name}" จาก Google Drive สำเร็จ`, "success");
   } catch (err) {
     console.error(err);
@@ -7669,10 +7868,17 @@ document.getElementById("btnRefreshGDriveProjects")?.addEventListener("click", (
   listGoogleDriveProjects();
 });
 document.getElementById("btnSaveCurrentToGDrive")?.addEventListener("click", () => {
-  saveCurrentProjectToGoogleDrive(true);
+  saveCurrentProjectToGoogleDrive();
+});
+document.getElementById("chkGDriveAutoSave")?.addEventListener("change", (e) => {
+  setDriveAutoSaveEnabled(e.target.checked);
+  showToast(e.target.checked ? "เปิดเซฟขึ้น Drive อัตโนมัติแล้ว" : "ปิดเซฟขึ้น Drive อัตโนมัติแล้ว", "info");
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushDriveAutoSave();
 });
 document.getElementById("btnSaveGoogleDriveHeader")?.addEventListener("click", () => {
-  saveCurrentProjectToGoogleDrive(true);
+  saveCurrentProjectToGoogleDrive();
 });
 document.getElementById("gdriveProjectsTableBody")?.addEventListener("click", (e) => {
   const openBtn = e.target.closest("[data-opendrive]");
