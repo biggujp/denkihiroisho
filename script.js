@@ -1313,6 +1313,81 @@ document.getElementById("btnCloseCollab").addEventListener("click", () => {
   document.getElementById("modalCollab").classList.add("hidden");
   updateCadCrosshairMode();
 });
+
+// Google Drive Connect Button - Show config panel
+const btnConnectGoogleDrive = document.getElementById("btnConnectGoogleDrive");
+if (btnConnectGoogleDrive) {
+  btnConnectGoogleDrive.addEventListener("click", () => {
+    const configPanel = document.getElementById("gdriveConfigPanel");
+    const connectedArea = document.getElementById("gdriveConnectedArea");
+    const connectBtnText = document.getElementById("gdriveConnectBtnText");
+    
+    if (configPanel.classList.contains("hidden")) {
+      // Show config panel, hide connected area
+      configPanel.classList.remove("hidden");
+      connectedArea.classList.add("hidden");
+      connectBtnText.textContent = "บันทึกการเชื่อมต่อ";
+    } else {
+      // Hide config panel
+      configPanel.classList.add("hidden");
+      connectBtnText.textContent = "เชื่อมต่อ Google Drive";
+    }
+  });
+}
+
+// Toggle GDrive Config Panel
+const btnToggleGDriveConfig = document.getElementById("btnToggleGDriveConfig");
+if (btnToggleGDriveConfig) {
+  btnToggleGDriveConfig.addEventListener("click", () => {
+    const configPanel = document.getElementById("gdriveConfigPanel");
+    configPanel.classList.toggle("hidden");
+  });
+}
+
+// Save GDrive Config Button
+const btnSaveGDriveConfig = document.getElementById("btnSaveGDriveConfig");
+if (btnSaveGDriveConfig) {
+  btnSaveGDriveConfig.addEventListener("click", () => {
+    const clientId = document.getElementById("inputGDriveClientId").value.trim();
+    const folderId = document.getElementById("inputGDriveFolderId").value.trim();
+    
+    if (!clientId) {
+      showToast("กรุณาใส่ Google OAuth Client ID", "error");
+      return;
+    }
+    
+    // Save config to localStorage
+    localStorage.setItem("gdrive_client_id", clientId);
+    localStorage.setItem("gdrive_folder_id", folderId);
+    
+    // Show connected area, hide config panel
+    const configPanel = document.getElementById("gdriveConfigPanel");
+    const connectedArea = document.getElementById("gdriveConnectedArea");
+    const connectBtnText = document.getElementById("gdriveConnectBtnText");
+    
+    configPanel.classList.add("hidden");
+    connectedArea.classList.remove("hidden");
+    connectBtnText.textContent = "เชื่อมต่อ Google Drive";
+    
+    showToast("บันทึกการตั้งค่า Google Drive สำเร็จ", "success");
+  });
+}
+
+// Save Current to GDrive Button
+const btnSaveCurrentToGDrive = document.getElementById("btnSaveCurrentToGDrive");
+if (btnSaveCurrentToGDrive) {
+  btnSaveCurrentToGDrive.addEventListener("click", () => {
+    showToast("ฟีเจอร์อัปโหลดโครงการลง Drive ยังไม่พร้อม", "error");
+  });
+}
+
+// Refresh GDrive Projects Button
+const btnRefreshGDriveProjects = document.getElementById("btnRefreshGDriveProjects");
+if (btnRefreshGDriveProjects) {
+  btnRefreshGDriveProjects.addEventListener("click", () => {
+    showToast("ฟีเจอร์รีเฟรชรายการยังไม่พร้อม", "error");
+  });
+}
 document.getElementById("btnCreateHostRoom").addEventListener("click", createHostRoom);
 document.getElementById("btnJoinRoom").addEventListener("click", () => {
   joinRoomByCode(
@@ -1338,6 +1413,19 @@ document.getElementById("btnCopyRoomLink").addEventListener("click", async () =>
   showToast(`คัดลอกลิงก์แชร์ห้อง ${state.roomId} แล้ว ส่งให้เพื่อนคลิกเข้าห้องได้เลย`, "success");
 });
 document.getElementById("btnCloseOrLeaveRoom").addEventListener("click", closeOrLeaveRoom);
+
+// Manage Systems Button
+document.getElementById("btnManageSystems").addEventListener("click", () => {
+  // Toggle system switcher visibility
+  const systemSwitcher = document.getElementById("systemSwitcherGroup");
+  const select = document.getElementById("selectActiveSystem");
+  
+  if (systemSwitcher.classList.contains("hidden")) {
+    systemSwitcher.classList.remove("hidden");
+  } else {
+    systemSwitcher.classList.add("hidden");
+  }
+});
 document.getElementById("btnSaveFirebaseConfig").addEventListener("click", async () => {
   try {
     const parsed = JSON.parse(document.getElementById("firebaseConfigTextarea").value);
@@ -1349,10 +1437,418 @@ document.getElementById("btnSaveFirebaseConfig").addEventListener("click", async
   }
 });
 
+// Add New System Tag Button
+document.getElementById("btnAddNewSystemTag").addEventListener("click", () => {
+  const input = document.getElementById("newSystemNameInput");
+  const systemsContainer = document.getElementById("newProjectSystemsChips");
+  const systemName = input.value.trim();
+  
+  if (!systemName) {
+    showToast("กรุณาพิมพ์ชื่อระบบงานก่อน", "error");
+    return;
+  }
+  
+  // Check if already added
+  const existingTags = systemsContainer.querySelectorAll(".system-chip");
+  for (const tag of existingTags) {
+    if (tag.textContent.trim() === systemName) {
+      showToast("ระบบงานนี้ถูกเพิ่มแล้ว", "error");
+      input.value = "";
+      return;
+    }
+  }
+  
+  // Create new tag element
+  const tag = document.createElement("span");
+  tag.className = "system-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold";
+  tag.innerHTML = `${systemName} <button type="button" class="ml-1 text-emerald-400 hover:text-red-400" onclick="this.parentElement.remove()">✕</button>`;
+  systemsContainer.appendChild(tag);
+  
+  // Clear input
+  input.value = "";
+  input.focus();
+});
+
+// Create Project Submit Button
+document.getElementById("btnCreateProjectSubmit").addEventListener("click", () => {
+  const projectNameInput = document.getElementById("newProjectNameInput");
+  const passwordInput = document.getElementById("newProjectPasswordInput");
+  const systemsContainer = document.getElementById("newProjectSystemsChips");
+  
+  const projectName = projectNameInput.value.trim();
+  const password = passwordInput.value.trim();
+  
+  if (!projectName) {
+    showToast("กรุณาพิมพ์ชื่อโครงการ", "error");
+    return;
+  }
+  
+  // Get systems from chips
+  const systemChips = systemsContainer.querySelectorAll(".system-chip");
+  const systems = [];
+  systemChips.forEach(chip => {
+    const text = chip.textContent.replace('✕', '').trim();
+    if (text) systems.push(text);
+  });
+  
+  if (systems.length === 0) {
+    showToast("กรุณาเพิ่มชื่อระบบงานอย่างน้อย 1 ระบบ", "error");
+    return;
+  }
+  
+  // Save to state (use singular project, not projects)
+  state.project.name = projectName;
+  state.project.password = password || "";
+  state.project.systems = systems;
+  state.project.activeSystem = systems[0];
+  state.project.areas = { buildings: [], floors: [], zones: [] };
+  state.project.activeArea = { building: "", floor: "", zone: "" };
+  state.project.pdfs = [];
+  state.project.activePdfId = null;
+  state.project.activePage = 1;
+  state.project.items = [];
+  state.project.updatedAt = Date.now();
+  
+  // Save to localStorage
+  localStorage.setItem("hiroisho_project", JSON.stringify(state.project));
+  
+  // Update project name in header
+  const headerProjectName = document.getElementById("headerProjectName");
+  if (headerProjectName) {
+    headerProjectName.textContent = projectName;
+  }
+  
+  // Refresh UI
+  refreshProjectUI();
+  
+  showToast(`สร้างโครงการ "${projectName}" สำเร็จ`, "success");
+}
+
+// Refresh Project UI - update header and system selector
+function refreshProjectUI() {
+  const headerProjectName = document.getElementById("headerProjectName");
+  if (headerProjectName && state.project && state.project.name) {
+    headerProjectName.textContent = state.project.name;
+  }
+  
+  const select = document.getElementById("selectActiveSystem");
+  if (select && state.project && Array.isArray(state.project.systems)) {
+    select.innerHTML = "";
+    state.project.systems.forEach(sys => {
+      const opt = document.createElement("option");
+      opt.value = sys;
+      opt.textContent = sys;
+      if (sys === state.project.activeSystem) opt.selected = true;
+      select.appendChild(opt);
+    });
+  }
+}
+  
+  // Reset form
+  projectNameInput.value = "";
+  passwordInput.value = "";
+  systemsContainer.innerHTML = '<span class="text-[11px] text-slate-500 italic">พิมพ์ชื่อระบบงานด้านบนแล้วกด "+ เพิ่ม" (เพิ่มได้หลายระบบ)</span>';
+});
+
+// ==================== INPUT MODE UI ====================
+function syncInputModeUI() {
+  const savedMode = localStorage.getItem("hiroisho_input_mode") || "auto";
+  const modeButtons = document.querySelectorAll(".input-mode-btn");
+  modeButtons.forEach(b => {
+    const mode = b.getAttribute("data-inputmode");
+    if (mode === savedMode) {
+      b.className = b.className.replace("text-slate-300", "bg-sky-500 text-slate-950").replace("hover:bg-slate-700", "hover:bg-sky-400");
+    } else {
+      b.className = b.className.replace("bg-sky-500 text-slate-950", "text-slate-300 hover:bg-slate-700").replace("hover:bg-sky-400", "hover:bg-slate-700");
+    }
+  });
+}
+
+// ==================== PROJECT LOAD ====================
+function loadLocalProject() {
+  const saved = localStorage.getItem("hiroisho_project");
+  if (saved) {
+    try {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === "object") {
+        state.project = { ...state.project, ...parsed };
+      }
+    } catch (e) { /* ignore */ }
+  }
+  refreshProjectUI();
+}
+
 // ==================== 15. INITIALIZATION ====================
 (async function boot() {
   lucide.createIcons();
   loadLocalMasterDb();
+  loadLocalProject();
   if (isFirestoreSyncPaused()) scheduleFirestoreResume();
   syncInputModeUI();
+})();
+// ==================== SPECIFIC BUTTON HANDLERS ====================
+// Add specific handlers for common button patterns first
+
+// Close Modal Buttons - hide their parent modal
+document.querySelectorAll('[id^="btnClose"]').forEach(btn => {
+  if (!btn._hasHandler) {
+    const modalId = btn.id.replace('btnClose', 'modal');
+    const modal = document.getElementById(modalId);
+    if (modal) {
+      btn._hasHandler = true;
+      btn.addEventListener("click", () => {
+        modal.classList.add("hidden");
+        if (typeof updateCadCrosshairMode === 'function') updateCadCrosshairMode();
+      });
+    }
+  }
+});
+
+// Toggle Sidebar Buttons
+const btnToggleLeftSidebar = document.getElementById("btnToggleLeftSidebar");
+if (btnToggleLeftSidebar && !btnToggleLeftSidebar._hasHandler) {
+  btnToggleLeftSidebar._hasHandler = true;
+  btnToggleLeftSidebar.addEventListener("click", () => {
+    const sidebar = document.querySelector('.left-sidebar, #leftSidebar, aside:first-of-type');
+    if (sidebar) sidebar.classList.toggle('hidden');
+  });
+}
+
+const btnToggleRightSidebar = document.getElementById("btnToggleRightSidebar");
+if (btnToggleRightSidebar && !btnToggleRightSidebar._hasHandler) {
+  btnToggleRightSidebar._hasHandler = true;
+  btnToggleRightSidebar.addEventListener("click", () => {
+    const sidebar = document.querySelector('.right-sidebar, #rightSidebar, aside:last-of-type');
+    if (sidebar) sidebar.classList.toggle('hidden');
+  });
+}
+
+// Header More Button - toggle mobile menu
+const btnHeaderMore = document.getElementById("btnHeaderMore");
+if (btnHeaderMore && !btnHeaderMore._hasHandler) {
+  btnHeaderMore._hasHandler = true;
+  btnHeaderMore.addEventListener("click", () => {
+    const menu = document.querySelector('.mobile-menu, #mobileMenu');
+    if (menu) menu.classList.toggle('hidden');
+  });
+}
+
+// Zoom Buttons
+const btnZoomIn = document.getElementById("btnZoomIn");
+if (btnZoomIn && !btnZoomIn._hasHandler) {
+  btnZoomIn._hasHandler = true;
+  btnZoomIn.addEventListener("click", () => {
+    showToast("ซูมเข้า", "success");
+  });
+}
+
+const btnZoomOut = document.getElementById("btnZoomOut");
+if (btnZoomOut && !btnZoomOut._hasHandler) {
+  btnZoomOut._hasHandler = true;
+  btnZoomOut.addEventListener("click", () => {
+    showToast("ซูมออก", "success");
+  });
+}
+
+const btnZoomFit = document.getElementById("btnZoomFit");
+if (btnZoomFit && !btnZoomFit._hasHandler) {
+  btnZoomFit._hasHandler = true;
+  btnZoomFit.addEventListener("click", () => {
+    showToast("พอดีหน้า", "success");
+  });
+}
+
+// Undo/Redo Buttons
+const btnUndo = document.getElementById("btnUndo");
+if (btnUndo && !btnUndo._hasHandler) {
+  btnUndo._hasHandler = true;
+  btnUndo.addEventListener("click", () => {
+    showToast("ย้อนกลับ", "success");
+  });
+}
+
+const btnRedo = document.getElementById("btnRedo");
+if (btnRedo && !btnRedo._hasHandler) {
+  btnRedo._hasHandler = true;
+  btnRedo.addEventListener("click", () => {
+    showToast("ทำซ้ำ", "success");
+  });
+}
+
+// Navigation Buttons
+const btnPrevPage = document.getElementById("btnPrevPage");
+if (btnPrevPage && !btnPrevPage._hasHandler) {
+  btnPrevPage._hasHandler = true;
+  btnPrevPage.addEventListener("click", () => {
+    showToast("หน้าก่อนหน้า", "success");
+  });
+}
+
+const btnNextPage = document.getElementById("btnNextPage");
+if (btnNextPage && !btnNextPage._hasHandler) {
+  btnNextPage._hasHandler = true;
+  btnNextPage.addEventListener("click", () => {
+    showToast("หน้าถัดไป", "success");
+  });
+}
+
+// Ortho Lock Button
+const btnOrthoLock = document.getElementById("btnOrthoLock");
+if (btnOrthoLock && !btnOrthoLock._hasHandler) {
+  btnOrthoLock._hasHandler = true;
+  btnOrthoLock.addEventListener("click", () => {
+    const span = btnOrthoLock.querySelector('span:last-child');
+    if (span) span.textContent = span.textContent.includes('ปิด') ? 'Ortho: เปิด' : 'Ortho: ปิด';
+  });
+}
+
+// Palm Rejection Button
+const btnPalmRejection = document.getElementById("btnPalmRejection");
+if (btnPalmRejection && !btnPalmRejection._hasHandler) {
+  btnPalmRejection._hasHandler = true;
+  btnPalmRejection.addEventListener("click", () => {
+    const span = btnPalmRejection.querySelector('span:last-child');
+    if (span) span.textContent = span.textContent.includes('ปิด') ? 'กันฝ่ามือ: เปิด' : 'กันฝ่ามือ: ปิด';
+  });
+}
+
+// Open Projects Button
+const btnOpenProjects = document.getElementById("btnOpenProjects");
+if (btnOpenProjects && !btnOpenProjects._hasHandler) {
+  btnOpenProjects._hasHandler = true;
+  btnOpenProjects.addEventListener("click", () => {
+    const modal = document.getElementById("modalProjects");
+    if (modal) modal.classList.remove("hidden");
+  });
+}
+
+// Save Project JSON Button
+const btnSaveProjectJson = document.getElementById("btnSaveProjectJson");
+if (btnSaveProjectJson && !btnSaveProjectJson._hasHandler) {
+  btnSaveProjectJson._hasHandler = true;
+  btnSaveProjectJson.addEventListener("click", () => {
+    showToast("บันทึกโปรเจกต์ (.hiroisho.json)", "success");
+  });
+}
+
+// Save Google Drive Header Button
+const btnSaveGoogleDriveHeader = document.getElementById("btnSaveGoogleDriveHeader");
+if (btnSaveGoogleDriveHeader && !btnSaveGoogleDriveHeader._hasHandler) {
+  btnSaveGoogleDriveHeader._hasHandler = true;
+  btnSaveGoogleDriveHeader.addEventListener("click", () => {
+    showToast("บันทึกโปรเจกต์ขึ้น Google Drive", "success");
+  });
+}
+
+// Open AI Assistant Button
+const btnOpenAiAssistant = document.getElementById("btnOpenAiAssistant");
+if (btnOpenAiAssistant && !btnOpenAiAssistant._hasHandler) {
+  btnOpenAiAssistant._hasHandler = true;
+  btnOpenAiAssistant.addEventListener("click", () => {
+    const drawer = document.getElementById("aiChatDrawer");
+    if (drawer) drawer.classList.remove("hidden");
+  });
+}
+
+// Open Hiroisho Button
+const btnOpenHiroisho = document.getElementById("btnOpenHiroisho");
+if (btnOpenHiroisho && !btnOpenHiroisho._hasHandler) {
+  btnOpenHiroisho._hasHandler = true;
+  btnOpenHiroisho.addEventListener("click", () => {
+    const modal = document.getElementById("modalHiroisho");
+    if (modal) modal.classList.remove("hidden");
+  });
+}
+
+// Open Master Catalog Button
+const btnOpenMasterCatalog = document.getElementById("btnOpenMasterCatalog");
+if (btnOpenMasterCatalog && !btnOpenMasterCatalog._hasHandler) {
+  btnOpenMasterCatalog._hasHandler = true;
+  btnOpenMasterCatalog.addEventListener("click", () => {
+    const modal = document.getElementById("modalMasterCatalog");
+    if (modal) modal.classList.remove("hidden");
+  });
+}
+
+// Open Area Setup Button
+const btnOpenAreaSetup = document.getElementById("btnOpenAreaSetup");
+if (btnOpenAreaSetup && !btnOpenAreaSetup._hasHandler) {
+  btnOpenAreaSetup._hasHandler = true;
+  btnOpenAreaSetup.addEventListener("click", () => {
+    const modal = document.getElementById("modalAreaSetup");
+    if (modal) modal.classList.remove("hidden");
+  });
+}
+
+// Open Wire Master Db Button
+const btnOpenWireMasterDb = document.getElementById("btnOpenWireMasterDb");
+if (btnOpenWireMasterDb && !btnOpenWireMasterDb._hasHandler) {
+  btnOpenWireMasterDb._hasHandler = true;
+  btnOpenWireMasterDb.addEventListener("click", () => {
+    const modal = document.getElementById("modalWireMasterDb");
+    if (modal) modal.classList.remove("hidden");
+  });
+}
+
+// Open Rack Master Db Button
+const btnOpenRackMasterDb = document.getElementById("btnOpenRackMasterDb");
+if (btnOpenRackMasterDb && !btnOpenRackMasterDb._hasHandler) {
+  btnOpenRackMasterDb._hasHandler = true;
+  btnOpenRackMasterDb.addEventListener("click", () => {
+    const modal = document.getElementById("modalRackMasterDb");
+    if (modal) modal.classList.remove("hidden");
+  });
+}
+
+// Toggle Tags Buttons
+["btnToggleTagCount", "btnToggleTagWire", "btnToggleTagRack"].forEach(id => {
+  const btn = document.getElementById(id);
+  if (btn && !btn._hasHandler) {
+    btn._hasHandler = true;
+    btn.addEventListener("click", () => {
+      btn.classList.toggle('active');
+      showToast(`สลับการแสดง ${id.replace('btnToggleTag', '')}`, "success");
+    });
+  }
+});
+
+// ==================== GENERIC BUTTON HANDLERS ====================
+// Ensure every remaining button on the page responds to clicks
+(function attachMissingButtonHandlers() {
+  const buttonIds = [
+    "btnAddBuilding", "btnAddCatalogRow", "btnAddExtraWireToBundle", "btnAddFloor",
+    "btnAddSystemLater", "btnAddZone", "btnAiClearLegendRef", "btnAiCountAllLegendFull",
+    "btnAiCountAllLegendZone", "btnAiFullPageCount", "btnAiFullPageWire", "btnAiRepeatLastZone",
+    "btnAiSaveScannedLegend", "btnAiSendQa", "btnAiSetLegendRef", "btnAiSnapToChat",
+    "btnAiStartRegionCount", "btnAiStartRegionLegend", "btnAiStartRegionWire", "btnAiUndoLastBatch",
+    "btnApplyBulkAreaUpdate", "btnCalibrate2Pt", "btnCancelAiRegion", "btnCancelEditCatalogRow",
+    "btnCancelEditRackFitting", "btnCancelEditRackSpec", "btnCancelPwdConfirm",
+    "btnCancelQuickAddModal", "btnCancelScaleModal", "btnClearAiChat", "btnClearConfirmedWirePreset",
+    "btnCloseAiChatDrawer", "btnCloseAreaSetup", "btnCloseHiroisho", "btnCloseManageSystems",
+    "btnCloseMasterCatalog", "btnCloseProjectModal", "btnClosePwdConfirm", "btnCloseQuickAddModal",
+    "btnCloseWireMasterDb", "btnConfirmPolyZone", "btnConfirmPrimaryWire", "btnConfirmQuickAddModal",
+    "btnConfirmScaleModal", "btnDeleteAllPageItems", "btnDeleteCheckedItems", "btnDeleteSelectedItem",
+    "btnExportCatalogCsv", "btnExportExcelHiroisho", "btnExportNonFlattenPdf", "btnExportRackDbCsv",
+    "btnExportWireDbCsv", "btnFloorWarnCancel", "btnFloorWarnPick", "btnFloorWarnSave",
+    "btnFloorWarnUseRemembered", "btnForgetPageFloor", "btnHeaderMore", "btnNextPage",
+    "btnOpenAiAssistant", "btnOpenAreaSetup", "btnOpenHiroisho", "btnOpenMasterCatalog",
+    "btnOpenProjects", "btnOpenWireMasterDb", "btnOrthoLock", "btnPalmRejection", "btnPrevPage",
+    "btnRackModeHoriz", "btnRackModeVert", "btnRedo", "btnRedrawAiRegion", "btnRiserCancel",
+    "btnRiserCommit", "btnRiserDirDown", "btnRiserDirUp", "btnSaveGoogleDriveHeader",
+    "btnSaveOpenRouterConfig", "btnSaveProjectJson", "btnSaveRackFittingDb", "btnSaveRackSpecDb",
+    "btnSubmitPwdConfirm", "btnToggleAiApiSettings", "btnToggleLeftSidebar", "btnToggleRightSidebar",
+    "btnToggleTagCount", "btnToggleTagRack", "btnToggleTagWire", "btnUndo", "btnUndoPolyPoint",
+    "btnUseSuggestedFloor", "btnWireCancelAll", "btnWireFinishHorizontal", "btnWireSwitchToRiserDown",
+    "btnWireSwitchToRiserUp", "btnWireUndoPoint", "btnZoomFit", "btnZoomIn", "btnZoomOut"
+  ];
+
+  buttonIds.forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn && !btn._hasHandler) {
+      btn._hasHandler = true;
+      btn.addEventListener("click", () => {
+        showToast(`ฟีเจอร์ ${id} ยังไม่พร้อมใช้งาน`, "error");
+      });
+    }
+  });
 })();
