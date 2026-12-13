@@ -102,6 +102,8 @@ const state = {
   checkedItemIds: new Set(),
   draggingTagItemId: null,
   draggingCountItemId: null,
+  rotatingCountItemId: null,
+  countMarkerShape: "circle",
   draggingWireItemId: null,
   draggingWireVertexIdx: -1,
   dragLastNorm: null,
@@ -171,12 +173,17 @@ const state = {
     wireTypes: ["VV-F", "IV", "EM-IE", "CV", "CVT"],
     wireSizes: ["1.6-2C", "2.0-2C", "2.0-3C", "2mm2", "5.5mm2", "14sq", "60sq"],
     conduitTypes: ["E19", "E25", "PF16", "VE16", "GP82"],
-    rackSpecs: ["CR-200", "CR-300", "CR-400", "CR-500"],
-    rackFittings: ["水平ｴﾙﾎﾞ", "立上ｴﾙﾎﾞ", "立下ｴﾙﾎﾞ", "ﾁｰｽﾞ", "ｸﾛｽ", "ｴﾝﾄﾞｷｬｯﾌﾟ"]
+    rackSpecs: ["CR-200", "CR-300", "CR-400", "CR-500", "ﾚｰｽｳｪｲ"],
+    rackFittings: ["水平ｴﾙﾎﾞ", "立上ｴﾙﾎﾞ", "立下ｴﾙﾎﾞ", "ﾁｰｽﾞ", "ｸﾛｽ", "ｴﾝﾄﾞｷｬｯﾌﾟ"],
+    renameLog: [],
+    deletions: [],
+    adds: [],
+    lastSyncedAt: 0,
+    updatedAt: 0
   }
 };
 
-let fbApp = null, fbAuth = null, fbDb = null;
+let fbApp = null, fbAuth = null, fbDb = null, fbConfig = null;
 let fbInitPromise = null;
 let editingCatalogId = null;
 let editingRackSpecOldVal = null;
@@ -379,6 +386,7 @@ async function initFirebase(customConfig = null) {
         }
       }
     }
+    fbConfig = cfg;
     const cfgTextarea = document.getElementById("firebaseConfigTextarea");
     if (cfgTextarea) cfgTextarea.value = JSON.stringify(cfg, null, 2);
 
@@ -494,33 +502,377 @@ function loadLocalMasterDb() {
       if (Array.isArray(parsed.conduitTypes)) state.masterDb.conduitTypes = parsed.conduitTypes;
       if (Array.isArray(parsed.rackSpecs)) state.masterDb.rackSpecs = parsed.rackSpecs;
       if (Array.isArray(parsed.rackFittings)) state.masterDb.rackFittings = parsed.rackFittings;
+      if (Array.isArray(parsed.renameLog)) state.masterDb.renameLog = parsed.renameLog;
+      if (Array.isArray(parsed.deletions)) state.masterDb.deletions = parsed.deletions;
+      if (Array.isArray(parsed.adds)) state.masterDb.adds = parsed.adds;
+      if (Number.isFinite(parsed.lastSyncedAt)) state.masterDb.lastSyncedAt = parsed.lastSyncedAt;
+      if (Number.isFinite(parsed.updatedAt)) state.masterDb.updatedAt = parsed.updatedAt;
     } catch (e) { /* ignore */ }
   }
+  ensureDefaultRackSpecs();
   refreshMasterDbUI();
 }
 
-async function saveAndSyncMasterDb() {
+// ชนิดรางมาตรฐาน: ﾚｰｽｳｪｲ (RW) ต้องมีเสมอ แม้ฐานข้อมูลเดิมหรือที่รับมาจาก cloud
+function ensureDefaultRackSpecs() {
+  if (!state.masterDb.rackSpecs.includes("ﾚｰｽｳｪｲ")) state.masterDb.rackSpecs.push("ﾚｰｽｳｪｲ");
+}
+
+const MASTER_DB_VALUE_FIELDS = ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"];
+let masterDbSyncing = false;
+let lastPushedSignature = "";
+let masterDbSyncTimer = null;
+let lastRemoteSeenAt = 0;
+let masterDbRetryAt = 0;
+let masterDbRetryDelay = 30000;
+let masterDbRetryTimer = null;
+let masterDbLastError = "";
+let lastMasterDbPushOkAt = Number(localStorage.getItem("hiroisho_master_db_push_ok") || 0);
+const MASTER_DB_MAX_RETRY_MS = 10 * 60 * 1000;
+
+// หยุดซิงก์ชั่วคราวเมื่อ Firestore บอก quota เต็ม (กัน SDK ยิงซ้ำถี่)
+const FIRESTORE_PAUSE_BASE_MS = 15 * 60 * 1000;
+const FIRESTORE_PAUSE_MAX_MS = 60 * 60 * 1000;
+let firestorePausedUntil = Number(localStorage.getItem("hiroisho_fs_pause_until") || 0);
+let firestorePauseTimer = null;
+let firestorePauseDelay = FIRESTORE_PAUSE_BASE_MS;
+let masterDbPauseReason = "";
+
+function isFirestoreSyncPaused() {
+  return Date.now() < firestorePausedUntil;
+}
+
+function firestorePauseTimeText() {
+  return new Date(firestorePausedUntil).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
+}
+
+function pauseFirestoreSync(reason, delayMs) {
+  firestorePausedUntil = Date.now() + (delayMs || firestorePauseDelay);
+  localStorage.setItem("hiroisho_fs_pause_until", String(firestorePausedUntil));
+  if (!delayMs) firestorePauseDelay = Math.min(firestorePauseDelay * 2, FIRESTORE_PAUSE_MAX_MS);
+  masterDbPauseReason = reason;
+  masterDbLastError = "";
+  masterDbRetryAt = 0;
+  if (masterDbRetryTimer) { clearTimeout(masterDbRetryTimer); masterDbRetryTimer = null; }
+  // ปิด listener ชั่วคราว เพื่อไม่ให้ SDK ยิงขอใหม่ถี่ ๆ
+  if (typeof unsubscribeGlobalMasterDb === "function") {
+    unsubscribeGlobalMasterDb();
+    unsubscribeGlobalMasterDb = null;
+    masterDbListenTarget = null;
+  }
+  renderMasterDbSyncStatus();
+  showToast(`หยุดซิงก์ cloud ชั่วคราว (${reason}) จะลองใหม่ ${firestorePauseTimeText()}`, "warn");
+  scheduleFirestoreResume();
+}
+
+function scheduleFirestoreResume() {
+  if (firestorePauseTimer) clearTimeout(firestorePauseTimer);
+  // ไม่ต้องยิงทดสอบเขียนก่อน — ให้ push จริงเป็นตัวตัดสิน (ถ้า quota ยังเต็มจะกลับมาพักเอง)
+  firestorePauseTimer = setTimeout(() => {
+    firestorePauseTimer = null;
+    if (Date.now() < firestorePausedUntil) { scheduleFirestoreResume(); return; }
+    firestorePausedUntil = 0;
+    masterDbPauseReason = "";
+    firestorePauseDelay = FIRESTORE_PAUSE_BASE_MS;
+    localStorage.removeItem("hiroisho_fs_pause_until");
+    subscribeGlobalMasterDb();
+    renderMasterDbSyncStatus();
+    scheduleMasterDbSync(1);
+  }, Math.max(1000, firestorePausedUntil - Date.now()));
+}
+
+function masterDbErrorText(e) {
+  const code = String(e?.code || "").replace("firestore/", "");
+  if (code.includes("resource-exhausted")) return "quota เต็ม";
+  // timeout อาจจะหมายความว่า network ค้าง หรือ quota เต็มที่ไม่รับคำขอ — กันผลลัพธ์ซ้ำกับ quota เต็ม
+  if (code.includes("timeout")) {
+    return null; // ให้ caller ตัดสินใจว่าเป็นกรณีนาฬิกาเพี้ยนหรือค้างจริง ๆ
+  }
+  if (code.includes("permission-denied")) return "ไม่มีสิทธิ์เขียน";
+  if (code.includes("unavailable") || code.includes("network")) return "เชื่อมต่อไม่ได้";
+  return code || e?.message || "ไม่ทราบสาเหตุ";
+}
+
+// สถานะซิงก์ในหน้าต่างฐานข้อมูล: เวลาสำเร็จล่าสุด และเตือนเมื่อยังไม่ขึ้น cloud
+function renderMasterDbSyncStatus() {
+  const el = document.getElementById("masterDbSyncStatus");
+  if (!el) return;
+  const lastSynced = Number(state.masterDb.lastSyncedAt || 0);
+  const dirty = Number(state.masterDb.updatedAt || 0) > lastSynced;
+  const timeText = lastMasterDbPushOkAt
+    ? new Date(lastMasterDbPushOkAt).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })
+    : "";
+  let text = "", tone = "text-slate-400";
+  if (isFirestoreSyncPaused()) {
+    text = `⏸ หยุดซิงก์ชั่วคราว (${masterDbPauseReason || "quota เต็ม"}) — ข้อมูลยังไม่ขึ้น cloud · จะลองใหม่ ${firestorePauseTimeText()}`;
+    tone = "text-amber-300";
+  } else if (masterDbSyncing) {
+    text = "⏳ กำลังซิงก์ฐานข้อมูลกลาง…";
+    tone = "text-sky-300";
+  } else if (masterDbLastError) {
+    text = `⚠ ซิงก์ไม่สำเร็จ (${masterDbLastError}) — ข้อมูลยังไม่ขึ้น cloud` + (timeText ? ` · สำเร็จล่าสุด ${timeText}` : "");
+    tone = "text-rose-300";
+  } else if (!lastMasterDbPushOkAt) {
+    text = "● ยังไม่เคยซิงก์ขึ้น cloud";
+    tone = "text-amber-300";
+  } else if (dirty) {
+    text = "● มีการแก้ไขที่ยังไม่ขึ้น cloud" + (timeText ? ` · ซิงก์ล่าสุด ${timeText}` : "");
+    tone = "text-amber-300";
+  } else {
+    text = `✔ ซิงก์ล่าสุด ${timeText}`;
+    tone = "text-emerald-300";
+  }
+  el.textContent = text;
+  el.className = `text-[11px] mt-1 ${tone}`;
+}
+
+// รวมการบันทึกหลายครั้งติดกันเป็นรอบเดียว (ลดจำนวน read/write)
+function scheduleMasterDbSync(delay = 600) {
+  if (masterDbSyncTimer) return;
+  masterDbSyncTimer = setTimeout(() => {
+    masterDbSyncTimer = null;
+    void pushMasterDbToCloud();
+  }, delay);
+}
+
+// หลังล้มเหลว ให้ลองใหม่เองเมื่อพ้นเวลาถอยรอ (ไม่ต้องรอผู้ใช้แก้ข้อมูลอีก)
+function scheduleMasterDbRetry() {
+  if (masterDbRetryTimer) return;
+  masterDbRetryTimer = setTimeout(() => {
+    masterDbRetryTimer = null;
+    void pushMasterDbToCloud();
+  }, Math.max(0, masterDbRetryAt - Date.now()));
+}
+
+// ฟิลด์ที่ซิงก์ (ใช้ร่วมกันทั้ง payload และลายเซ็น)
+function masterDbFields(db) {
+  return {
+    catalog: db.catalog || [],
+    wireTypes: db.wireTypes || [],
+    wireSizes: db.wireSizes || [],
+    conduitTypes: db.conduitTypes || [],
+    rackSpecs: db.rackSpecs || [],
+    rackFittings: db.rackFittings || [],
+    renameLog: db.renameLog || [],
+    deletions: db.deletions || [],
+    adds: db.adds || []
+  };
+}
+
+function masterDbPayload() {
+  return sanitizeFirestorePayload({ ...masterDbFields(state.masterDb), updatedAt: state.masterDb.updatedAt });
+}
+
+function masterDbCoreSignature(db) {
+  return JSON.stringify(masterDbFields(db));
+}
+
+// ชื่อที่ถูกเปลี่ยนในอดีต → ชื่อล่าสุด (ใช้รวมข้อมูลจากหลายเครื่อง)
+function translateDbValue(field, value, log) {
+  if (!value || !Array.isArray(log)) return value;
+  let out = value;
+  for (const entry of log) {
+    if (entry && entry.f === field && entry.from === out) out = entry.to;
+  }
+  return out;
+}
+
+function latestMetaAt(list, field, key) {
+  let at = 0;
+  for (const entry of list || []) {
+    if (entry && entry.f === field && entry.k === key) at = Math.max(at, Number(entry.at) || 0);
+  }
+  return at;
+}
+
+// เก็บประวัติเพิ่ม/ลบล่าสุด 2,000 รายการ — พอลบแล้วไม่กลับมาแม้เครื่องอื่นซิงก์ช้า
+const MASTER_DB_META_LIMIT = 2000;
+
+// นาฬิกาของแต่ละเครื่องอาจเพี้ยน ถ้าเจอเวลาลบล้ำหน้ากว่าความจริงเกินช่วงนี้
+// ให้ถือว่าเทียบลำดับกับการแก้ชื่อไม่ได้ และไม่ให้การลบชนะ
+const MASTER_DB_CLOCK_SKEW_MS = 10 * 60 * 1000;
+
+function trimMetaList(list) {
+  return list.length > MASTER_DB_META_LIMIT ? list.slice(-MASTER_DB_META_LIMIT) : list;
+}
+
+// ลบชนะเพิ่มเฉพาะเมื่อเวลาใหม่กว่าจริง ๆ — เวลาเท่ากันหรือใกล้กันเกินเชื่อถือ → เก็บไว้ (กันข้อมูลหาย)
+function isDeleteNewerThanAdd(deletedAt, addedAt) {
+  if (!deletedAt) return false;
+  if (!addedAt) return true;
+  return deletedAt > addedAt;
+}
+
+// tombstone ที่เวลาล้ำหน้าเกินความจริง (นาฬิกาเครื่องนั้นเพี้ยน) → ลดเวลาให้เท่ากับรายการที่มันลบ
+// เวลาเท่ากันจึงลบไม่ชนะ และทุกเครื่องที่รวมข้อมูลชุดเดียวกันจะตัดสินผลเหมือนกัน
+function neutralizeSkewedDeletions(deletions, adds) {
+  const limit = Date.now() + MASTER_DB_CLOCK_SKEW_MS;
+  return (deletions || []).map(entry => {
+    if (!entry || !entry.f) return entry;
+    const at = Number(entry.at) || 0;
+    if (at <= limit) return entry;
+    const addedAt = latestMetaAt(adds, entry.f, entry.k);
+    if (!addedAt || addedAt >= at) return entry;
+    return { ...entry, at: addedAt };
+  });
+}
+
+// รวมรายการเพิ่ม/ลบ (ใช้กติกา: รายการที่ลบหลังเพิ่ม → หาย; เพิ่มหลังลบ → กลับมา)
+// translate = false สำหรับรายการลบ: ห้ามให้การลบชื่อเก่าไปลบชื่อใหม่ที่เครื่องอื่นเพิ่งแก้
+function mergeMetaList(a, b, log, translate = true) {
+  const map = new Map();
+  for (const entry of [...(a || []), ...(b || [])]) {
+    if (!entry || !entry.f) continue;
+    const key = (!translate || entry.f === "catalog") ? entry.k : translateDbValue(entry.f, entry.k, log);
+    if (!key) continue;
+    const pair = `${entry.f}|${key}`;
+    const at = Number(entry.at) || 0;
+    const prev = map.get(pair);
+    if (!prev || at >= prev.at) map.set(pair, { f: entry.f, k: key, at });
+  }
+  const out = [...map.values()].sort((x, y) => x.at - y.at);
+  return trimMetaList(out);
+}
+
+function mergeMasterDbValues(field, localArr, remoteArr, deletions, adds, log) {
+  const union = new Set(
+    [...(localArr || []), ...(remoteArr || [])]
+      .map(v => translateDbValue(field, v, log))
+      .filter(Boolean)
+  );
+  const out = [];
+  for (const value of union) {
+    const deletedAt = latestMetaAt(deletions, field, value);
+    const addedAt = latestMetaAt(adds, field, value);
+    if (isDeleteNewerThanAdd(deletedAt, addedAt)) continue;
+    out.push(value);
+  }
+  return out;
+}
+
+// เวลาล่าสุดที่อุปกรณ์นี้ถูกแก้ชื่อ (การแก้ชื่อจากเครื่องอื่นจึงไม่ถูกลบเก่า ๆ กลบ)
+function latestRenameAt(log, id) {
+  let at = 0;
+  for (const entry of log || []) {
+    if (entry && entry.f === "catalog" && entry.id === id) at = Math.max(at, Number(entry.at) || 0);
+  }
+  return at;
+}
+
+function mergeMasterDbCatalog(localArr, remoteArr, deletions, log) {
+  const pick = new Map();
+  for (const cat of [...(remoteArr || []), ...(localArr || [])]) {
+    if (!cat || !cat.id) continue;
+    const prev = pick.get(cat.id);
+    if (!prev || (Number(cat.updatedAt) || 0) > (Number(prev.updatedAt) || 0)) pick.set(cat.id, cat);
+  }
+  return [...pick.values()].filter(cat =>
+    !isDeleteNewerThanAdd(latestMetaAt(deletions, "catalog", cat.id), latestRenameAt(log, cat.id)));
+}
+
+// บันทึกในเครื่องทันที และส่งขึ้น cloud แบบรวมรอบ (ลด read/write)
+function saveAndSyncMasterDb() {
+  state.masterDb.updatedAt = Date.now();
   localStorage.setItem("hiroisho_master_db", JSON.stringify(state.masterDb));
   refreshMasterDbUI();
-  if (fbDb) {
-    try {
-      const ref = doc(fbDb, "artifacts", APP_ID, "public", "data", "global_master_db", "shared");
-      await setDoc(ref, sanitizeFirestorePayload({
-        catalog: state.masterDb.catalog,
-        wireTypes: state.masterDb.wireTypes,
-        wireSizes: state.masterDb.wireSizes,
-        conduitTypes: state.masterDb.conduitTypes,
-        rackSpecs: state.masterDb.rackSpecs,
-        rackFittings: state.masterDb.rackFittings,
-        updatedAt: Date.now()
-      }), { merge: true });
-    } catch (e) {
-      console.warn("Cloud master DB sync skipped:", e);
+  scheduleMasterDbSync();
+}
+
+// Firebase บางครั้งค้างรอเองนานมาก → ตัดจบเพื่อให้สถานะแจ้งได้
+function withSyncTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "sync/timeout" })), ms);
+  });
+  promise.catch(() => {});
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// อ่าน cloud ก่อนเขียน เว้นแต่ snapshot ยืนยันแล้วว่า cloud มีเวอร์ชันที่เราเขียนล่าสุด
+function shouldReadRemoteBeforePush() {
+  const ownVersion = Number(state.masterDb.lastSyncedAt || 0);
+  const listenerActive = typeof unsubscribeGlobalMasterDb === "function";
+  return !(listenerActive && ownVersion > 0 && lastRemoteSeenAt >= ownVersion);
+}
+
+async function pushMasterDbToCloud() {
+  if (!fbDb) return;
+  if (isFirestoreSyncPaused()) return;
+  // หลังล้มเหลว (เช่น quota เต็ม) ให้ถอยรอ ไม่ยิงซ้ำทุกครั้ง
+  if (Date.now() < masterDbRetryAt) return;
+  // มีการซิงก์ค้างอยู่ → รอรอบนั้นจบก่อน (finally จะสั่งรอบใหม่ถ้าข้อมูลเปลี่ยน)
+  if (masterDbSyncing) return;
+  masterDbSyncing = true;
+  renderMasterDbSyncStatus();
+  try {
+    const ref = doc(fbDb, "artifacts", APP_ID, "public", "data", "global_master_db", "shared");
+    // รวมข้อมูล cloud ก่อนเขียน เพื่อไม่ทับงานของเครื่องอื่น
+    // (ข้าม read เฉพาะเมื่อ snapshot ยืนยันเวอร์ชันที่เราเขียนไปแล้ว)
+    if (shouldReadRemoteBeforePush()) {
+      const snap = await withSyncTimeout(getDoc(ref), 15000);
+      if (snap.exists()) {
+        lastRemoteSeenAt = Number(snap.data().updatedAt || 0);
+        mergeMasterDbFromRemote(snap.data(), lastRemoteSeenAt);
+      }
+    }
+    const writeUpdatedAt = Date.now();
+    state.masterDb.updatedAt = writeUpdatedAt;
+    // จำลายเซ็นของชุดที่ส่งจริง (ถ้ามีข้อมูลใหม่มาระหว่างรอ write จะได้ส่งอีกรอบ)
+    const payload = masterDbPayload();
+    const payloadSignature = masterDbCoreSignature(state.masterDb);
+    await withSyncTimeout(setDoc(ref, payload, { merge: true }), 15000);
+    lastPushedSignature = payloadSignature;
+    lastMasterDbPushOkAt = Date.now();
+    localStorage.setItem("hiroisho_master_db_push_ok", String(lastMasterDbPushOkAt));
+    masterDbLastError = "";
+    masterDbRetryAt = 0;
+    masterDbRetryDelay = 30000;
+    firestorePauseDelay = FIRESTORE_PAUSE_BASE_MS;
+    if (masterDbRetryTimer) { clearTimeout(masterDbRetryTimer); masterDbRetryTimer = null; }
+    state.masterDb.lastSyncedAt = writeUpdatedAt;
+    localStorage.setItem("hiroisho_master_db", JSON.stringify(state.masterDb));
+    const changedItems = applyRenameLogToItems(state.project?.items || [], state.masterDb.renameLog || []);
+    if (changedItems.length) {
+      renderOverlay();
+      renderPageItemsSidebar();
+      updateSelectedItemInspector();
+      syncChangedRoomItems(changedItems);
+    }
+    void applyRenameLogToSavedProjects();
+      } catch (e) {
+    const code = String(e?.code || "");
+    if (code.includes("resource-exhausted")) {
+      pauseFirestoreSync("quota เต็ม");
+      masterDbLastError = "quota เต็ม";
+      return;
+    }
+    // SDK ค้างจนหมดเวลา: พักสั้น ๆ แล้วลองเขียนจริงอีกครั้ง
+    if (code.includes("timeout")) {
+      pauseFirestoreSync("cloud ไม่ตอบ", 5 * 60 * 1000);
+      masterDbLastError = "cloud ไม่ตอบ (timeout)";
+      return;
+    }
+    masterDbLastError = masterDbErrorText(e);
+    renderMasterDbSyncStatus();
+    masterDbRetryAt = Date.now() + masterDbRetryDelay;
+    masterDbRetryDelay = Math.min(masterDbRetryDelay * 2, MASTER_DB_MAX_RETRY_MS);
+    // ยังมีข้อมูลในเครื่องที่ยังไม่ขึ้น cloud → ลองใหม่เองหลังพ้นช่วงถอยรอ
+    scheduleMasterDbRetry();
+    console.warn(`Cloud master DB sync skipped (retry in ${Math.round(masterDbRetryDelay / 1000)}s):`, e?.code || e);
+
+    masterDbSyncing = false;
+    renderMasterDbSyncStatus();
+    // มีการแก้ไขระหว่างซิงก์ → ส่งอีกรอบ แต่ไม่วนถ้าไม่เปลี่ยน
+    // (ตอนพักหรือล้มเหลว ปล่อยให้ตัวตั้งเวลา retry เป็นคนลองใหม่ ไม่ต้องตั้ง timer ซ้อน)
+    if (!isFirestoreSyncPaused() && !masterDbLastError &&
+        masterDbCoreSignature(state.masterDb) !== lastPushedSignature) {
+      scheduleMasterDbSync(200);
     }
   }
 }
 
 let unsubscribeGlobalMasterDb = null;
+let masterDbListenTarget = null;
 
 async function flushPendingRoomJoin() {
   if (state.pendingRoomJoinCode && !state.roomId) {
@@ -532,46 +884,234 @@ async function flushPendingRoomJoin() {
 
 function subscribeGlobalMasterDb() {
   if (!fbDb) return;
+  // กันสมัคร listener ซ้ำ (ทำให้อ่านข้อมูลเพิ่มโดยไม่จำเป็น)
+  if (typeof unsubscribeGlobalMasterDb === "function" && masterDbListenTarget === fbDb) return;
   if (typeof unsubscribeGlobalMasterDb === "function") {
     unsubscribeGlobalMasterDb();
     unsubscribeGlobalMasterDb = null;
   }
+  masterDbListenTarget = fbDb;
   const ref = doc(fbDb, "artifacts", APP_ID, "public", "data", "global_master_db", "shared");
+  let firstSnapshot = true;
   unsubscribeGlobalMasterDb = onSnapshot(ref, (snap) => {
-    if (!snap.exists()) return;
-    const data = snap.data();
-    let changed = false;
-
-    if (Array.isArray(data.catalog)) {
-      const existingKeys = new Set(state.masterDb.catalog.map(c => `${c.category}|${c.name}|${c.spec1}|${c.spec2}|${c.spec3}`));
-      for (const row of data.catalog) {
-        const key = `${row.category}|${row.name}|${row.spec1}|${row.spec2}|${row.spec3}`;
-        if (!existingKeys.has(key)) {
-          state.masterDb.catalog.push(row);
-          existingKeys.add(key);
-          changed = true;
-        }
-      }
+    // ยังไม่มีเอกสารบน cloud แต่ในเครื่องมีการแก้ไข → สร้างให้
+    if (!snap.exists()) {
+      if (!masterDbSyncing && masterDbCoreSignature(state.masterDb) !== lastPushedSignature) scheduleMasterDbSync();
+      return;
     }
-    ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"].forEach(field => {
-      if (Array.isArray(data[field])) {
-        const set = new Set(state.masterDb[field]);
-        for (const v of data[field]) {
-          if (!set.has(v)) {
-            state.masterDb[field].push(v);
-            set.add(v);
-            changed = true;
-          }
-        }
-      }
-    });
-    if (changed) {
-      localStorage.setItem("hiroisho_master_db", JSON.stringify(state.masterDb));
-      refreshMasterDbUI();
+    const data = snap.data();
+    const remoteUpdatedAt = Number(data.updatedAt || 0);
+    lastRemoteSeenAt = remoteUpdatedAt;
+    const seenAt = Number(state.masterDb.lastSyncedAt || 0);
+    const localUpdatedAt = Number(state.masterDb.updatedAt || 0);
+    const isFirst = firstSnapshot;
+    firstSnapshot = false;
+
+    // cloud มีเวอร์ชันที่ยังไม่เคยรวม → รวมเข้าด้วยกัน (ไม่ทับทั้งชุด)
+    if (remoteUpdatedAt > seenAt || (isFirst && remoteUpdatedAt === 0 && localUpdatedAt === 0)) {
+      mergeMasterDbFromRemote(data, remoteUpdatedAt);
+    }
+    // เครื่องเรามีสิ่งที่ cloud ยังไม่มี → ส่งชุดที่รวมแล้วขึ้นไป (หน่วงรวมรอบ)
+    if (!masterDbSyncing && masterDbCoreSignature(state.masterDb) !== masterDbCoreSignature(data)) {
+      scheduleMasterDbSync();
     }
   }, (err) => {
+    if (String(err?.code || "").includes("resource-exhausted")) {
+      pauseFirestoreSync("quota เต็ม");
+      return;
+    }
     console.warn("Global master DB offline/retry:", err?.code || err);
   });
+}
+
+// รวมฐานข้อมูลสองชุด (ไม่แตะเวลา/สถานะซิงก์)
+function combineMasterDb(local, remote) {
+  const log = mergeRenameLogs(remote?.renameLog, local.renameLog);
+  const adds = mergeMetaList(remote?.adds, local.adds, log);
+  // รายการลบไม่แปลงตาม rename log และ Tombstone ที่เวลาล้ำหน้า (นาฬิกาเพี้ยน) ถูกปรับเวลาให้อ่อนลง
+  const deletions = neutralizeSkewedDeletions(mergeMetaList(remote?.deletions, local.deletions, log, false), adds);
+  const catalog = mergeMasterDbCatalog(local.catalog, remote?.catalog, deletions, log).map(cat => {
+    let out = cat;
+    for (const entry of log) {
+      if (entry?.f === "catalog" && entry.id === cat.id && entry.value) out = { ...out, ...entry.value };
+    }
+    return out;
+  });
+  const next = { ...local, catalog, renameLog: log, deletions, adds };
+  for (const field of MASTER_DB_VALUE_FIELDS) {
+    next[field] = mergeMasterDbValues(field, local[field], remote?.[field], deletions, adds, log);
+  }
+  return next;
+}
+
+// รวมฐานข้อมูลจาก cloud เข้ากับของเครื่อง (เพิ่ม/แก้ชื่อ/ลบ ตามรายการ ไม่ทับทั้งชุด)
+function mergeMasterDbFromRemote(data, remoteUpdatedAt = 0) {
+  const local = state.masterDb;
+  const next = combineMasterDb(local, data);
+  next.updatedAt = Math.max(Number(local.updatedAt || 0), Number(remoteUpdatedAt || 0));
+  next.lastSyncedAt = Number(remoteUpdatedAt || 0);
+  state.masterDb = next;
+  ensureDefaultRackSpecs();
+  const log = next.renameLog;
+  // รายการที่กำลังแก้อยู่ในฟอร์มอาจถูกลบ/เปลี่ยนชื่อจากเครื่องอื่นแล้ว
+  if (editingCatalogId && !state.masterDb.catalog.some(c => c.id === editingCatalogId)) editingCatalogId = null;
+  localStorage.setItem("hiroisho_master_db", JSON.stringify(state.masterDb));
+  refreshMasterDbUI();
+  const changedItems = applyRenameLogToItems(state.project?.items || [], log);
+  if (changedItems.length) {
+    renderOverlay();
+    renderPageItemsSidebar();
+    updateSelectedItemInspector();
+    // ส่งชื่อใหม่ให้ห้องแชร์ เพื่อไม่ให้เครื่องอื่นดึงชื่อเดิมกลับมา
+    syncChangedRoomItems(changedItems);
+  }
+  void applyRenameLogToSavedProjects();
+  return state.masterDb;
+}
+
+// รวมฐานข้อมูลที่ฝังมากับไฟล์โปรเจกต์ (อาจเก่า) เข้ากับฐานข้อมูลกลางของเครื่อง
+function mergeProjectMasterDb(projDb) {
+  if (!projDb) return;
+  state.masterDb = combineMasterDb(state.masterDb, projDb);
+  ensureDefaultRackSpecs();
+  refreshMasterDbUI();
+}
+
+// บันทึกการเพิ่ม/ลบ (ล้างฝั่งตรงข้ามของค่าเดิมก่อนเสมอ)
+function setMasterDbMeta(field, key, kind) {
+  if (!key) return;
+  const db = state.masterDb;
+  const listName = kind === "add" ? "adds" : "deletions";
+  const otherName = kind === "add" ? "deletions" : "adds";
+  const drop = e => !(e.f === field && e.k === key);
+  db[otherName] = (Array.isArray(db[otherName]) ? db[otherName] : []).filter(drop);
+  db[listName] = (Array.isArray(db[listName]) ? db[listName] : []).filter(drop);
+  db[listName].push({ f: field, k: key, at: Date.now() });
+  db[listName] = trimMetaList(db[listName]);
+}
+
+function recordMasterDbAdd(field, value) { setMasterDbMeta(field, value, "add"); }
+function recordMasterDbDelete(field, key) { setMasterDbMeta(field, key, "del"); }
+
+// ==================== ประวัติการเปลี่ยนชื่อฐานข้อมูลกลาง ====================
+// เก็บ old → new ไว้ในฐานข้อมูลกลาง (ซิงก์ขึ้น cloud) แล้วใช้แก้โปรเจกต์ที่บันทึกไว้ทั้งหมด
+function recordMasterDbRename(entry) {
+  if (!Array.isArray(state.masterDb.renameLog)) state.masterDb.renameLog = [];
+  state.masterDb.renameLog.push({ ...entry, at: Date.now() });
+  if (state.masterDb.renameLog.length > 300) state.masterDb.renameLog.shift();
+  // ชื่อใหม่ถือเป็นรายการที่เพิ่งเพิ่ม — กันการลบเก่ามาลบชื่อใหม่ทิ้ง
+  if (entry.f !== "catalog" && entry.to) recordMasterDbAdd(entry.f, entry.to);
+}
+
+// รวมประวัติเปลี่ยนชื่อจากหลายแหล่ง (ขจัดซ้ำ คงลำดับเวลา)
+function mergeRenameLogs(...logs) {
+  const map = new Map();
+  for (const log of logs) {
+    if (!Array.isArray(log)) continue;
+    for (const entry of log) {
+      if (!entry) continue;
+      const key = `${entry.f}|${entry.id || ""}|${entry.from || ""}|${entry.to || ""}`;
+      const prev = map.get(key);
+      if (!prev || (entry.at || 0) >= (prev.at || 0)) map.set(key, entry);
+    }
+  }
+  const merged = [...map.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
+  return merged.length > 300 ? merged.slice(-300) : merged;
+}
+
+// จบขั้นตอนเปลี่ยนชื่อ: เก็บประวัติ → บันทึก → แจ้งเครื่องอื่นในห้อง → แก้โปรเจกต์ที่บันทึกไว้
+function finishMasterDbRename(entry, changedItems = []) {
+  recordMasterDbRename(entry);
+  saveAndSyncMasterDb();
+  triggerAutoSave();
+  syncChangedRoomItems(changedItems);
+  renderOverlay();
+  renderPageItemsSidebar();
+  void applyRenameLogToSavedProjects();
+}
+
+// แก้รายการในโปรเจกต์ตามประวัติการเปลี่ยนชื่อ (เรียกซ้ำได้ ไม่ทับข้อมูลอื่น)
+function applyRenameLogToItems(items, log) {
+  const changed = [];
+  if (!Array.isArray(items) || !Array.isArray(log)) return changed;
+
+  const swapField = (it, pair, from, to) => {
+    let touched = false;
+    const swap = obj => {
+      if (!obj || obj[pair] !== from) return false;
+      obj[pair] = to;
+      return true;
+    };
+    touched = swap(it);
+    if (Array.isArray(it.extraWires)) it.extraWires.forEach(ew => { touched = swap(ew) || touched; });
+    return touched;
+  };
+
+  for (const entry of log) {
+    if (!entry) continue;
+    if (entry.f === "catalog") {
+      if (!entry.id || !entry.value) continue;
+      for (const it of items) {
+        if (it.kind !== "count" || it.equipment?.id !== entry.id) continue;
+        const same = Object.keys(entry.value).every(k => (it.equipment[k] || "") === (entry.value[k] || ""));
+        if (same) continue;
+        it.equipment = { ...it.equipment, ...entry.value };
+        changed.push(it);
+      }
+      continue;
+    }
+    const pair = { wireTypes: "wireType", wireSizes: "wireSize", conduitTypes: "conduitType" }[entry.f];
+    for (const it of items) {
+      let touched = false;
+      if (pair) {
+        if (it.kind !== "wire") continue;
+        touched = swapField(it, pair, entry.from, entry.to);
+      } else if (entry.f === "rackSpecs" && it.kind === "rack" && it.rackSpec === entry.from) {
+        it.rackSpec = entry.to;
+        touched = true;
+      } else if (entry.f === "rackFittings" && it.kind === "rack" && it.fittingName === entry.from) {
+        it.fittingName = entry.to;
+        touched = true;
+      }
+      if (touched) changed.push(it);
+    }
+  }
+  return [...new Set(changed)];
+}
+
+let renameMigrationRunning = false;
+let renameMigrationPending = false;
+async function applyRenameLogToSavedProjects() {
+  const log = state.masterDb.renameLog;
+  if (!Array.isArray(log) || log.length === 0) return;
+  // มีงานค้างอยู่ → ทำงานรอบนี้ให้จบก่อน แล้วคั่นด้วยอีกรอบ
+  if (renameMigrationRunning) {
+    renameMigrationPending = true;
+    return;
+  }
+  renameMigrationRunning = true;
+  try {
+    const projects = await getSavedProjectsList();
+    let patched = 0;
+    for (const proj of projects) {
+      if (!Array.isArray(proj?.items)) continue;
+      if (!applyRenameLogToItems(proj.items, log).length) continue;
+      await putProjectToIDB(proj);
+      patched++;
+    }
+    if (patched) {
+      await renderSavedProjectsTable();
+      showToast(`อัปเดตชื่อในโปรเจกต์ที่บันทึกไว้ ${patched} โปรเจกต์แล้ว`, "info");
+    }
+  } catch (e) {
+    console.warn("Rename log migration skipped:", e);
+  } finally {
+    renameMigrationRunning = false;
+    if (renameMigrationPending) {
+      renameMigrationPending = false;
+      void applyRenameLogToSavedProjects();
+    }
+  }
 }
 
 function syncAiEquipmentSelect() {
@@ -605,6 +1145,8 @@ function refreshMasterDbUI() {
   if (filtered.some(c => c.id === prevEquipId)) equipSel.value = prevEquipId;
   syncAiEquipmentSelect();
 
+  renderMasterDbSyncStatus();
+
   const tbody = document.getElementById("masterCatalogTableBody");
   tbody.innerHTML = state.masterDb.catalog.map(c => `
     <tr class="hover:bg-slate-800/50 ${editingCatalogId === c.id ? "bg-amber-500/15" : ""}">
@@ -630,12 +1172,11 @@ function refreshMasterDbUI() {
 
     const list = document.getElementById(listId);
     if (!list) return;
-    const isRackField = fieldName === "rackSpecs" || fieldName === "rackFittings";
     list.innerHTML = arr.map(v => `
       <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded border border-slate-800">
         <span class="truncate">${escapeHtml(v)}</span>
         <div class="flex items-center gap-1 shrink-0 ml-1">
-          ${isRackField ? `<button data-editrackdb="${fieldName}" data-val="${escapeHtml(v)}" class="text-amber-400 hover:text-amber-300" title="แก้ไขรายการนี้">✏️</button>` : ""}
+          <button data-editrackdb="${fieldName}" data-val="${escapeHtml(v)}" class="text-amber-400 hover:text-amber-300" title="แก้ไขรายการนี้">✏️</button>
           <button data-delwiredb="${fieldName}" data-val="${escapeHtml(v)}" class="text-rose-400 hover:text-rose-300" title="ลบรายการนี้">✕</button>
         </div>
       </div>
@@ -926,9 +1467,12 @@ async function loadProjectIntoWorkspace(projData) {
     pdfs: [],
     activePdfId: projData.activePdfId || null,
     activePage: projData.activePage || 1,
-    items: Array.isArray(projData.items) ? projData.items : [],
+    items: Array.isArray(projData.items) ? projData.items.map(normalizeWireItem) : [],
     updatedAt: Date.now()
   };
+
+  // โปรเจกต์ที่บันทึกไว้ก่อนเปลี่ยนชื่อ → ใช้ชื่อล่าสุดจากประวัติฐานข้อมูลกลาง
+  applyRenameLogToItems(state.project.items, state.masterDb.renameLog || []);
 
   for (const p of (projData.pdfs || [])) {
     let pdfDocObj = null;
@@ -1385,7 +1929,27 @@ function getPolylineMidpoint(points) {
 }
 
 function isConduitlessWiringMethod(wm) {
-  return wm === "ｺ" || wm === "ﾗ" || wm === "ｻ" || wm === "ﾄﾞ";
+  // RW = ﾚｰｽｳｪｲ内 (เดินสายในราง raceway) ไม่มีท่อ
+  return wm === "ｺ" || wm === "ﾗ" || wm === "ｻ" || wm === "ﾄﾞ" || wm === "RW";
+}
+
+// ค่าที่ AI/ผู้ใช้อ่านได้ เช่น RW内, ﾚｰｽｳｪｲ内, レースウェイ内 → แปลงเป็นวิธีติดตั้งสาย RW
+function normalizeWiringMethod(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  const half = toHalfWidthKatakana(text);
+  const dense = half.replace(/[\s\u3000･・._\-/]/g, "");
+  if (/RW/i.test(dense) || /ﾚｰｽｳｪｲ|ﾚｰｽｳｴｲ/.test(dense)) return "RW";
+  return half;
+}
+
+// รายการสายที่บันทึกไว้ก่อนมี RW (หรือรับมาจากเครื่องอื่น) ให้แปลงวิธีติดตั้งและเคลียร์ค่าท่อ
+function normalizeWireItem(it) {
+  if (!it || it.kind !== "wire" || !it.wiringMethod) return it;
+  const wm = normalizeWiringMethod(it.wiringMethod);
+  if (wm === it.wiringMethod) return it;
+  const noConduit = isConduitlessWiringMethod(wm);
+  return { ...it, wiringMethod: wm, conduitType: noConduit ? "" : it.conduitType, conduitCount: noConduit ? 0 : it.conduitCount };
 }
 
 function getCadLinePattern(wiringMethod, conduitMethod, scaleDenom = 100, invZoom = 1) {
@@ -1396,6 +1960,9 @@ function getCadLinePattern(wiringMethod, conduitMethod, scaleDenom = 100, invZoo
 
   if (wm === "ｺ" || wm === "ﾗ") {
     return { name: "dashdot", dash: [12 * k, 4 * k, 2 * k, 4 * k] };
+  }
+  if (wm === "RW") {
+    return { name: "dashdot.long", dash: [20 * k, 4 * k, 4 * k, 4 * k] };
   }
   if (combo === "ｶ､ﾛ" || combo === "ｶ､ﾛﾄ" || combo === "PF､ﾛ") {
     return { name: "dashed.5x", dash: [7 * k, 4 * k] };
@@ -1424,6 +1991,78 @@ function calcVerticalStemPx(verticalLength, scaleFactor, maxPx = 48, minPx = 16,
 
 function getCountTagAnchor(item) {
   return { x: item.x + COUNT_TAG_OFFSET.x, y: item.y + COUNT_TAG_OFFSET.y };
+}
+
+// รูปทรงจุดนับอุปกรณ์ (ค่าเริ่มต้น = วงกลม)
+const COUNT_MARKER_SHAPE_STORAGE_KEY = "hiroisho_count_marker_shape";
+
+function getDefaultCountMarkerShape() {
+  return state.countMarkerShape || "circle";
+}
+
+function countShapeUnitPoints(shape) {
+  const regular = (n, startRad) => Array.from({ length: n }, (_, i) => {
+    const a = startRad + (i * Math.PI * 2) / n;
+    return { x: Math.cos(a), y: Math.sin(a) };
+  });
+  switch (shape) {
+    case "square": return [{ x: -1, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 1 }, { x: -1, y: 1 }];
+    case "rect": return [{ x: -1, y: -0.62 }, { x: 1, y: -0.62 }, { x: 1, y: 0.62 }, { x: -1, y: 0.62 }];
+    case "triangle": return regular(3, -Math.PI / 2);
+    case "hexagon": return regular(6, -Math.PI / 2);
+    case "octagon": return regular(8, -Math.PI / 2 + Math.PI / 8);
+    case "star": return Array.from({ length: 10 }, (_, i) => {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 ? 0.45 : 1;
+      return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+    });
+    default: return null; // วงกลม
+  }
+}
+
+function rotateCountPoint(p, radius, rad) {
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    x: (p.x * cos - p.y * sin) * radius,
+    y: (p.x * sin + p.y * cos) * radius
+  };
+}
+
+// วาดเส้นทางรูปทรงจุดนับ (หมุนได้ 360 องศา)
+function getCountRotationHandlePx(item, dispW, dispH, radiusPx, gapPx = 14) {
+  const rad = ((Number(item.rotation) || 0) * Math.PI) / 180;
+  return {
+    x: item.x * dispW + Math.cos(rad - Math.PI / 2) * (radiusPx + gapPx),
+    y: item.y * dispH + Math.sin(rad - Math.PI / 2) * (radiusPx + gapPx)
+  };
+}
+
+function traceCountMarkerPath(ctx, cx, cy, radius, shape, rotationDeg = 0) {
+  const pts = countShapeUnitPoints(shape);
+  ctx.beginPath();
+  if (!pts) {
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    return;
+  }
+  const rad = ((Number(rotationDeg) || 0) * Math.PI) / 180;
+  pts.forEach((p, i) => {
+    const q = rotateCountPoint(p, radius, rad);
+    if (i === 0) ctx.moveTo(cx + q.x, cy + q.y);
+    else ctx.lineTo(cx + q.x, cy + q.y);
+  });
+  ctx.closePath();
+}
+
+// path รูปทรงสำหรับ Export PDF (SVG path หน่วยจุด, y ชี้ลงเหมือนบนหน้าจอ)
+function buildCountShapeSvgPath(shape, radius, rotationDeg = 0) {
+  const pts = countShapeUnitPoints(shape);
+  if (!pts) return "";
+  const rad = ((Number(rotationDeg) || 0) * Math.PI) / 180;
+  return pts.map((p, i) => {
+    const q = rotateCountPoint(p, radius, rad);
+    return `${i === 0 ? "M" : "L"} ${q.x.toFixed(3)},${q.y.toFixed(3)}`;
+  }).join(" ") + " Z";
 }
 
 // All meter values shown on screen use 1 decimal place
@@ -1662,8 +2301,7 @@ function renderOverlay() {
       const cy = item.y * H;
 
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, countRadius, 0, Math.PI * 2);
+      traceCountMarkerPath(ctx, cx, cy, countRadius, item.shape, item.rotation);
       ctx.fillStyle = translucentColor;
       ctx.fill();
       ctx.lineWidth = isSelected ? wireWidth * 1.4 : wireWidth * 0.75;
@@ -1678,6 +2316,20 @@ function renderOverlay() {
         ctx.strokeStyle = "#facc15";
         ctx.stroke();
         ctx.setLineDash([]);
+
+        // ที่จับหมุน: ลากเพื่อหมุนจุดนับ 360 องศา
+        const handle = getCountRotationHandlePx(item, W, H, countRadius);
+        const stem = getCountRotationHandlePx(item, W, H, countRadius, 0);
+        ctx.beginPath();
+        ctx.moveTo(stem.x, stem.y);
+        ctx.lineTo(handle.x, handle.y);
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = "#facc15";
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(handle.x, handle.y, isCoarsePointerActive() ? 5.5 : 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#facc15";
+        ctx.fill();
       }
       ctx.restore();
 
@@ -2147,16 +2799,16 @@ function updateSelectedItemInspector() {
   const areaEditorEl = document.getElementById("selectedItemAreaEditor");
   if (!inspector || !detailsEl) return;
 
-  const item = state.selectedItemId
-    ? state.project.items.find(i => i.id === state.selectedItemId)
-    : null;
+  const item = getSelectedItem();
 
   if (!item) {
     inspector.classList.add("hidden");
+    syncCountShapeSelect(null);
     return;
   }
 
   inspector.classList.remove("hidden");
+  syncCountShapeSelect(item);
   let summaryHtml = "";
   if (item.kind === "count") {
     const eq = item.equipment || {};
@@ -2181,6 +2833,22 @@ function updateSelectedItemInspector() {
     `;
   }
   detailsEl.innerHTML = summaryHtml;
+
+  const markerEditorEl = document.getElementById("countMarkerEditor");
+  if (markerEditorEl) {
+    markerEditorEl.classList.toggle("hidden", item.kind !== "count");
+    if (item.kind === "count") {
+      const rot = Math.round(Number(item.rotation) || 0);
+      const rangeEl = document.getElementById("inputCountMarkerRotation");
+      if (rangeEl) {
+        rangeEl.value = String(rot);
+        rangeEl.disabled = !canModifyItem(item);
+      }
+      const valueEl = document.getElementById("countMarkerRotationValue");
+      if (valueEl) valueEl.textContent = `${rot}°`;
+      updateCountMarkerReadout(item);
+    }
+  }
 
   const editable = canModifyItem(item);
   areaEditorEl.classList.toggle("hidden", !editable);
@@ -2235,6 +2903,7 @@ function findItemHit(normPt, checkTagFirst = false, customCountHitPx = null) {
   const dispH = rect.height || 1;
   const clickPxX = normPt.x * dispW;
   const clickPxY = normPt.y * dispH;
+  const coarse = isCoarsePointerActive();
 
   const pageItems = state.project.items.filter(
     it => it.pdfId === pdf.id && it.page === state.project.activePage
@@ -2243,7 +2912,7 @@ function findItemHit(normPt, checkTagFirst = false, customCountHitPx = null) {
   if (checkTagFirst) {
     const scaleToDispX = dispW / (overlay.width || 1);
     const scaleToDispY = dispH / (overlay.height || 1);
-    const touchSlopPx = 10;
+    const touchSlopPx = coarse ? 16 : 10;
     for (let i = pageItems.length - 1; i >= 0; i--) {
       const it = pageItems[i];
       if (it.kind === "count" && (it.qty || 1) < 2) continue;
@@ -2272,9 +2941,22 @@ function findItemHit(normPt, checkTagFirst = false, customCountHitPx = null) {
   const renderedRadiusScreenPx = metrics.countRadius * (dispW / (overlay.width || 1));
   const COUNT_HIT_PX = customCountHitPx !== null
     ? customCountHitPx
-    : Math.max(8.5, renderedRadiusScreenPx + 4.0);
+    : Math.max(coarse ? 12.5 : 8.5, renderedRadiusScreenPx + (coarse ? 7.0 : 4.0));
+  const ROTATE_HIT_PX = coarse ? 16 : 10;
   const WIRE_HIT_PX = 9;
   const VERTEX_HIT_PX = 10;
+
+  if (state.selectedItemId) {
+    const selItem = pageItems.find(i => i.id === state.selectedItemId && i.kind === "count");
+    if (selItem) {
+      const pxRatio = dispW / (overlay.width || dispW);
+      const hp = getCountRotationHandlePx(selItem, dispW, dispH, renderedRadiusScreenPx, 14 * pxRatio);
+      if (Math.hypot(clickPxX - hp.x, clickPxY - hp.y) <= ROTATE_HIT_PX) {
+        return { item: selItem, hitType: "rotate" };
+      }
+    }
+  }
+
   let bestHit = null;
   let bestDist = Infinity;
 
@@ -2383,6 +3065,11 @@ function isStylusModeActive() {
   if (state.inputMode === "pen") return true;
   if (state.inputMode === "mouse") return false;
   return state.lastPointerType === "pen" || (Date.now() - lastStylusActivityTime < 2500);
+}
+
+// ปากกา/นิ้ว → ใช้พื้นที่กดใหญ่ขึ้น เพื่อกดจุดหมุนและจุดนับได้ง่าย
+function isCoarsePointerActive() {
+  return state.lastPointerType === "pen" || state.lastPointerType === "touch" || isStylusModeActive();
 }
 
 function syncInputModeUI() {
@@ -2741,14 +3428,14 @@ function commitWireItemNow({ points, horizontalLength = 0, verticalLength = 0, v
     };
   }
 
-  pushUndoSnapshot(isRack ? "เพิ่มราง CR" : "เพิ่มเส้นสายไฟ");
+  pushUndoSnapshot(isRack ? "เพิ่มราง CR/RW" : "เพิ่มเส้นสายไฟ");
   state.project.items.push(newItem);
   state.selectedItemId = newItem.id;
   updateSelectedItemInspector();
   renderOverlay();
   renderPageItemsSidebar();
   triggerAutoSave(newItem);
-  showToast(isRack ? "บันทึกรายการ ｹｰﾌﾞﾙﾗｯｸ (CR) เรียบร้อย" : "บันทึกรายการเดินสาย/ท่อเรียบร้อย (พร้อมลากเส้นถัดไปได้ทันที)", "success");
+  showToast(isRack ? "บันทึกรายการ ราง CR/RW (ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ) เรียบร้อย" : "บันทึกรายการเดินสาย/ท่อเรียบร้อย (พร้อมลากเส้นถัดไปได้ทันที)", "success");
 }
 
 function finishHorizontalWireOnly() {
@@ -2843,6 +3530,10 @@ workspaceEl.addEventListener("pointerdown", (e) => {
     updateCadCrosshairPosition(e.clientX, e.clientY);
   }
   if (e.pointerType === "touch") {
+    if (state.lastPointerType !== "touch") {
+      state.lastPointerType = "touch";
+      updateCadCrosshairMode();
+    }
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
     if (activePointers.size === 2) {
       const pts = [...activePointers.values()];
@@ -2966,7 +3657,11 @@ workspaceEl.addEventListener("pointerdown", (e) => {
         return;
       }
 
-      if (hit.hitType === "tag") {
+      if (hit.hitType === "rotate" && hit.item.kind === "count") {
+        pushUndoSnapshot("หมุนจุดนับอุปกรณ์");
+        state.rotatingCountItemId = hit.item.id;
+        workspaceEl.style.cursor = "grabbing";
+      } else if (hit.hitType === "tag") {
         pushUndoSnapshot("ย้ายป้าย Tag");
         const basePt = hit.item.kind === "count"
           ? getCountTagAnchor(hit.item)
@@ -3032,6 +3727,8 @@ workspaceEl.addEventListener("pointerdown", (e) => {
     const newItem = {
       id: `cnt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       kind: "count",
+      shape: getDefaultCountMarkerShape(),
+      rotation: 0,
       system: state.project.activeSystem,
       pdfId: pdf.id,
       page: state.project.activePage,
@@ -3127,7 +3824,7 @@ workspaceEl.addEventListener("pointerdown", (e) => {
       document.getElementById("wireHorizontalControls").classList.remove("hidden");
       document.getElementById("verticalRiserControls").classList.add("hidden");
       document.getElementById("wireFloatingModeTitle").innerHTML = state.tool === "rack"
-        ? `<span>🪜</span> เดินราง CR (水平 แนวราบ)`
+        ? `<span>🪜</span> เดินราง CR/RW (水平 แนวราบ)`
         : `<span>〰️</span> เดินสายแนวราบ`;
       wireFloatingBarEl.classList.remove("hidden");
       positionWireFloatingBarNearPoint(norm);
@@ -3251,6 +3948,24 @@ workspaceEl.addEventListener("pointermove", (e) => {
     }
   }
 
+  // Select/Move Tool: Rotate Count Marker
+  if (state.tool === "select" && state.rotatingCountItemId) {
+    const it = state.project.items.find(i => i.id === state.rotatingCountItemId);
+    if (it && it.kind === "count" && canModifyItem(it)) {
+      const overlay = document.getElementById("overlayRenderCanvas");
+      const rect = overlay ? overlay.getBoundingClientRect() : { width: 1, height: 1 };
+      const dx = (norm.x - it.x) * (rect.width || 1);
+      const dy = (norm.y - it.y) * (rect.height || 1);
+      if (Math.hypot(dx, dy) > 1) {
+        const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
+        it.rotation = Math.round(deg);
+        updateSelectedItemInspector();
+        renderOverlay();
+      }
+    }
+    return;
+  }
+
   // Select/Move Tool: Move Tag
   if (state.tool === "select" && state.draggingTagItemId) {
     const it = state.project.items.find(i => i.id === state.draggingTagItemId);
@@ -3355,6 +4070,14 @@ workspaceEl.addEventListener("pointerup", (e) => {
     if (movedCountItem) triggerAutoSave(movedCountItem);
   }
 
+  if (state.rotatingCountItemId) {
+    const rotatedItem = state.project.items.find(i => i.id === state.rotatingCountItemId);
+    state.rotatingCountItemId = null;
+    workspaceEl.style.cursor = "default";
+    renderOverlay();
+    if (rotatedItem) triggerAutoSave(rotatedItem);
+  }
+
   if (state.draggingWireItemId) {
     const movedWireItem = state.project.items.find(i => i.id === state.draggingWireItemId);
     state.draggingWireItemId = null;
@@ -3450,6 +4173,7 @@ workspaceEl.addEventListener("pointercancel", (e) => {
   activePointers.delete(e.pointerId);
   state.draggingTagItemId = null;
   state.draggingCountItemId = null;
+  state.rotatingCountItemId = null;
   state.draggingWireItemId = null;
   state.draggingWireVertexIdx = -1;
   state.dragLastNorm = null;
@@ -3861,7 +4585,51 @@ function compareTakeoffRows(a, b) {
     || rankA - rankB
     || numA - numB
     || cmpText(a.floor, b.floor)
-    || cmpText(a.zone, b.zone);
+    || cmpText(a.zone, b.zone)
+    || String(a.pageLabel || "").localeCompare(String(b.pageLabel || ""), "ja", { numeric: true });
+}
+
+const HIROISHO_ALL_PAGES = "__ALL_PAGES__";
+
+// หน้า PDF ของรายการ: ใช้แยกยอดในตาราง 拾い書 ตามหน้า
+function hiroishoPageMeta(pdfId, page) {
+  const pdf = state.project.pdfs.find(p => p.id === pdfId);
+  const num = Number(page || 0);
+  const pdfName = pdf ? String(pdf.name || "").replace(/\.pdf$/i, "") : "";
+  return {
+    key: `${pdfId || ""}::${num}`,
+    label: pdfName ? `${pdfName} · หน้า ${num || "-"}` : `หน้า ${num || "-"}`
+  };
+}
+
+function collectHiroishoPages() {
+  const map = new Map();
+  for (const it of state.project.items) {
+    const meta = hiroishoPageMeta(it.pdfId, it.page);
+    if (!map.has(meta.key)) map.set(meta.key, meta);
+  }
+  return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, "ja", { numeric: true }));
+}
+
+function getHiroishoPageFilter() {
+  const sel = document.getElementById("selectHiroishoPageFilter");
+  return sel && sel.value ? sel.value : HIROISHO_ALL_PAGES;
+}
+
+function getHiroishoPageFilterLabel() {
+  const sel = document.getElementById("selectHiroishoPageFilter");
+  if (!sel || !sel.value || sel.value === HIROISHO_ALL_PAGES) return "ทุกหน้า PDF";
+  const opt = [...sel.options].find(o => o.value === sel.value);
+  return opt ? opt.textContent.trim() : sel.value;
+}
+
+function refreshHiroishoPageFilter() {
+  const sel = document.getElementById("selectHiroishoPageFilter");
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = `<option value="${HIROISHO_ALL_PAGES}">ทุกหน้า PDF</option>` +
+    collectHiroishoPages().map(p => `<option value="${escapeHtml(p.key)}">${escapeHtml(p.label)}</option>`).join("");
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
 }
 
 // เก็บความยาวของแต่ละรายการไว้ เพื่อทำช่องยอดรวมเป็นสูตรบวกใน Excel
@@ -3873,29 +4641,29 @@ function addLengthParts(rec, it) {
   if (vLen > 0) rec.riserParts.push(1);
 }
 
-function buildHiroishoSummaries(systemFilter = "__ALL__") {
-  const filteredItems = state.project.items.filter(it => {
-    if (systemFilter !== "__ALL__" && it.system !== systemFilter) return false;
-    return true;
-  });
-
+function buildHiroishoSummaries(systemFilter = "__ALL__", pageFilter = HIROISHO_ALL_PAGES) {
   const countMap = new Map();
   const wireMap = new Map();
   const rackMap = new Map();
 
-  for (const it of filteredItems) {
+  for (const it of state.project.items) {
+    if (systemFilter !== "__ALL__" && it.system !== systemFilter) continue;
     const area = it.area || {};
     const areaStr = [area.building, area.floor, area.zone].filter(Boolean).join("/") || "-";
     const loc = { building: area.building || "", floor: area.floor || "", zone: area.zone || "" };
+    const pageMeta = hiroishoPageMeta(it.pdfId, it.page);
+    if (pageFilter !== HIROISHO_ALL_PAGES && pageMeta.key !== pageFilter) continue;
 
     if (it.kind === "count") {
       const eq = it.equipment || {};
-      const key = `${it.system}||${areaStr}||${eq.category || ""}||${eq.name || ""}||${eq.spec1 || ""}||${eq.spec2 || ""}||${eq.spec3 || ""}`;
+      const key = `${it.system}||${areaStr}||${pageMeta.key}||${eq.category || ""}||${eq.name || ""}||${eq.spec1 || ""}||${eq.spec2 || ""}||${eq.spec3 || ""}`;
       if (!countMap.has(key)) {
         countMap.set(key, {
           system: it.system,
           areaStr,
           ...loc,
+          pageKey: pageMeta.key,
+          pageLabel: pageMeta.label,
           category: eq.category || "-",
           name: eq.name || "-",
           spec1: eq.spec1 || "",
@@ -3930,13 +4698,15 @@ function buildHiroishoSummaries(systemFilter = "__ALL__") {
       const wire2TypeLabel = w2 ? w2.wireType : "-";
       const wire2SizeLabel = w2 ? `${w2.wireSize}${w2.wireCount > 1 ? `x${w2.wireCount}` : ""}` : "-";
 
-      const key = `${it.system}||${sideLabel}||${areaStr}||${wire1TypeLabel}||${wire1SizeLabel}||${wire2TypeLabel}||${wire2SizeLabel}||${conduitLabel}||${methodLabel}`;
+      const key = `${it.system}||${sideLabel}||${areaStr}||${pageMeta.key}||${wire1TypeLabel}||${wire1SizeLabel}||${wire2TypeLabel}||${wire2SizeLabel}||${conduitLabel}||${methodLabel}`;
       if (!wireMap.has(key)) {
         wireMap.set(key, {
           system: it.system,
           sideLabel,
           areaStr,
           ...loc,
+          pageKey: pageMeta.key,
+          pageLabel: pageMeta.label,
           wire1TypeLabel,
           wire1SizeLabel,
           wire2TypeLabel,
@@ -3956,12 +4726,14 @@ function buildHiroishoSummaries(systemFilter = "__ALL__") {
       const fitName = it.fittingName || "";
       const fitQty = fitName ? Math.max(0, Number(it.fittingQty || 0)) : 0;
 
-      const key = `${it.system}||${areaStr}||${rackSpecLabel}`;
+      const key = `${it.system}||${areaStr}||${pageMeta.key}||${rackSpecLabel}`;
       if (!rackMap.has(key)) {
         rackMap.set(key, {
           system: it.system,
           areaStr,
           ...loc,
+          pageKey: pageMeta.key,
+          pageLabel: pageMeta.label,
           rackSpecLabel,
           horizParts: [],
           vertParts: [],
@@ -3995,39 +4767,87 @@ function openHiroishoModal() {
   filterSel.innerHTML = `<option value="__ALL__">ทุกระบบงานรวมกัน</option>` +
     state.project.systems.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
   if ([...filterSel.options].some(o => o.value === prev)) filterSel.value = prev;
+  refreshHiroishoPageFilter();
 
   renderHiroishoTables(filterSel.value);
   document.getElementById("modalHiroisho").classList.remove("hidden");
 }
 
+// จัดกลุ่มแถวตามหน้า (pdfId+หน้า) เพื่อทำแถวรวม — ไฟล์ต่างกันหรือหน้าต่างกันต้องแยก
+function groupHiroishoRowsByPage(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    const key = r.pageKey || r.pageLabel;
+    if (!map.has(key)) map.set(key, { label: r.pageLabel, rows: [] });
+    map.get(key).rows.push(r);
+  }
+  return [...map.values()];
+}
+
+function hiroishoTotalRow(colspan, label, cellsHtml, isProject = false) {
+  const labelClass = isProject ? "text-amber-300 font-bold" : "text-slate-300 font-semibold";
+  return `
+    <tr class="bg-slate-950/90 border-t border-slate-700">
+      <td colspan="${colspan}" class="py-1.5 px-2 text-[11px] ${labelClass}">${escapeHtml(label)}</td>
+      ${cellsHtml}
+    </tr>`;
+}
+
+function sumLengthTotals(rows) {
+  return (rows || []).reduce((acc, r) => ({
+    h: Number((acc.h + partsTotal(r.horizParts)).toFixed(2)),
+    v: Number((acc.v + partsTotal(r.vertParts)).toFixed(2)),
+    riser: acc.riser + r.riserParts.length
+  }), { h: 0, v: 0, riser: 0 });
+}
+
+function hiroishoLengthTotalRows(rows, colspan, trailingHtml = "") {
+  const cell = (v, cls) => `<td class="py-1.5 px-2 text-right font-mono font-bold ${cls}">${v}</td>`;
+  const rowCells = r => cell(fmtMeters(r.h), "text-emerald-400") + cell(fmtMeters(r.v), "text-sky-400") + cell(r.riser, "text-slate-300") + trailingHtml;
+  return groupHiroishoRowsByPage(rows)
+    .map(g => hiroishoTotalRow(colspan, `รวม ${g.label}`, rowCells(sumLengthTotals(g.rows))))
+    .join("") +
+    hiroishoTotalRow(colspan, "รวมทั้งโปรเจกต์ (ทุกหน้า PDF)", rowCells(sumLengthTotals(rows)), true);
+}
+
 function renderHiroishoTables(systemFilter) {
-  const { countRows, wireRows, rackRows } = buildHiroishoSummaries(systemFilter);
+  const pageFilter = getHiroishoPageFilter();
+  const { countRows, wireRows, rackRows } = buildHiroishoSummaries(systemFilter, pageFilter);
+  const allRows = buildHiroishoSummaries(systemFilter, HIROISHO_ALL_PAGES);
 
   const cBody = document.getElementById("hiroishoCountTableBody");
   cBody.innerHTML = countRows.length === 0
-    ? `<tr><td colspan="6" class="py-4 text-center text-slate-500">ไม่มีข้อมูลนับอุปกรณ์</td></tr>`
+    ? `<tr><td colspan="7" class="py-4 text-center text-slate-500">ไม่มีข้อมูลนับอุปกรณ์</td></tr>`
     : countRows.map(r => {
         const specs = [r.spec1, r.spec2, r.spec3].filter(Boolean).join(" / ") || "-";
         return `
           <tr class="hover:bg-slate-800/40">
             <td class="py-1.5 px-2.5 text-emerald-300">${escapeHtml(r.system)}</td>
             <td class="py-1.5 px-2.5 text-slate-300">${escapeHtml(r.areaStr)}</td>
+            <td class="py-1.5 px-2.5 text-sky-300">${escapeHtml(r.pageLabel)}</td>
             <td class="py-1.5 px-2.5 text-slate-300">${escapeHtml(r.category)}</td>
             <td class="py-1.5 px-2.5 font-bold text-white">${escapeHtml(r.name)}</td>
             <td class="py-1.5 px-2.5 text-slate-300">${escapeHtml(specs)}</td>
             <td class="py-1.5 px-2.5 text-right font-bold text-amber-400 font-mono">${r.total}</td>
           </tr>
         `;
-      }).join("");
+      }).join("") + (() => {
+        const cell = v => `<td class="py-1.5 px-2.5 text-right font-bold font-mono text-amber-400">${v}</td>`;
+        const sumQty = rows => rows.reduce((sum, r) => sum + r.total, 0);
+        return groupHiroishoRowsByPage(allRows.countRows)
+          .map(g => hiroishoTotalRow(6, `รวม ${g.label}`, cell(sumQty(g.rows))))
+          .join("") + hiroishoTotalRow(6, "รวมทั้งโปรเจกต์ (ทุกหน้า PDF)", cell(sumQty(allRows.countRows)), true);
+      })();
 
   const wBody = document.getElementById("hiroishoWireTableBody");
   wBody.innerHTML = wireRows.length === 0
-    ? `<tr><td colspan="12" class="py-4 text-center text-slate-500">ไม่มีข้อมูลเดินสายไฟและท่อ</td></tr>`
+    ? `<tr><td colspan="13" class="py-4 text-center text-slate-500">ไม่มีข้อมูลเดินสายไฟและท่อ</td></tr>`
     : wireRows.map(w => `
         <tr class="hover:bg-slate-800/40">
           <td class="py-1.5 px-2 text-emerald-300">${escapeHtml(w.system)}</td>
           <td class="py-1.5 px-2 text-amber-300 font-bold">${escapeHtml(w.sideLabel)}</td>
           <td class="py-1.5 px-2 text-slate-300">${escapeHtml(w.areaStr)}</td>
+          <td class="py-1.5 px-2 text-sky-300">${escapeHtml(w.pageLabel)}</td>
           <td class="py-1.5 px-2 font-bold text-white">${escapeHtml(w.wire1TypeLabel)}</td>
           <td class="py-1.5 px-2 text-sky-300">${escapeHtml(w.wire1SizeLabel)}</td>
           <td class="py-1.5 px-2 font-bold text-sky-200">${escapeHtml(w.wire2TypeLabel)}</td>
@@ -4038,72 +4858,200 @@ function renderHiroishoTables(systemFilter) {
           <td class="py-1.5 px-2 text-right font-mono font-bold text-sky-400">${fmtMeters(partsTotal(w.vertParts))}</td>
           <td class="py-1.5 px-2 text-right font-mono text-slate-300">${w.riserParts.length}</td>
         </tr>
-      `).join("");
+      `).join("") + hiroishoLengthTotalRows(allRows.wireRows, 10);
 
   const rBody = document.getElementById("hiroishoRackTableBody");
   rBody.innerHTML = rackRows.length === 0
-    ? `<tr><td colspan="7" class="py-4 text-center text-slate-500">ไม่มีข้อมูลรางเดินสายไฟ (ｹｰﾌﾞﾙﾗｯｸ / CR)</td></tr>`
+    ? `<tr><td colspan="8" class="py-4 text-center text-slate-500">ไม่มีข้อมูลรางเดินสายไฟ (ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ = CR/RW)</td></tr>`
     : rackRows.map(r => `
         <tr class="hover:bg-slate-800/40">
           <td class="py-1.5 px-2.5 text-emerald-300">${escapeHtml(r.system)}</td>
           <td class="py-1.5 px-2.5 text-slate-300">${escapeHtml(r.areaStr)}</td>
+          <td class="py-1.5 px-2.5 text-sky-300">${escapeHtml(r.pageLabel)}</td>
           <td class="py-1.5 px-2.5 font-bold text-orange-300">${escapeHtml(r.rackSpecLabel)}</td>
           <td class="py-1.5 px-2.5 font-mono font-bold text-emerald-400">${fmtMeters(partsTotal(r.horizParts))}</td>
           <td class="py-1.5 px-2.5 font-mono font-bold text-sky-400">${fmtMeters(partsTotal(r.vertParts))}</td>
           <td class="py-1.5 px-2.5 text-right font-mono text-slate-300">${r.riserParts.length}</td>
           <td class="py-1.5 px-2.5 text-amber-300">${escapeHtml(r.fittingsText)}</td>
         </tr>
-      `).join("");
+      `).join("") + hiroishoLengthTotalRows(allRows.rackRows, 4, `<td class="py-1.5 px-2.5 text-slate-500">-</td>`);
 }
 
 function partsTotal(parts) {
   return Number((parts || []).reduce((sum, v) => sum + (Number(v) || 0), 0).toFixed(2));
 }
 
+// Excel แสดงตัวเลขทศนิยม 1 ต่ำแหน่ง
+function roundTo1(value) {
+  return Number((Number(value) || 0).toFixed(1));
+}
+
 // ช่องยอดรวมใน Excel เป็นสูตรบวกของทุกรายการที่บันทึก เช่น =1+2+5+1 (รายการเดียวเป็นตัวเลขธรรมดา)
 function sumFormulaCell(parts) {
-  const nums = (parts || []).map(v => Number(Number(v || 0).toFixed(2))).filter(Number.isFinite);
-  const total = partsTotal(nums);
+  const nums = (parts || []).map(v => roundTo1(v)).filter(Number.isFinite);
+  const total = roundTo1(nums.reduce((sum, v) => sum + v, 0));
   const shown = nums.filter(v => v !== 0); // ตัดรายการ 0 ออกจากสูตร เช่น ระยะตั้ง 0
   if (shown.length < 2 || total === 0) return total;
   return { t: "n", f: shown.join("+"), v: total };
 }
 
+// ยอดรวมทุกหน้า PDF แยกตามระบบงาน (ใช้ทำแถวรวมท้ายชีตและชีตสรุป)
+function buildHiroishoGrandTotals({ countRows, wireRows, rackRows }) {
+  const map = new Map();
+  const get = sys => {
+    if (!map.has(sys)) {
+      map.set(sys, { system: sys, count: 0, wireH: [], wireV: [], riser: [], rackH: [], rackV: [], rackRiser: [] });
+    }
+    return map.get(sys);
+  };
+  for (const r of countRows) get(r.system).count += r.total;
+  for (const w of wireRows) {
+    const g = get(w.system);
+    g.wireH.push(...w.horizParts);
+    g.wireV.push(...w.vertParts);
+    g.riser.push(...w.riserParts);
+  }
+  for (const r of rackRows) {
+    const g = get(r.system);
+    g.rackH.push(...r.horizParts);
+    g.rackV.push(...r.vertParts);
+    g.rackRiser.push(...r.riserParts);
+  }
+  const groups = [...map.values()]
+    .sort((a, b) => String(a.system).localeCompare(String(b.system), "ja"))
+    .map(g => ({
+      system: g.system,
+      count: g.count,
+      wireH: partsTotal(g.wireH),
+      wireV: partsTotal(g.wireV),
+      riser: g.riser.length,
+      rackH: partsTotal(g.rackH),
+      rackV: partsTotal(g.rackV),
+      rackRiser: g.rackRiser.length
+    }));
+  const total = groups.reduce((acc, g) => ({
+    count: acc.count + g.count,
+    wireH: Number((acc.wireH + g.wireH).toFixed(2)),
+    wireV: Number((acc.wireV + g.wireV).toFixed(2)),
+    riser: acc.riser + g.riser,
+    rackH: Number((acc.rackH + g.rackH).toFixed(2)),
+    rackV: Number((acc.rackV + g.rackV).toFixed(2)),
+    rackRiser: acc.rackRiser + g.rackRiser
+  }), { count: 0, wireH: 0, wireV: 0, riser: 0, rackH: 0, rackV: 0, rackRiser: 0 });
+  return { groups, total };
+}
+
 function exportHiroishoExcel() {
   const sysFilter = document.getElementById("selectHiroishoSystemFilter").value;
-  const { countRows, wireRows, rackRows } = buildHiroishoSummaries(sysFilter);
+  const pageFilter = getHiroishoPageFilter();
+  const allPagesShown = pageFilter === HIROISHO_ALL_PAGES;
+  const pageFilterLabel = getHiroishoPageFilterLabel();
+  const { countRows, wireRows, rackRows } = buildHiroishoSummaries(sysFilter, pageFilter);
+  const grand = buildHiroishoGrandTotals(buildHiroishoSummaries(sysFilter, HIROISHO_ALL_PAGES));
   const wb = XLSX.utils.book_new();
+  // แถวรวมของหน้านี้ = สูตร SUM ของแถวที่แสดง, แถวรวมทุกหน้า = ตัวเลขเมื่อกรองหน้าเดียว
+  const pageSumCell = (col, lastRow, value) => ({ t: "n", f: `SUM(${col}2:${col}${lastRow})`, v: value });
+  const totalCell = (col, lastRow, value) => allPagesShown
+    ? pageSumCell(col, lastRow, value)
+    : value;
+  const pageTotalLabel = `合計(หน้านี้) — ${pageFilterLabel}`;
+  // เติมแถวรวมท้ายชีต: แถวรวมหน้านี้ (ถ้ากรองหน้าเดียว) แล้วคั่นด้วยบรรทัดว่าง ก่อนแถวรวมทุกหน้า
+  const appendTotalBlock = (data, blanks, pageCells, projectCells) => {
+    if (pageCells) {
+      data.push([]);
+      data.push([pageTotalLabel, ...blanks, ...pageCells]);
+    }
+    data.push([]);
+    data.push(["合計(ทุกหน้า PDF)", ...blanks, ...projectCells]);
+  };
 
   const ws1Data = [
-    ["システム", "棟/階/区分け", "工種", "名称", "仕様1", "仕様2", "仕様3", "合計"],
+    ["システム", "棟/階/区分け", "PDFページ", "工種", "名称", "仕様1", "仕様2", "仕様3", "合計"],
     ...countRows.map(r => [
-      r.system, r.areaStr, r.category, r.name, r.spec1, r.spec2, r.spec3,
+      r.system, r.areaStr, r.pageLabel, r.category, r.name, r.spec1, r.spec2, r.spec3,
       sumFormulaCell(r.parts)
     ])
   ];
+  if (countRows.length > 0) {
+    const lastRow = countRows.length + 1;
+    const pageCount = countRows.reduce((sum, r) => sum + r.total, 0);
+    appendTotalBlock(ws1Data, Array(7).fill(""),
+      allPagesShown ? null : [pageSumCell("I", lastRow, pageCount)],
+      [totalCell("I", lastRow, grand.total.count)]);
+  }
   const ws1 = XLSX.utils.aoa_to_sheet(ws1Data);
   XLSX.utils.book_append_sheet(wb, ws1, "個数もの集計");
 
   const ws2Data = [
-    ["システム", "区分/回路", "棟/階/区分け", "電線種別", "サイズ1", "電線種別", "サイズ2", "管種", "配線・配管方法", "実測長(m)", "立上り(m)", "箇所"],
+    ["システム", "区分/回路", "棟/階/区分け", "PDFページ", "電線種別", "サイズ1", "電線種別", "サイズ2", "管種", "配線・配管方法", "実測長(m)", "立上り(m)", "箇所"],
     ...wireRows.map(w => [
-      w.system, w.sideLabel, w.areaStr, w.wire1TypeLabel, w.wire1SizeLabel,
+      w.system, w.sideLabel, w.areaStr, w.pageLabel, w.wire1TypeLabel, w.wire1SizeLabel,
       w.wire2TypeLabel, w.wire2SizeLabel, w.conduitLabel, w.methodLabel,
       sumFormulaCell(w.horizParts), sumFormulaCell(w.vertParts), sumFormulaCell(w.riserParts)
     ])
   ];
+  if (wireRows.length > 0) {
+    const lastRow = wireRows.length + 1;
+    const pageTotals = sumLengthTotals(wireRows);
+    appendTotalBlock(ws2Data, Array(9).fill(""),
+      allPagesShown ? null : [
+        pageSumCell("K", lastRow, roundTo1(pageTotals.h)),
+        pageSumCell("L", lastRow, roundTo1(pageTotals.v)),
+        pageSumCell("M", lastRow, pageTotals.riser)
+      ],
+      [
+        totalCell("K", lastRow, roundTo1(grand.total.wireH)),
+        totalCell("L", lastRow, roundTo1(grand.total.wireV)),
+        totalCell("M", lastRow, grand.total.riser)
+      ]);
+  }
   const ws2 = XLSX.utils.aoa_to_sheet(ws2Data);
   XLSX.utils.book_append_sheet(wb, ws2, "ケーブル拾い");
 
   const ws3Data = [
-    ["システム", "棟/階/区分け", "ラック種別・サイズ", "水平長(m)", "垂直長(m)", "立上り箇所", "継手・数量"],
+    ["システム", "棟/階/区分け", "PDFページ", "ラック・レースウェイ種別・サイズ", "水平長(m)", "垂直長(m)", "立上り箇所", "継手・数量"],
     ...rackRows.map(r => [
-      r.system, r.areaStr, r.rackSpecLabel,
+      r.system, r.areaStr, r.pageLabel, r.rackSpecLabel,
       sumFormulaCell(r.horizParts), sumFormulaCell(r.vertParts), sumFormulaCell(r.riserParts), r.fittingsText
     ])
   ];
+  if (rackRows.length > 0) {
+    const lastRow = rackRows.length + 1;
+    const pageTotals = sumLengthTotals(rackRows);
+    appendTotalBlock(ws3Data, Array(3).fill(""),
+      allPagesShown ? null : [
+        pageSumCell("E", lastRow, roundTo1(pageTotals.h)),
+        pageSumCell("F", lastRow, roundTo1(pageTotals.v)),
+        pageSumCell("G", lastRow, pageTotals.riser),
+        ""
+      ],
+      [
+        totalCell("E", lastRow, roundTo1(grand.total.rackH)),
+        totalCell("F", lastRow, roundTo1(grand.total.rackV)),
+        totalCell("G", lastRow, grand.total.rackRiser),
+        ""
+      ]);
+  }
   const ws3 = XLSX.utils.aoa_to_sheet(ws3Data);
-  XLSX.utils.book_append_sheet(wb, ws3, "ケーブルラック拾い");
+  XLSX.utils.book_append_sheet(wb, ws3, "ケーブルラック・レースウェイ拾い");
+
+  const ws4Data = [
+    ["システム", "個数合計(個)", "ｹｰﾌﾞﾙ水平(m)", "ｹｰﾌﾞﾙ立上り(m)", "ｹｰﾌﾞﾙ立上り箇所", "ﾗｯｸ水平(m)", "ﾗｯｸ垂直(m)"],
+    ...grand.groups.map(g => [g.system, g.count, roundTo1(g.wireH), roundTo1(g.wireV), g.riser, roundTo1(g.rackH), roundTo1(g.rackV)])
+  ];
+  if (grand.groups.length > 0) {
+    const lastRow = grand.groups.length + 1;
+    ws4Data.push(["合計(ทุกหน้า PDF)",
+      totalCell("B", lastRow, grand.total.count),
+      totalCell("C", lastRow, roundTo1(grand.total.wireH)),
+      totalCell("D", lastRow, roundTo1(grand.total.wireV)),
+      totalCell("E", lastRow, grand.total.riser),
+      totalCell("F", lastRow, roundTo1(grand.total.rackH)),
+      totalCell("G", lastRow, roundTo1(grand.total.rackV))
+    ]);
+  }
+  const ws4 = XLSX.utils.aoa_to_sheet(ws4Data);
+  XLSX.utils.book_append_sheet(wb, ws4, "合計(全PDFページ)");
 
   XLSX.writeFile(wb, `${state.project.name}_拾い書.xlsx`);
   showToast("ส่งออกไฟล์ Excel (.xlsx) เรียบร้อยแล้ว", "success");
@@ -4206,15 +5154,28 @@ async function exportNonFlattenPdf() {
         if (it.kind === "count") {
           const cx = it.x * pw;
           const cy = ph - it.y * ph;
-          page.drawCircle({
-            x: cx,
-            y: cy,
-            size: pMetrics.pdfCountRadiusPt,
-            color: pdfColor,
-            opacity: 0.80,
-            borderColor: pdfColor,
-            borderWidth: pMetrics.pdfPenPt * 0.75
-          });
+          const shapePath = buildCountShapeSvgPath(it.shape, pMetrics.pdfCountRadiusPt, it.rotation);
+          if (shapePath) {
+            page.drawSvgPath(shapePath, {
+              x: cx,
+              y: cy,
+              color: pdfColor,
+              opacity: 0.80,
+              borderColor: pdfColor,
+              borderWidth: pMetrics.pdfPenPt * 0.75,
+              borderOpacity: 0.80
+            });
+          } else {
+            page.drawCircle({
+              x: cx,
+              y: cy,
+              size: pMetrics.pdfCountRadiusPt,
+              color: pdfColor,
+              opacity: 0.80,
+              borderColor: pdfColor,
+              borderWidth: pMetrics.pdfPenPt * 0.75
+            });
+          }
           if (tagStr) {
             const anchor = getCountTagAnchor(it);
             const tx = (it.tagX ?? anchor.x) * pw;
@@ -4561,21 +5522,52 @@ async function registerMemberPresence(roomCode, role) {
   }
 }
 
+// heartbeat ส่งเฉพาะตอนผู้ใช้กำลังใช้งานหน้าอยู่ (ไม่ปิดแท็บ/ไม่ปล่อยทิ้งไว้นาน)
+const ROOM_HEARTBEAT_MS = 60000;
+const ROOM_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+let lastUserActivityAt = Date.now();
+
+function markUserActivity() {
+  lastUserActivityAt = Date.now();
+}
+
+function isRoomHeartbeatNeeded(roomCode) {
+  if (!state.roomId || state.roomId !== roomCode || !fbDb) return false;
+  if (typeof document !== "undefined" && document.hidden) return false;
+  return Date.now() - lastUserActivityAt <= ROOM_ACTIVE_WINDOW_MS;
+}
+
+async function sendRoomHeartbeat(roomCode) {
+  if (!isRoomHeartbeatNeeded(roomCode)) return false;
+  const uid = getActiveUserId();
+  try {
+    await setDoc(getRoomMemberDocRef(roomCode, uid), sanitizeFirestorePayload({
+      uid,
+      name: state.userName,
+      role: state.isHost ? "host" : "member",
+      lastSeen: Date.now()
+    }), { merge: true });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function startRoomPresenceHeartbeat(roomCode) {
   if (state.roomHeartbeatTimer) clearInterval(state.roomHeartbeatTimer);
-  state.roomHeartbeatTimer = setInterval(async () => {
-    if (!state.roomId || state.roomId !== roomCode || !fbDb) return;
-    const uid = getActiveUserId();
-    try {
-      await setDoc(getRoomMemberDocRef(roomCode, uid), sanitizeFirestorePayload({
-        uid,
-        name: state.userName,
-        role: state.isHost ? "host" : "member",
-        lastSeen: Date.now()
-      }), { merge: true });
-    } catch (_) {}
-  }, 25000);
+  state.roomHeartbeatTimer = setInterval(() => { void sendRoomHeartbeat(roomCode); }, ROOM_HEARTBEAT_MS);
 }
+
+["pointerdown", "keydown", "touchstart", "wheel"].forEach(ev => {
+  window.addEventListener(ev, markUserActivity, { passive: true, capture: true });
+});
+
+// กลับมาใช้งานแท็บอีกครั้ง → แจ้งสถานะทันที ไม่ต้องรอรอบถัดไป
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  markUserActivity();
+  if (state.roomId) void sendRoomHeartbeat(state.roomId);
+});
 
 async function createHostRoom() {
   const btnCreate = document.getElementById("btnCreateHostRoom");
@@ -4789,7 +5781,7 @@ function subscribeToRoom(roomCode) {
 
   state.roomItemsUnsubscribe = onSnapshot(getRoomItemsColRef(roomCode), (querySnap) => {
     const remoteItems = [];
-    querySnap.forEach(d => remoteItems.push(d.data()));
+    querySnap.forEach(d => remoteItems.push(normalizeWireItem(d.data())));
     state.project.items = remoteItems;
     renderOverlay();
     renderPageItemsSidebar();
@@ -5363,12 +6355,7 @@ async function loadProjectFromGoogleDrive(fileId, fileName = "") {
     projData.driveFileId = fileId;
 
     if (parsed.masterDb) {
-      if (Array.isArray(parsed.masterDb.catalog)) state.masterDb.catalog = parsed.masterDb.catalog;
-      if (Array.isArray(parsed.masterDb.wireTypes)) state.masterDb.wireTypes = parsed.masterDb.wireTypes;
-      if (Array.isArray(parsed.masterDb.wireSizes)) state.masterDb.wireSizes = parsed.masterDb.wireSizes;
-      if (Array.isArray(parsed.masterDb.conduitTypes)) state.masterDb.conduitTypes = parsed.masterDb.conduitTypes;
-      if (Array.isArray(parsed.masterDb.rackSpecs)) state.masterDb.rackSpecs = parsed.masterDb.rackSpecs;
-      if (Array.isArray(parsed.masterDb.rackFittings)) state.masterDb.rackFittings = parsed.masterDb.rackFittings;
+      mergeProjectMasterDb(parsed.masterDb);
       await saveAndSyncMasterDb();
     }
 
@@ -6525,6 +7512,8 @@ Rules:
       const newItem = {
         id: `aicnt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         kind: "count",
+        shape: getDefaultCountMarkerShape(),
+        rotation: 0,
         system: state.project.activeSystem,
         pdfId: pdf.id,
         page: state.project.activePage,
@@ -6700,6 +7689,8 @@ Rules:
         const newItem = {
           id: `aicnt_${Date.now()}_${gIdx}_${Math.random().toString(36).slice(2, 7)}`,
           kind: "count",
+          shape: getDefaultCountMarkerShape(),
+          rotation: 0,
           system: state.project.activeSystem,
           pdfId: pdf.id,
           page: state.project.activePage,
@@ -6817,9 +7808,10 @@ Return ONLY a strict JSON object with this exact structure:
 }
 
 Rules:
-- Read wire/conduit callouts directly from the drawing (e.g. VV-F 1.6-2C, VV-F 2.0-3C, IV 2mm2, EM-IE, CV 14sq, E19, PF16, VE16, ｺ, ｶ, PF, ﾗ).
+- Read wire/conduit callouts directly from the drawing (e.g. VV-F 1.6-2C, VV-F 2.0-3C, IV 2mm2, EM-IE, CV 14sq, E19, PF16, VE16, ｺ, ｶ, PF, ﾗ, RW).
 - If a route has no visible text label on the drawing, use fallback: wireType="${fallbackWireType}", wireSize="${fallbackWireSize}", wireCount=${fallbackWireCount}, wiringMethod="${fallbackWm}", conduitMethod="${fallbackCm}", conduitType="${fallbackCt}", conduitCount=${fallbackCc}.
-- For conduitless methods ("ｺ", "ﾗ", "ｻ", "ﾄﾞ"), set conduitType="" and conduitCount=0.
+- For conduitless methods ("ｺ", "ﾗ", "ｻ", "ﾄﾞ", "RW"), set conduitType="" and conduitCount=0.
+- "RW内", "ﾚｰｽｳｪｲ内" (raceway) → wiringMethod="RW".
 - Each route must have at least 2 normalized points (0.0000 to 1.0000 relative to the provided image) following the drawn line path accurately.
 - Add a point at EVERY bend of the route. Every point must sit exactly on the drawn line (on its centerline), not beside it or on nearby text/labels.
 - Follow each line continuously along its full visible run. Do not shortcut across empty space between separate lines.
@@ -6880,11 +7872,11 @@ Rules:
       const wType = toHalfWidthKatakana(rt.wireType || fallbackWireType) || fallbackWireType;
       const wSize = toHalfWidthKatakana(rt.wireSize || fallbackWireSize) || fallbackWireSize;
       const wCount = Math.max(1, parseInt(rt.wireCount || fallbackWireCount, 10) || 1);
-      const wm = toHalfWidthKatakana(rt.wiringMethod || fallbackWm) || fallbackWm;
+      const wm = normalizeWiringMethod(rt.wiringMethod) || fallbackWm;
       const cm = toHalfWidthKatakana(rt.conduitMethod || fallbackCm) || fallbackCm;
       const noConduit = isConduitlessWiringMethod(wm);
       const cType = noConduit ? "" : (toHalfWidthKatakana(rt.conduitType || fallbackCt) || "");
-      const cCount = noConduit ? 0 : Math.max(cType ? 1 : 0, parseInt(rt.conduitCount ?? fallbackCc, 10) || (cType ? 1 : 0));
+      const cCount = cType ? Math.max(1, parseInt(rt.conduitCount ?? fallbackCc, 10) || 1) : 0;
       const sideType = rt.wireSideType === "1次側" ? "1次側" : "一般";
       const circuitName = toHalfWidthKatakana(rt.circuitName || "");
 
@@ -7987,12 +8979,7 @@ document.getElementById("inputImportProjectJson").addEventListener("change", asy
     const parsed = JSON.parse(text);
     const projData = parsed.project || parsed;
     if (parsed.masterDb) {
-      if (Array.isArray(parsed.masterDb.catalog)) state.masterDb.catalog = parsed.masterDb.catalog;
-      if (Array.isArray(parsed.masterDb.wireTypes)) state.masterDb.wireTypes = parsed.masterDb.wireTypes;
-      if (Array.isArray(parsed.masterDb.wireSizes)) state.masterDb.wireSizes = parsed.masterDb.wireSizes;
-      if (Array.isArray(parsed.masterDb.conduitTypes)) state.masterDb.conduitTypes = parsed.masterDb.conduitTypes;
-      if (Array.isArray(parsed.masterDb.rackSpecs)) state.masterDb.rackSpecs = parsed.masterDb.rackSpecs;
-      if (Array.isArray(parsed.masterDb.rackFittings)) state.masterDb.rackFittings = parsed.masterDb.rackFittings;
+      mergeProjectMasterDb(parsed.masterDb);
       await saveAndSyncMasterDb();
     }
     await loadProjectIntoWorkspace(projData);
@@ -8220,23 +9207,24 @@ document.getElementById("btnAddCatalogRow").addEventListener("click", () => {
       return;
     }
     const target = state.masterDb.catalog.find(c => c.id === editingCatalogId);
+    const changedItems = [];
     if (target) {
       target.category = category;
       target.name = name;
       target.spec1 = spec1;
       target.spec2 = spec2;
       target.spec3 = spec3;
+      target.updatedAt = Date.now();
       for (const it of state.project.items) {
         if (it.kind === "count" && it.equipment?.id === editingCatalogId) {
           it.equipment = { ...target };
+          changedItems.push(it);
         }
       }
     }
+    const catalogEntry = target ? { f: "catalog", id: target.id, value: { category, name, spec1, spec2, spec3 } } : null;
     resetCatalogEditForm();
-    saveAndSyncMasterDb();
-    triggerAutoSave();
-    renderOverlay();
-    renderPageItemsSidebar();
+    if (catalogEntry) finishMasterDbRename(catalogEntry, changedItems);
     showToast("บันทึกการแก้ไขรายการอุปกรณ์เรียบร้อย", "success");
     return;
   }
@@ -8283,6 +9271,7 @@ document.getElementById("masterCatalogTableBody").addEventListener("click", (e) 
   if (!delBtn) return;
   if (editingCatalogId === delBtn.dataset.delcat) resetCatalogEditForm();
   state.masterDb.catalog = state.masterDb.catalog.filter(c => c.id !== delBtn.dataset.delcat);
+  recordMasterDbDelete("catalog", delBtn.dataset.delcat);
   saveAndSyncMasterDb();
 });
 
@@ -8331,15 +9320,122 @@ document.getElementById("inputImportCatalogCsv").addEventListener("change", asyn
 
 // Wire & Conduit Master DB Modal & Quick Add Modal
 document.getElementById("selectWiringMethod")?.addEventListener("change", updateConduitAutoDefaults);
+
+function getSelectedItem() {
+  return state.selectedItemId ? (state.project.items.find(i => i.id === state.selectedItemId) || null) : null;
+}
+
+// จุดนับที่เลือกอยู่และแก้ได้ (ใช้ทั้งช่องรูปทรงและแถบหมุน)
+function getSelectedCountItem() {
+  const item = getSelectedItem();
+  return (item && item.kind === "count" && canModifyItem(item)) ? item : null;
+}
+
+// ช่องรูปทรงแสดงตามจุดนับที่เลือก แต่ไม่ทับค่าเริ่มต้นของจุดใหม่
+// สรุปชื่อรูปทรง + องศาที่ใช้อยู่ แสดงในแผงรายการที่เลือก
+function updateCountMarkerReadout(item) {
+  const el = document.getElementById("countMarkerSummary");
+  if (!el) return;
+  const shape = (item && item.shape) || "circle";
+  const sel = document.getElementById("selectCountMarkerShape");
+  const opt = sel ? [...sel.options].find(o => o.value === shape) : null;
+  const label = !opt ? shape
+    : (opt.dataset?.unsupported === "1" ? `⚠ ${shape} (ไม่รองรับ)` : opt.textContent.trim());
+  el.textContent = `${label} • ${Math.round(Number(item?.rotation) || 0)}°`;
+}
+
+function syncCountShapeSelect(item) {
+  const sel = document.getElementById("selectCountMarkerShape");
+  if (!sel) return;
+  const shape = (item && item.kind === "count")
+    ? (item.shape || "circle")
+    : getDefaultCountMarkerShape();
+  // ลบตัวเลือกชั่วคราวของรอบก่อน (กรณีรูปทรงไม่รู้จัก)
+  [...sel.options].filter(o => o.dataset?.unsupported === "1").forEach(o => o.remove());
+  if ([...sel.options].some(o => o.value === shape)) {
+    sel.value = shape;
+    return;
+  }
+  // รูปทรงจากเวอร์ชันอื่น → แสดงค่าจริงพร้อมเตือน ไม่ค้างค่าเดิม
+  const opt = document.createElement("option");
+  opt.value = shape;
+  opt.dataset.unsupported = "1";
+  opt.textContent = `⚠ ${shape} (ไม่รองรับ — วาดเป็นวงกลม)`;
+  sel.appendChild(opt);
+  sel.value = shape;
+}
+
+function loadSavedCountMarkerShape() {
+  const sel = document.getElementById("selectCountMarkerShape");
+  const valid = sel ? [...sel.options].map(o => o.value) : [];
+  const saved = localStorage.getItem(COUNT_MARKER_SHAPE_STORAGE_KEY);
+  if (saved && (!valid.length || valid.includes(saved))) state.countMarkerShape = saved;
+  if (sel) sel.value = getDefaultCountMarkerShape();
+}
+
+function saveCountMarkerShape(shape) {
+  state.countMarkerShape = shape;
+  localStorage.setItem(COUNT_MARKER_SHAPE_STORAGE_KEY, shape);
+}
+
+// รูปทรงจุดนับ + หมุนจุดนับ (ใช้กับรายการนับที่เลือกอยู่ด้วย)
+document.getElementById("selectCountMarkerShape")?.addEventListener("change", e => {
+  const item = getSelectedCountItem();
+  if (item) {
+    pushUndoSnapshot("เปลี่ยนรูปทรงจุดนับ");
+    item.shape = e.target.value;
+    syncCountShapeSelect(item);
+    updateCountMarkerReadout(item);
+    renderOverlay();
+    triggerAutoSave(item);
+    return;
+  }
+  const selected = getSelectedItem();
+  if (selected && selected.kind === "count") {
+    showToast("ไม่สามารถเปลี่ยนรูปทรงรายการของสมาชิกอื่นได้", "warn");
+    syncCountShapeSelect(selected);
+    return;
+  }
+  // ไม่มีจุดนับเลือกอยู่ = ตั้งรูปทรงเริ่มต้นสำหรับจุดใหม่และจำไว้ใช้ครั้งต่อไป
+  saveCountMarkerShape(e.target.value);
+});
+loadSavedCountMarkerShape();
+(() => {
+  const rangeEl = document.getElementById("inputCountMarkerRotation");
+  if (!rangeEl) return;
+  let undoPushed = false;
+  rangeEl.addEventListener("input", e => {
+    const item = getSelectedCountItem();
+    if (!item) return;
+    if (!undoPushed) {
+      pushUndoSnapshot("หมุนจุดนับอุปกรณ์");
+      undoPushed = true;
+    }
+    item.rotation = Number(e.target.value) || 0;
+    const valueEl = document.getElementById("countMarkerRotationValue");
+    if (valueEl) valueEl.textContent = `${item.rotation}°`;
+    updateCountMarkerReadout(item);
+    renderOverlay();
+  });
+  rangeEl.addEventListener("change", () => {
+    undoPushed = false;
+    const item = getSelectedCountItem();
+    if (!item) return;
+    renderPageItemsSidebar();
+    triggerAutoSave(item);
+  });
+})();
 document.getElementById("selectConduitMethod")?.addEventListener("change", renderConfirmedWirePresetBox);
 document.getElementById("selectConduitType")?.addEventListener("change", renderConfirmedWirePresetBox);
 document.getElementById("inputConduitCount")?.addEventListener("input", renderConfirmedWirePresetBox);
 
 document.getElementById("btnOpenWireMasterDb").addEventListener("click", () => {
   document.getElementById("modalWireMasterDb").classList.remove("hidden");
+  renderMasterDbSyncStatus();
   updateCadCrosshairMode();
 });
 document.getElementById("btnCloseWireMasterDb").addEventListener("click", () => {
+  resetWireDbEditForm();
   document.getElementById("modalWireMasterDb").classList.add("hidden");
   updateCadCrosshairMode();
 });
@@ -8379,14 +9475,17 @@ document.getElementById("inputImportWireDbCsv")?.addEventListener("change", asyn
     const [wType, wSize, cType] = cols;
     if (wType && !state.masterDb.wireTypes.includes(wType)) {
       state.masterDb.wireTypes.push(wType);
+      recordMasterDbAdd("wireTypes", wType);
       addedCount++;
     }
     if (wSize && !state.masterDb.wireSizes.includes(wSize)) {
       state.masterDb.wireSizes.push(wSize);
+      recordMasterDbAdd("wireSizes", wSize);
       addedCount++;
     }
     if (cType && !state.masterDb.conduitTypes.includes(cType)) {
       state.masterDb.conduitTypes.push(cType);
+      recordMasterDbAdd("conduitTypes", cType);
       addedCount++;
     }
   });
@@ -8400,7 +9499,7 @@ const quickAddMetaMap = {
   wireTypes: { title: "เพิ่มชนิดสายไฟใหม่ (電線種別)", label: "ระบุชนิดสายไฟ เช่น VV-F, IV, EM-IE", selectId: "selectWireType" },
   wireSizes: { title: "เพิ่มขนาดสายไฟใหม่ (サイズ)", label: "ระบุขนาดสาย เช่น 1.6-2C, 2.0-3C, 14sq", selectId: "selectWireSize" },
   conduitTypes: { title: "เพิ่มชนิดท่อร้อยสายใหม่ (管種)", label: "ระบุชนิดท่อ เช่น E19, PF16, VE16", selectId: "selectConduitType" },
-  rackSpecs: { title: "เพิ่มชนิด / ขนาดราง CR ใหม่ (ﾗｯｸ種別・幅)", label: "ระบุชนิดและขนาดราง เช่น CR-200, CR-300, SR-400", selectId: "selectRackSpec" },
+  rackSpecs: { title: "เพิ่มชนิด / ขนาดราง CR/RW ใหม่ (ﾗｯｸ種別・幅)", label: "ระบุชนิดและขนาดราง เช่น CR-200, CR-300, SR-400, ﾚｰｽｳｪｲ", selectId: "selectRackSpec" },
   rackFittings: { title: "เพิ่มข้อต่อราง / ฟิตติ้งใหม่ (継手・ﾌｨｯﾃｨﾝｸﾞ)", label: "ระบุชื่อข้อต่อราง เช่น 水平ｴﾙﾎﾞ, 立上ｴﾙﾎﾞ, ﾁｰｽﾞ", selectId: "selectRackFitting" }
 };
 
@@ -8443,6 +9542,7 @@ document.getElementById("btnConfirmQuickAddModal").addEventListener("click", () 
     return;
   }
   state.masterDb[quickAddTargetField].push(val);
+  recordMasterDbAdd(quickAddTargetField, val);
   saveAndSyncMasterDb();
   document.getElementById(meta.selectId).value = val;
   closeQuickAddModal();
@@ -8456,29 +9556,112 @@ document.getElementById("quickAddModalInput").addEventListener("keydown", (e) =>
   }
 });
 
+const WIRE_DB_INPUT_MAP = { wireTypes: "inputNewWireTypeDb", wireSizes: "inputNewWireSizeDb", conduitTypes: "inputNewConduitTypeDb" };
+let editingWireDbField = null;
+let editingWireDbOldVal = null;
+
+// โหมดแก้ไขในฟอร์มเพิ่มรายการ (แบบเดียวกับราง CR/RW): ปุ่ม + เปลี่ยนเป็น ✔ และมีปุ่มยกเลิก
+function setWireDbEditMode(field, oldVal) {
+  editingWireDbField = oldVal ? field : null;
+  editingWireDbOldVal = oldVal || null;
+  Object.entries(WIRE_DB_INPUT_MAP).forEach(([f, inputId]) => {
+    const input = document.getElementById(inputId);
+    const addBtn = document.querySelector(`[data-addwiredb="${f}"]`);
+    const cancelBtn = document.querySelector(`[data-cancelwiredb="${f}"]`);
+    if (!input || !addBtn || !cancelBtn) return;
+    const active = f === field && !!oldVal;
+    if (active) {
+      input.value = oldVal;
+      addBtn.textContent = "✔";
+      addBtn.className = "shrink-0 px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold";
+      cancelBtn.classList.remove("hidden");
+      input.focus();
+      input.select();
+    } else {
+      input.value = "";
+      addBtn.textContent = "+";
+      addBtn.className = "shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold";
+      cancelBtn.classList.add("hidden");
+    }
+  });
+}
+
+function resetWireDbEditForm() {
+  if (!editingWireDbField && !editingWireDbOldVal) return;
+  setWireDbEditMode(null, null);
+}
+
+document.querySelectorAll("[data-cancelwiredb]").forEach(btn => {
+  btn.addEventListener("click", resetWireDbEditForm);
+});
+
 document.querySelectorAll("[data-addwiredb]").forEach(btn => {
   btn.addEventListener("click", () => {
     const field = btn.dataset.addwiredb;
-    const inpMap = { wireTypes: "inputNewWireTypeDb", wireSizes: "inputNewWireSizeDb", conduitTypes: "inputNewConduitTypeDb" };
-    const inp = document.getElementById(inpMap[field]);
+    const inp = document.getElementById(WIRE_DB_INPUT_MAP[field]);
     const val = toHalfWidthKatakana(inp.value);
-    if (!val) return;
+    const oldVal = editingWireDbField === field ? editingWireDbOldVal : null;
+    if (!val) {
+      if (oldVal) showToast("กรุณาระบุชื่อรายการ", "warn");
+      return;
+    }
+
+    if (oldVal) {
+      if (oldVal !== val && state.masterDb[field].includes(val)) {
+        showToast("มีรายการชื่อนี้อยู่แล้ว", "warn");
+        return;
+      }
+      if (oldVal === val) {
+        resetWireDbEditForm();
+        return;
+      }
+      const idx = state.masterDb[field].indexOf(oldVal);
+      if (idx >= 0) state.masterDb[field][idx] = val;
+      const changedItems = applyMasterDbRenameToItems(field, oldVal, val);
+      resetWireDbEditForm();
+      finishMasterDbRename({ f: field, from: oldVal, to: val }, changedItems);
+      showToast(`เปลี่ยนชื่อ \"${oldVal}\" เป็น \"${val}\" แล้ว`, "success");
+      return;
+    }
+
     if (state.masterDb[field].includes(val)) {
       showToast("รายการนี้มีอยู่แล้ว (ป้องกันซ้ำ)", "warn");
       return;
     }
     state.masterDb[field].push(val);
+    recordMasterDbAdd(field, val);
     inp.value = "";
     saveAndSyncMasterDb();
   });
 });
 
+// ส่งรายการที่ถูกแก้ไขให้เครื่องอื่นในห้องเห็นทันที
+function syncChangedRoomItems(items) {
+  if (!state.roomId || !fbDb || !Array.isArray(items)) return;
+  items.forEach(it => syncSingleItemToRoom(it));
+}
+
+// แก้ชื่อชนิดสาย/ขนาดสาย/ชนิดท่อ พร้อมอัปเดตรายการที่ใช้ชื่อเดิมในโปรเจกต์
+function applyMasterDbRenameToItems(field, oldVal, nextVal) {
+  const pair = { wireTypes: "wireType", wireSizes: "wireSize", conduitTypes: "conduitType" }[field];
+  if (!pair) return [];
+  const changed = applyRenameLogToItems(state.project.items, [{ f: field, from: oldVal, to: nextVal }]);
+  if (state.confirmedWirePreset?.[pair] === oldVal) state.confirmedWirePreset[pair] = nextVal;
+  return changed;
+}
+
 document.getElementById("modalWireMasterDb").addEventListener("click", (e) => {
+  const editBtn = e.target.closest("[data-editrackdb]");
+  if (editBtn && WIRE_DB_INPUT_MAP[editBtn.dataset.editrackdb]) {
+    setWireDbEditMode(editBtn.dataset.editrackdb, editBtn.dataset.val);
+    return;
+  }
   const delBtn = e.target.closest("[data-delwiredb]");
   if (!delBtn) return;
   const field = delBtn.dataset.delwiredb;
   const val = delBtn.dataset.val;
   state.masterDb[field] = state.masterDb[field].filter(x => x !== val);
+  recordMasterDbDelete(field, val);
   saveAndSyncMasterDb();
 });
 
@@ -8537,18 +9720,18 @@ document.querySelectorAll("[data-addrackdb]").forEach(btn => {
       }
       const idx = state.masterDb[field].indexOf(oldVal);
       if (idx >= 0) state.masterDb[field][idx] = val;
+      const changedItems = [];
       for (const it of state.project.items) {
-        if (it.kind === "rack") {
-          if (field === "rackSpecs" && it.rackSpec === oldVal) it.rackSpec = val;
-          if (field === "rackFittings" && it.fittingName === oldVal) it.fittingName = val;
-        }
+        if (it.kind !== "rack") continue;
+        const touched = (field === "rackSpecs" && it.rackSpec === oldVal) || (field === "rackFittings" && it.fittingName === oldVal);
+        if (!touched) continue;
+        if (field === "rackSpecs") it.rackSpec = val;
+        else it.fittingName = val;
+        changedItems.push(it);
       }
       if (field === "rackSpecs") resetRackSpecEditForm();
       else resetRackFittingEditForm();
-      saveAndSyncMasterDb();
-      triggerAutoSave();
-      renderOverlay();
-      renderPageItemsSidebar();
+      finishMasterDbRename({ f: field, from: oldVal, to: val }, changedItems);
       showToast("แก้ไขข้อมูลราง/ข้อต่อเรียบร้อย", "success");
       return;
     }
@@ -8558,6 +9741,7 @@ document.querySelectorAll("[data-addrackdb]").forEach(btn => {
       return;
     }
     state.masterDb[field].push(val);
+    recordMasterDbAdd(field, val);
     inp.value = "";
     saveAndSyncMasterDb();
     showToast(`เพิ่ม "${val}" เรียบร้อย`, "success");
@@ -8600,6 +9784,7 @@ document.getElementById("modalRackMasterDb")?.addEventListener("click", (e) => {
   if (field === "rackSpecs" && editingRackSpecOldVal === val) resetRackSpecEditForm();
   if (field === "rackFittings" && editingRackFittingOldVal === val) resetRackFittingEditForm();
   state.masterDb[field] = state.masterDb[field].filter(x => x !== val);
+  recordMasterDbDelete(field, val);
   saveAndSyncMasterDb();
 });
 
@@ -8633,10 +9818,12 @@ document.getElementById("inputImportRackDbCsv")?.addEventListener("change", asyn
     const [rSpec, rFit] = cols;
     if (rSpec && !state.masterDb.rackSpecs.includes(rSpec)) {
       state.masterDb.rackSpecs.push(rSpec);
+      recordMasterDbAdd("rackSpecs", rSpec);
       addedCount++;
     }
     if (rFit && !state.masterDb.rackFittings.includes(rFit)) {
       state.masterDb.rackFittings.push(rFit);
+      recordMasterDbAdd("rackFittings", rFit);
       addedCount++;
     }
   });
@@ -8655,6 +9842,7 @@ document.getElementById("btnCloseHiroisho").addEventListener("click", () => {
   updateCadCrosshairMode();
 });
 document.getElementById("selectHiroishoSystemFilter").addEventListener("change", e => renderHiroishoTables(e.target.value));
+document.getElementById("selectHiroishoPageFilter").addEventListener("change", () => renderHiroishoTables(document.getElementById("selectHiroishoSystemFilter").value));
 document.getElementById("btnExportExcelHiroisho").addEventListener("click", exportHiroishoExcel);
 document.getElementById("btnExportNonFlattenPdf").addEventListener("click", exportNonFlattenPdf);
 
@@ -8708,6 +9896,7 @@ document.getElementById("btnSaveFirebaseConfig").addEventListener("click", async
 (async function boot() {
   lucide.createIcons();
   loadLocalMasterDb();
+  if (isFirestoreSyncPaused()) scheduleFirestoreResume();
   syncInputModeUI();
   updateConduitAutoDefaults();
   renderConfirmedWirePresetBox();
@@ -8716,6 +9905,7 @@ document.getElementById("btnSaveFirebaseConfig").addEventListener("click", async
   syncTagVisibilityUI();
   renderPendingNewSystemsChips();
   await renderSavedProjectsTable();
+  void applyRenameLogToSavedProjects();
   refreshProjectUI();
   updateGDriveUIState();
   syncAiSettingsUI();

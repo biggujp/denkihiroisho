@@ -52,10 +52,10 @@
       <button data-tool="riser" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 4 (เดินสายแนวดิ่ง ↑/↓)">
         <span>↕️</span><span class="hidden md:inline">แนวดิ่ง ↑/↓</span>
       </button>
-      <button data-tool="rack" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 5 (ถอดปริมาณ ｹｰﾌﾞﾙﾗｯｸ / CR)">
+      <button data-tool="rack" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 5 (ถอดปริมาณ ราง CR/RW — ｹｰﾌﾞﾙﾗｯｸ / ﾚｰｽｳｪｲ)">
         <svg viewBox="0 0 16 16" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
           <path d="M2 4h12M2 12h12M4.5 4v8M8 4v8M11.5 4v8" />
-        </svg><span class="hidden md:inline">ราง CR</span>
+        </svg><span class="hidden md:inline">ราง CR/RW</span>
       </button>
       <button id="btnOrthoLock" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-slate-800 text-slate-300 border border-slate-700" title="ล็อกเส้นตรงตั้งฉาก 0°/90° (คีย์ลัด: O หรือกด Shift ค้าง)">
         <span>📐</span><span class="hidden xl:inline">Ortho: ปิด</span>
@@ -228,7 +228,7 @@
         <div class="grid grid-cols-3 gap-1">
           <button type="button" id="btnToggleTagCount" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กจำนวนอุปกรณ์นับ (คีย์ลัด: E)">อุปกรณ์นับ</button>
           <button type="button" id="btnToggleTagWire" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กสายไฟ/ท่อ (คีย์ลัด: W)">สายไฟ</button>
-          <button type="button" id="btnToggleTagRack" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กราง CR (คีย์ลัด: R)">ราง CR</button>
+          <button type="button" id="btnToggleTagRack" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กราง CR/RW (คีย์ลัด: R)">ราง CR/RW</button>
         </div>
       </div>
 
@@ -253,6 +253,18 @@
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] text-slate-300">จำนวนต่อ 1 คลิก (個/点):</span>
           <input type="number" id="inputCountPerClick" value="1" min="1" max="999" class="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-amber-400" />
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] text-slate-300">รูปทรงจุดนับ:</span>
+          <select id="selectCountMarkerShape" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-300 font-bold">
+            <option value="circle">● วงกลม</option>
+            <option value="square">■ สี่เหลี่ยมด้านเท่า</option>
+            <option value="rect">▬ สี่เหลี่ยมผืนผ้า</option>
+            <option value="triangle">▲ สามเหลี่ยม</option>
+            <option value="hexagon">⬢ หกเหลี่ยม</option>
+            <option value="octagon">⬣ แปดเหลี่ยม</option>
+            <option value="star">★ ดาว</option>
+          </select>
         </div>
       </div>
 
@@ -325,6 +337,7 @@
             <option value="PF">PF(PF・CD管内)</option>
             <option value="ﾗ">ﾗ(ｹｰﾌﾞﾙﾗｯｸ)</option>
             <option value="ｻ">ｻ(ｻﾄﾞﾙ止め)</option>
+            <option value="RW">RW(RW内・ﾚｰｽｳｪｲ内)</option>
           </select>
         </div>
 
@@ -361,14 +374,14 @@
         </div>
       </div>
 
-      <!-- 4C. Cable Rack (ｹｰﾌﾞﾙﾗｯｸ / CR) Takeoff Settings -->
+      <!-- 4C. Cable Rack & Raceway (ｹｰﾌﾞﾙﾗｯｸ / ﾚｰｽｳｪｲ = CR/RW) Takeoff Settings -->
       <div id="panelRackSettings" class="hidden p-2.5 border-b border-slate-800 space-y-2">
         <div class="flex items-center justify-between">
           <span class="font-bold text-orange-400 inline-flex items-center gap-1">
             <svg viewBox="0 0 16 16" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
               <path d="M2 4h12M2 12h12M4.5 4v8M8 4v8M11.5 4v8" />
             </svg>
-            ถอดปริมาณ ｹｰﾌﾞﾙﾗｯｸ (CR)
+            ถอดปริมาณ ราง CR/RW (ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ)
           </span>
           <button id="btnOpenRackMasterDb" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-orange-300 text-[11px] font-semibold">
             ฐานข้อมูลราง/ข้อต่อ
@@ -416,6 +429,18 @@
           </button>
         </div>
         <div id="selectedItemDetails" class="text-[11px] text-slate-300 space-y-1"></div>
+        <div id="countMarkerEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] text-slate-400">รูปทรง / การหมุน:</span>
+            <span id="countMarkerSummary" class="text-[10px] font-bold text-amber-300 font-gothic">● วงกลม • 0°</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-bold text-amber-200">หมุนจุดนับ (๐-๓๕๙°):</span>
+            <span id="countMarkerRotationValue" class="text-[10px] font-mono text-amber-300">0°</span>
+          </div>
+          <input type="range" id="inputCountMarkerRotation" min="0" max="359" step="1" value="0" class="w-full accent-amber-400" />
+          <div class="text-[9.5px] text-slate-400">หรือลากจุดหมุนสีเหลืองเหนือจุดนับบนแบบ</div>
+        </div>
         <div id="selectedItemAreaEditor" class="pt-1.5 border-t border-amber-500/25 space-y-1">
           <div class="text-[10px] font-bold text-emerald-300">แก้ไข อาคาร / ชั้น / พื้นที่ ของรายการนี้:</div>
           <div class="grid grid-cols-3 gap-1">
@@ -1073,6 +1098,7 @@
         <div>
           <h3 class="text-sm font-bold text-sky-400">ฐานข้อมูลกลางสายไฟและท่อร้อยสาย (ป้องกันซ้ำ & ซิงค์ Cloud)</h3>
           <p class="text-[11px] text-slate-400">รองรับ Import/Export .csv และแปลงเป็น 半角カタカナ อัตโนมัติ</p>
+          <div id="masterDbSyncStatus" class="text-[11px] mt-1 text-slate-400">กำลังตรวจสอบสถานะการซิงก์…</div>
         </div>
         <button id="btnCloseWireMasterDb" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
@@ -1094,6 +1120,7 @@
           <div class="flex gap-1">
             <input type="text" id="inputNewWireTypeDb" placeholder="เช่น VV-F, IV, EM-IE" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-gothic" />
             <button data-addwiredb="wireTypes" class="shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold">+</button>
+            <button data-cancelwiredb="wireTypes" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold" title="ยกเลิกการแก้ไข">✕</button>
           </div>
           <div id="listWireTypesDb" class="space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
         </div>
@@ -1102,6 +1129,7 @@
           <div class="flex gap-1">
             <input type="text" id="inputNewWireSizeDb" placeholder="เช่น 1.6-2C, 2.0-3C" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-gothic" />
             <button data-addwiredb="wireSizes" class="shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold">+</button>
+            <button data-cancelwiredb="wireSizes" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold" title="ยกเลิกการแก้ไข">✕</button>
           </div>
           <div id="listWireSizesDb" class="space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
         </div>
@@ -1110,6 +1138,7 @@
           <div class="flex gap-1">
             <input type="text" id="inputNewConduitTypeDb" placeholder="เช่น E19, PF16, VE16" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-gothic" />
             <button data-addwiredb="conduitTypes" class="shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold">+</button>
+            <button data-cancelwiredb="conduitTypes" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold" title="ยกเลิกการแก้ไข">✕</button>
           </div>
           <div id="listConduitTypesDb" class="space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
         </div>
@@ -1140,6 +1169,9 @@
           <select id="selectHiroishoSystemFilter" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-amber-300 font-bold">
             <option value="__ALL__">ทุกระบบงานรวมกัน</option>
           </select>
+          <select id="selectHiroishoPageFilter" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-sky-300 font-bold">
+            <option value="__ALL_PAGES__">ทุกหน้า PDF</option>
+          </select>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button id="btnExportExcelHiroisho" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
@@ -1162,6 +1194,7 @@
                 <tr class="bg-slate-950 text-slate-400 border-b border-slate-800">
                   <th class="py-2 px-2.5">ระบบ</th>
                   <th class="py-2 px-2.5">棟/階/区分け</th>
+                  <th class="py-2 px-2.5">หน้า PDF</th>
                   <th class="py-2 px-2.5">工種</th>
                   <th class="py-2 px-2.5">名称</th>
                   <th class="py-2 px-2.5">仕様1 / 2 / 3</th>
@@ -1175,7 +1208,7 @@
 
         <!-- Cable & Conduit Summary Table -->
         <div class="space-y-2">
-          <h4 class="font-bold text-sky-400 font-gothic">2. ｹｰﾌﾞﾙ(拾い) — สรุปสายไฟและท่อร้อยสาย (ไม่แสดงท่อเมื่อเลือก ｺ/ﾗ/ｻ/ﾄﾞ และคิดระยะจริงโดยไม่คูณเบิ้ล)</h4>
+          <h4 class="font-bold text-sky-400 font-gothic">2. ｹｰﾌﾞﾙ(拾い) — สรุปสายไฟและท่อร้อยสาย (ไม่แสดงท่อเมื่อเลือก ｺ/ﾗ/ｻ/ﾄﾞ/RW และคิดระยะจริงโดยไม่คูณเบิ้ล)</h4>
           <div class="overflow-x-auto border border-slate-800 rounded-xl">
             <table class="w-full text-left border-collapse font-gothic">
               <thead>
@@ -1183,6 +1216,7 @@
                   <th class="py-2 px-2">ระบบ</th>
                   <th class="py-2 px-2">区分 / 回路</th>
                   <th class="py-2 px-2">棟/階/区分け</th>
+                  <th class="py-2 px-2">หน้า PDF</th>
                   <th class="py-2 px-2">電線種別</th>
                   <th class="py-2 px-2">サイズ1</th>
                   <th class="py-2 px-2">電線種別</th>
@@ -1199,15 +1233,16 @@
           </div>
         </div>
 
-        <!-- Cable Rack (CR) Summary Table -->
+        <!-- Cable Rack & Raceway (CR/RW) Summary Table -->
         <div class="space-y-2">
-          <h4 class="font-bold text-orange-400 font-gothic">3. ｹｰﾌﾞﾙﾗｯｸ(CR) 拾い — สรุปรางเดินสายไฟ</h4>
+          <h4 class="font-bold text-orange-400 font-gothic">3. ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ (CR/RW) 拾い — สรุปรางเดินสายไฟ</h4>
           <div class="overflow-x-auto border border-slate-800 rounded-xl">
             <table class="w-full text-left border-collapse font-gothic">
               <thead>
                 <tr class="bg-slate-950 text-slate-400 border-b border-slate-800">
                   <th class="py-2 px-2.5">ระบบ</th>
                   <th class="py-2 px-2.5">棟/階/区分け</th>
+                  <th class="py-2 px-2.5">หน้า PDF</th>
                   <th class="py-2 px-2.5">ﾗｯｸ種別・サイズ</th>
                   <th class="py-2 px-2.5">水平長(m) แนวราบ</th>
                   <th class="py-2 px-2.5">垂直長(m) แนวดิ่ง</th>
@@ -1228,7 +1263,7 @@
     <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
       <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-950">
         <div>
-          <h3 class="text-sm font-bold text-orange-400">ฐานข้อมูลกลางรางเดินสายไฟ (ｹｰﾌﾞﾙﾗｯｸ / CR) และข้อต่อราง</h3>
+          <h3 class="text-sm font-bold text-orange-400">ฐานข้อมูลกลางรางเดินสายไฟ (ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ = CR/RW) และข้อต่อราง</h3>
           <p class="text-[11px] text-slate-400">เพิ่ม/แก้ไข/ลบ, Import/Export .csv, แปลงเป็น 半角カタカナ อัตโนมัติ & ซิงค์ Cloud</p>
         </div>
         <button id="btnCloseRackMasterDb" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1249,7 +1284,7 @@
         <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
           <div class="font-bold text-slate-200">ชนิด / ขนาดราง (ﾗｯｸ種別・幅)</div>
           <div class="flex gap-1">
-            <input type="text" id="inputNewRackSpecDb" placeholder="เช่น CR-200, CR-300, SR-400" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-gothic" />
+            <input type="text" id="inputNewRackSpecDb" placeholder="เช่น CR-200, CR-300, SR-400, ﾚｰｽｳｪｲ" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-gothic" />
             <button id="btnCancelEditRackSpec" type="button" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold">✕</button>
             <button id="btnSaveRackSpecDb" data-addrackdb="rackSpecs" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
           </div>
