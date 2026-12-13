@@ -1,56 +1,17 @@
-import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {
-  initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField,
-  collection, onSnapshot, setLogLevel
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+/* =========================================================================
+   Hiroisho Pro — Electrical PDF takeoff engine
+   Client-side single page app (ES module). No build step required.
+   ========================================================================= */
 
-setLogLevel("error");
-pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const $ = (id) => document.getElementById(id);
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const MM_PER_PT = 25.4 / 72;
+const APP_ID = "hiroisho-pro-takeoff";
 
-// Japanese/Chinese/Korean PDFs that use CID fonts without an embedded font need
-// the CMaps and the standard font files. Without them the text on the drawing is blank.
-const PDFJS_CMAP_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/";
-const PDFJS_STANDARD_FONTS_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/";
-function pdfDocParams(data) {
-  return {
-    data,
-    cMapUrl: PDFJS_CMAP_URL,
-    cMapPacked: true,
-    standardFontDataUrl: PDFJS_STANDARD_FONTS_URL,
-    useSystemFonts: true
-  };
-}
-
-// Sharpness of the PDF image. 2 = the normal value, higher = sharper and heavier.
-const PDF_RENDER_SCALE_KEY = "hiroisho_pdf_render_scale";
-const PDF_RENDER_SCALES = [1, 1.5, 2, 3, 4];
-function getPdfRenderScale() {
-  const v = Number(localStorage.getItem(PDF_RENDER_SCALE_KEY));
-  return PDF_RENDER_SCALES.includes(v) ? v : 2;
-}
-
-// ==================== 1. GLOBAL STATE ====================
-const APP_ID = typeof __app_id !== "undefined" ? __app_id : "hiroisho-pro-takeoff";
-const DEFAULT_FIREBASE_CONFIG = (typeof __firebase_config !== "undefined" && __firebase_config)
-  ? JSON.parse(__firebase_config)
-  : {
-      apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
-      authDomain: "hiroisho-collab.firebaseapp.com",
-      projectId: "hiroisho-collab",
-      storageBucket: "hiroisho-collab.firebasestorage.app",
-      messagingSenderId: "797549581309",
-      appId: "1:797549581309:web:d91807232df6aefe27bf94",
-      measurementId: "G-0EEV3K4D97"
-    };
-
-const AI_AUTO_PALETTE = [
-  "#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7",
-  "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16",
-  "#06b6d4", "#e11d48", "#8b5cf6", "#eab308", "#22c55e"
-];
-
-function readLocalJson(key, fallback) {
+/* ------------------------------------------------------------------ *
+ * 0. Small helpers
+ * ------------------------------------------------------------------ */
+function readJSON(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : fallback;
@@ -58,99 +19,147 @@ function readLocalJson(key, fallback) {
     return fallback;
   }
 }
+function writeJSON(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
+}
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+let toastTimer = null;
+function showToast(msg, type = "info") {
+  const el = $("toastNotification");
+  if (!el) return;
+  const colors = {
+    info: "border-sky-500/60 text-sky-200",
+    success: "border-emerald-500/60 text-emerald-200",
+    warn: "border-amber-500/60 text-amber-200",
+    error: "border-rose-500/60 text-rose-200"
+  };
+  el.className = `fixed top-14 right-4 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 border text-xs font-semibold text-white shadow-2xl ${colors[type] || colors.info}`;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
+}
+function escapeHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+function openModal(id) {
+  const el = $(id);
+  if (el) el.classList.remove("hidden");
+}
+function closeModal(id) {
+  const el = $(id);
+  if (el) el.classList.add("hidden");
+}
+function setSelectValue(select, value) {
+  if (!select) return;
+  let found = false;
+  for (const opt of select.options) {
+    if (opt.value === String(value)) { found = true; break; }
+  }
+  if (!found) {
+    const opt = document.createElement("option");
+    opt.value = String(value);
+    opt.textContent = String(value);
+    select.appendChild(opt);
+  }
+  select.value = String(value);
+}
+function formatMeters(m) {
+  const n = Number(m) || 0;
+  return n.toFixed(1);
+}
+function uid(prefix = "id") {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+function b64FromBytes(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+function bytesFromB64(b64) {
+  const bin = atob(String(b64 || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
 
-const savedTagVisibility = readLocalJson("hiroisho_tag_visibility", {});
+/* ------------------------------------------------------------------ *
+ * 1. IndexedDB store for PDF bytes
+ * ------------------------------------------------------------------ */
+let idbPromise = null;
+function openIdb() {
+  if (idbPromise) return idbPromise;
+  idbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open("hiroisho-files", 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("pdfs")) db.createObjectStore("pdfs");
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return idbPromise;
+}
+async function idbPutPdf(id, bytes) {
+  try {
+    const db = await openIdb();
+    await new Promise((res, rej) => {
+      const tx = db.transaction("pdfs", "readwrite");
+      tx.objectStore("pdfs").put(bytes, id);
+      tx.oncomplete = res;
+      tx.onerror = () => rej(tx.error);
+    });
+  } catch (e) { console.warn("IDB save failed", e); }
+}
+async function idbGetPdf(id) {
+  try {
+    const db = await openIdb();
+    return await new Promise((res, rej) => {
+      const tx = db.transaction("pdfs", "readonly");
+      const rq = tx.objectStore("pdfs").get(id);
+      rq.onsuccess = () => res(rq.result || null);
+      rq.onerror = () => rej(rq.error);
+    });
+  } catch (_) { return null; }
+}
 
-const state = {
-  tool: "select",
-  rackInitialMode: "horizontal",
-  orthoLock: false,
-  shiftKeyDown: false,
-  inputMode: localStorage.getItem("hiroisho_input_mode") || "auto",
-  lastPointerType: "mouse",
-  palmRejection: false,
-  calibrating2Pt: false,
-  calibPoints: [],
-  selectedColor: "#ef4444",
-  favoriteColors: readLocalJson("hiroisho_fav_colors", ["#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
-  showCountTags: savedTagVisibility.count ?? true,
-  showWireTags: savedTagVisibility.wire ?? true,
-  showRackTags: savedTagVisibility.rack ?? true,
+/* ------------------------------------------------------------------ *
+ * 2. Default data & state
+ * ------------------------------------------------------------------ */
+const DEFAULT_MASTER_DB = {
+  catalog: [
+    { id: "cat_1", category: "照明器具", name: "ﾀﾞｳﾝﾗｲﾄ", spec1: "LED100W", spec2: "昼白色", spec3: "埋込Φ125", updatedAt: 1 },
+    { id: "cat_2", category: "配線器具", name: "ｺﾝｾﾝﾄ", spec1: "15A 125V", spec2: "2P接地付", spec3: "埋込", updatedAt: 1 }
+  ],
+  wireTypes: ["VV-F", "IV", "EM-IE", "CV", "CVT"],
+  wireSizes: ["1.6-2C", "2.0-2C", "2.0-3C", "2mm2", "5.5mm2", "14sq", "60sq"],
+  conduitTypes: ["E19", "E25", "PF16", "VE16", "GP82"],
+  rackSpecs: ["CR-200", "CR-300", "CR-400", "CR-500", "ﾚｰｽｳｪｲ"],
+  rackFittings: ["水平ｴﾙﾎﾞ", "立上ｴﾙﾎﾞ", "立下ｴﾙﾎﾞ", "ﾁｰｽﾞ", "ｸﾛｽ", "ｴﾝﾄﾞｷｬｯﾌﾟ"],
+  deletions: [],
+  updatedAt: 0,
+  lastSyncedAt: 0
+};
 
-  user: null,
-  clientUid: localStorage.getItem("hiroisho_client_uid") || (() => {
-    const id = `user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    localStorage.setItem("hiroisho_client_uid", id);
-    return id;
-  })(),
-  userName: localStorage.getItem("hiroisho_username") || `ช่างเทคนิค_${Math.floor(100 + Math.random() * 899)}`,
-  roomId: null,
-  isHost: false,
-  roomUnsubscribe: null,
-  roomItemsUnsubscribe: null,
-  roomPdfsUnsubscribe: null,
-  pendingRoomJoinCode: null,
-  loadedPdfIdsInRoom: new Set(),
-
-  zoom: 1,
-  panX: 20,
-  panY: 20,
-  basePdfWidth: 0,
-  basePdfHeight: 0,
-
-  selectedItemId: null,
-  checkedItemIds: new Set(),
-  draggingTagItemId: null,
-  draggingCountItemId: null,
-  rotatingCountItemId: null,
-  countMarkerShape: "circle",
-  draggingWireItemId: null,
-  draggingWireVertexIdx: -1,
-  dragLastNorm: null,
-  dragTagOffset: { x: 0, y: 0 },
-  tagBoundsMap: new Map(),
-
-  // Confirmed Wire Preset & Bundled Wires
-  confirmedWirePreset: null,
-  extraWiresBuffer: [],
-
-  // Routing Phase Machine
-  routingPhase: "idle",
-  activeWirePoints: [],
-  lockedHorizontalMeters: 0,
-  riserAnchorNorm: null,
-  riserCurrentNorm: null,
-  riserDir: "↑",
-  riserMeters: 3.0,
-  isDraggingRiser: false,
-  mousePosNorm: null,
-  pointerDownNorm: null,
-  pointerDownClient: null,
-  isDraggingSegment: false,
-
-  // Undo / Redo History Stacks (Per-Project Snapshots of items & areas)
-  undoStack: [],
-  redoStack: [],
-  maxHistorySteps: 50,
-  isApplyingHistory: false,
-
-  // AI Region Selection (rect | poly | lasso + adjustable draft box + last zone memory)
-  aiRegionMode: null,
-  aiZoneShape: "rect",
-  aiRegionStartNorm: null,
-  aiRegionCurrentNorm: null,
-  aiRegionPolygonPoints: [],
-  isDrawingFreehandZone: false,
-  aiRegionDraftBox: null,         // { xMin, yMin, xMax, yMax, polygon? } awaiting confirmation or handle resize
-  aiRegionActiveHandle: null,     // 'nw'|'ne'|'se'|'sw'|'n'|'s'|'e'|'w'|'move'
-  aiRegionDragOrigin: null,       // { mouseNorm, box }
-  aiLastZoneBox: null,            // Remembered last zone box for repeat execution
-  aiLastZoneMode: null,           // Remembered last AI region mode
-  aiLastZonePage: null,
-  aiLastZonePdfId: null,
-
-  project: {
-    id: `proj_${Date.now()}`,
+function freshProject() {
+  return {
+    id: uid("proj"),
     driveFileId: null,
     name: "โครงการใหม่",
     password: "",
@@ -163,1692 +172,4279 @@ const state = {
     activePage: 1,
     items: [],
     updatedAt: Date.now()
+  };
+}
+
+const state = {
+  tool: "select",
+  selectedId: null,
+  selectedColor: "#ef4444",
+  favoriteColors: readJSON("hiroisho_fav_colors", ["#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
+  showCountTags: readJSON("hiroisho_tag_visibility", {}).count ?? true,
+  showWireTags: readJSON("hiroisho_tag_visibility", {}).wire ?? true,
+  showRackTags: readJSON("hiroisho_tag_visibility", {}).rack ?? true,
+  countShape: localStorage.getItem("hiroisho_marker_shape") || "circle",
+  countPerClick: 1,
+  inputMode: localStorage.getItem("hiroisho_input_mode") || "auto",
+  lastPointerType: "mouse",
+  penContact: false,
+  penSeen: (() => { try { return Number(localStorage.getItem("hiroisho_pen_seen") || 0) > Date.now(); } catch (e) { return false; } })(),
+  penUndo: [],
+  spaceKey: false,
+  touchPan: null,
+  palmRejection: localStorage.getItem("hiroisho_palm") !== "0",
+  ortho: false,
+
+  zoom: 1,
+  panX: 24,
+  panY: 24,
+  baseW: 0,
+  baseH: 0,
+  fittedFor: null,
+  renderScale: Number(localStorage.getItem("hiroisho_pdf_render_scale")) || 2,
+
+  project: freshProject(),
+  pdfDocs: new Map(),
+  draft: null,
+  calib: null,
+  aiZone: null,
+  ai: {
+    box: null,
+    mode: null,
+    lastBatch: [],
+    attachments: [],
+    legend: null
   },
-
-  masterDb: {
-    catalog: [
-      { id: "cat_1", category: "照明器具", name: "ﾀﾞｳﾝﾗｲﾄ", spec1: "LED100W", spec2: "昼白色", spec3: "埋込Φ125" },
-      { id: "cat_2", category: "配線器具", name: "ｺﾝｾﾝﾄ", spec1: "15A 125V", spec2: "2P接地付", spec3: "埋込" }
-    ],
-    wireTypes: ["VV-F", "IV", "EM-IE", "CV", "CVT"],
-    wireSizes: ["1.6-2C", "2.0-2C", "2.0-3C", "2mm2", "5.5mm2", "14sq", "60sq"],
-    conduitTypes: ["E19", "E25", "PF16", "VE16", "GP82"],
-    rackSpecs: ["CR-200", "CR-300", "CR-400", "CR-500", "ﾚｰｽｳｪｲ"],
-    rackFittings: ["水平ｴﾙﾎﾞ", "立上ｴﾙﾎﾞ", "立下ｴﾙﾎﾞ", "ﾁｰｽﾞ", "ｸﾛｽ", "ｴﾝﾄﾞｷｬｯﾌﾟ"],
-    renameLog: [],
-    deletions: [],
-    adds: [],
-    lastSyncedAt: 0,
-    updatedAt: 0
-  }
+  drag: null,
+  pointers: new Map(),
+  pinch: null,
+  mouse: null,
+  history: { undo: [], redo: [] },
+  rooms: { id: null, isHost: false, unsub: null, members: {}, heartbeat: null, sentAt: 0 },
+  firebase: { app: null, auth: null, db: null, unsubscribeMaster: null },
+  masterDb: JSON.parse(JSON.stringify(DEFAULT_MASTER_DB)),
+  drive: { token: null, expiresAt: 0, clientId: "", folderId: "", files: [] },
+  aiState: { busy: false },
+  pendingFloorCheck: null,
+  pendingScale: null
 };
 
-let fbApp = null, fbAuth = null, fbDb = null, fbConfig = null;
-let fbInitPromise = null;
-let editingCatalogId = null;
-let editingRackSpecOldVal = null;
-let editingRackFittingOldVal = null;
-
-function getActiveUserId() {
-  return state.user?.uid || fbAuth?.currentUser?.uid || state.clientUid;
+/* ------------------------------------------------------------------ *
+ * 3. Persistence: project & master DB
+ * ------------------------------------------------------------------ */
+function currentPdf() {
+  return state.project.pdfs.find(p => p.id === state.project.activePdfId) || null;
+}
+function pageNumber() {
+  return Number(state.project.activePage) || 1;
+}
+/** รายการของหน้า PDF; ถ้ายังไม่มีไฟล์ PDF ให้ใช้รายการที่ยังไม่ผูก PDF (กันของหายตอนปากกาวางจุดเร็ว) */
+function pageItems(pdfId = state.project.activePdfId, page = pageNumber()) {
+  if (!pdfId) return state.project.items.filter(i => !i.pdfId);
+  return state.project.items.filter(i => i.pdfId === pdfId && Number(i.page) === Number(page));
 }
 
-function withTimeout(promise, ms = 12000, label = "การเชื่อมต่อเซิร์ฟเวอร์") {
-  let timerId;
-  const timeoutPromise = new Promise((_, reject) => {
-    timerId = setTimeout(() => {
-      reject(new Error(`${label} ใช้เวลานานเกินกำหนด (${Math.round(ms / 1000)} วินาที) โปรดตรวจสอบอินเทอร์เน็ตหรือสิทธิ์ Firestore Rules`));
-    }, ms);
-  });
-  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timerId));
+function saveMasterDb() {
+  state.masterDb.updatedAt = Date.now();
+  writeJSON("hiroisho_master_db", state.masterDb);
+  scheduleMasterDbPush();
 }
-
-function sanitizeFirestorePayload(obj) {
-  if (obj === null || obj === undefined) return null;
-  if (Array.isArray(obj)) {
-    return obj.map(v => sanitizeFirestorePayload(v)).filter(v => v !== undefined);
+function loadMasterDb() {
+  const saved = readJSON("hiroisho_master_db", null);
+  if (saved && typeof saved === "object") {
+    state.masterDb = { ...JSON.parse(JSON.stringify(DEFAULT_MASTER_DB)), ...saved };
   }
-  if (typeof obj === "object") {
-    const clean = {};
-    for (const [k, v] of Object.entries(obj)) {
-      if (v === undefined || typeof v === "function") continue;
-      clean[k] = sanitizeFirestorePayload(v);
-    }
-    return clean;
-  }
-  return obj;
-}
-
-// ==================== 2. HALF-WIDTH KATAKANA & HELPERS ====================
-function parseCsvLineSafe(line) {
-  const result = [];
-  let cur = "";
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '\"') {
-      if (inQuotes && line[i + 1] === '\"') {
-        cur += '\"';
-        i++;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (ch === "," && !inQuotes) {
-      result.push(cur);
-      cur = "";
-    } else {
-      cur += ch;
-    }
-  }
-  result.push(cur);
-  return result.map(s => toHalfWidthKatakana(s.trim()));
-}
-
-const ZEN_TO_HAN_MAP = {
-  "ガ":"ｶﾞ","ギ":"ｷﾞ","グ":"ｸﾞ","ゲ":"ｹﾞ","ゴ":"ｺﾞ",
-  "ザ":"ｻﾞ","ジ":"ｼﾞ","ズ":"ｽﾞ","ゼ":"ｾﾞ","ゾ":"ｿﾞ",
-  "ダ":"ﾀﾞ","ヂ":"ﾁﾞ","ヅ":"ﾂﾞ","デ":"ﾃﾞ","ド":"ﾄﾞ",
-  "バ":"ﾊﾞ","ビ":"ﾋﾞ","ブ":"ﾌﾞ","ベ":"ﾍﾞ","ボ":"ﾎﾞ",
-  "パ":"ﾊﾟ","ピ":"ﾋﾟ","プ":"ﾌﾟ","ペ":"ﾍﾟ","ポ":"ﾎﾟ",
-  "ヴ":"ｳﾞ","ヷ":"ﾜﾞ","ヺ":"ｦﾞ",
-  "ア":"ｱ","イ":"ｲ","ウ":"ｳ","エ":"ｴ","オ":"ｵ",
-  "カ":"ｶ","キ":"ｷ","ク":"ｸ","ケ":"ｹ","コ":"ｺ",
-  "サ":"ｻ","シ":"ｼ","ス":"ｽ","セ":"ｾ","ソ":"ｿ",
-  "タ":"ﾀ","チ":"ﾁ","ツ":"ﾂ","テ":"ﾃ","ト":"ﾄ",
-  "ナ":"ﾅ","ニ":"ﾆ","ヌ":"ﾇ","ネ":"ﾈ","ノ":"ﾉ",
-  "ハ":"ﾊ","ヒ":"ﾋ","フ":"ﾌ","ヘ":"ﾍ","ホ":"ﾎ",
-  "マ":"ﾏ","ミ":"ﾐ","ム":"ﾑ","メ":"ﾒ","モ":"ﾓ",
-  "ヤ":"ﾔ","ユ":"ﾕ","ヨ":"ﾖ",
-  "ラ":"ﾗ","リ":"ﾘ","ル":"ﾙ","レ":"ﾚ","ロ":"ﾛ",
-  "ワ":"ﾜ","ヲ":"ｦ","ン":"ﾝ",
-  "ァ":"ｧ","ィ":"ｨ","ゥ":"ｩ","ェ":"ｪ","ォ":"ｫ",
-  "ッ":"ｯ","ャ":"ｬ","ュ":"ｭ","ョ":"ｮ",
-  "。":"｡","「":"｢","」":"｣","、":"､","・":"･",
-  "ー":"ｰ","゛":"ﾞ","゜":"ﾟ","　":" "
-};
-
-function toHalfWidthKatakana(str) {
-  if (str === null || str === undefined) return "";
-  let res = String(str).replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
-  res = res.replace(/[\\u3041-\\u3096]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
-  let out = "";
-  for (const ch of res) out += ZEN_TO_HAN_MAP[ch] || ch;
-  return out.trim();
-}
-
-function showToast(msg, type = "info") {
-  const el = document.getElementById("toastNotification");
-  const colors = {
-    info: "border-sky-500/60 text-sky-200",
-    success: "border-emerald-500/60 text-emerald-200",
-    warn: "border-amber-500/60 text-amber-200",
-    error: "border-rose-500/60 text-rose-200"
-  };
-  el.className = `fixed top-14 right-4 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 border text-xs font-semibold text-white shadow-2xl ${colors[type] || colors.info}`;
-  el.textContent = msg;
-  el.classList.remove("hidden");
-  clearTimeout(el._timer);
-  el._timer = setTimeout(() => el.classList.add("hidden"), 3600);
-}
-
-function hexToRgba(hex, alpha = 0.80) {
-  const clean = (hex || "#ef4444").replace("#", "");
-  const num = parseInt(clean.length === 3 ? clean.split("").map(c => c + c).join("") : clean, 16);
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function hexToRgb01(hex) {
-  const clean = (hex || "#ef4444").replace("#", "");
-  const num = parseInt(clean.length === 3 ? clean.split("").map(c => c + c).join("") : clean, 16);
-  return {
-    r: ((num >> 16) & 255) / 255,
-    g: ((num >> 8) & 255) / 255,
-    b: (num & 255) / 255
-  };
-}
-
-function arrayBufferToBase64(buffer) {
-  let binary = "";
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
-function base64ToUint8Array(base64) {
-  const cleanBase64 = String(base64 || "").replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
-  const binary = atob(cleanBase64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
-
-function escapeHtml(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;");
-}
-
-// Point-in-Polygon (Ray-Casting) for arbitrary zone polygons & freehand lassos
-function isPointInPolygonNorm(pt, polygon) {
-  if (!Array.isArray(polygon) || polygon.length < 3) return true;
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const xi = polygon[i].x, yi = polygon[i].y;
-    const xj = polygon[j].x, yj = polygon[j].y;
-    const intersect = ((yi > pt.y) !== (yj > pt.y)) &&
-      (pt.x < ((xj - xi) * (pt.y - yi)) / ((yj - yi) || 1e-12) + xi);
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-function getPolygonBoundingBox(polygon) {
-  let xMin = 1, yMin = 1, xMax = 0, yMax = 0;
-  for (const p of polygon) {
-    if (p.x < xMin) xMin = p.x;
-    if (p.y < yMin) yMin = p.y;
-    if (p.x > xMax) xMax = p.x;
-    if (p.y > yMax) yMax = p.y;
-  }
-  return {
-    xMin: Math.max(0, xMin),
-    yMin: Math.max(0, yMin),
-    xMax: Math.min(1, xMax),
-    yMax: Math.min(1, yMax),
-    polygon
-  };
-}
-
-// ==================== 3. FIREBASE INIT & CLOUD MASTER DB ====================
-async function initFirebase(customConfig = null) {
-  if (fbInitPromise && !customConfig) return fbInitPromise;
-
-  fbInitPromise = (async () => {
-    let cfg = DEFAULT_FIREBASE_CONFIG;
-    if (customConfig) {
-      cfg = customConfig;
-    } else {
-      const savedCfgStr = localStorage.getItem("hiroisho_firebase_config");
-      if (savedCfgStr) {
-        try {
-          cfg = JSON.parse(savedCfgStr);
-        } catch (_) {
-          localStorage.removeItem("hiroisho_firebase_config");
-          cfg = DEFAULT_FIREBASE_CONFIG;
-        }
-      }
-    }
-    fbConfig = cfg;
-    const cfgTextarea = document.getElementById("firebaseConfigTextarea");
-    if (cfgTextarea) cfgTextarea.value = JSON.stringify(cfg, null, 2);
-
-    const statusBadge = document.getElementById("firebaseConnStatusBadge");
-    if (statusBadge) {
-      statusBadge.textContent = "กำลังเชื่อมต่อ...";
-      statusBadge.className = "font-bold text-amber-400";
-    }
-
-    try {
-      if (getApps().length > 0) {
-        await Promise.all(getApps().map(app => deleteApp(app)));
-      }
-      fbApp = initializeApp(cfg);
-      fbAuth = getAuth(fbApp);
-      try {
-        fbDb = initializeFirestore(fbApp, {
-          experimentalAutoDetectLongPolling: true
-        });
-      } catch (_) {
-        fbDb = getFirestore(fbApp);
-      }
-
-      onAuthStateChanged(fbAuth, (user) => {
-        if (user) {
-          state.user = user;
-          if (statusBadge) {
-            statusBadge.textContent = `🟢 เชื่อมต่อออนไลน์แล้ว (${cfg.projectId})`;
-            statusBadge.className = "font-bold text-emerald-400";
-          }
-          subscribeGlobalMasterDb();
-          flushPendingRoomJoin();
-        }
-      });
-
-      if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-        const cred = await withTimeout(signInWithCustomToken(fbAuth, __initial_auth_token), 8000, "Firebase Auth");
-        state.user = cred.user;
-      } else {
-        const cred = await withTimeout(signInAnonymously(fbAuth), 8000, "Firebase Anonymous Auth");
-        state.user = cred.user;
-      }
-
-      if (statusBadge) {
-        statusBadge.textContent = `🟢 เชื่อมต่อออนไลน์แล้ว (${cfg.projectId})`;
-        statusBadge.className = "font-bold text-emerald-400";
-      }
-      subscribeGlobalMasterDb();
-      if (state.pendingRoomJoinCode && !state.roomId) {
-        const codeToJoin = state.pendingRoomJoinCode;
-        state.pendingRoomJoinCode = null;
-        joinRoomByCode(codeToJoin, state.userName);
-      }
-      return true;
-    } catch (err) {
-      console.warn("Firebase auth/init fallback:", err);
-      if (fbDb) {
-        if (statusBadge) {
-          statusBadge.textContent = `🟡 เชื่อมต่อฐานข้อมูลแล้ว (${cfg.projectId})`;
-          statusBadge.className = "font-bold text-amber-300";
-        }
-        subscribeGlobalMasterDb();
-        if (state.pendingRoomJoinCode && !state.roomId) {
-          const codeToJoin = state.pendingRoomJoinCode;
-          state.pendingRoomJoinCode = null;
-          joinRoomByCode(codeToJoin, state.userName);
-        }
-        return true;
-      }
-      if (statusBadge) {
-        statusBadge.textContent = `🔴 เชื่อมต่อไม่สำเร็จ (${err.code || err.message || "Offline"})`;
-        statusBadge.className = "font-bold text-rose-400";
-      }
-      return false;
-    } finally {
-      fbInitPromise = null;
-    }
-  })();
-
-  return fbInitPromise;
-}
-
-async function ensureFirebaseReady() {
-  if (!fbDb) {
-    await initFirebase();
-  }
-  if (fbAuth && !fbAuth.currentUser && !state.user) {
-    try {
-      if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-        const cred = await withTimeout(signInWithCustomToken(fbAuth, __initial_auth_token), 7000, "Firebase Auth");
-        state.user = cred.user;
-      } else {
-        const cred = await withTimeout(signInAnonymously(fbAuth), 7000, "Firebase Auth");
-        state.user = cred.user;
-      }
-    } catch (authErr) {
-      console.warn("Anonymous auth fallback to clientUid:", authErr);
-    }
-  } else if (fbAuth?.currentUser && !state.user) {
-    state.user = fbAuth.currentUser;
-  }
-  return Boolean(fbDb);
-}
-
-function loadLocalMasterDb() {
-  const saved = localStorage.getItem("hiroisho_master_db");
-  if (saved) {
-    try {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed.catalog)) state.masterDb.catalog = parsed.catalog;
-      if (Array.isArray(parsed.wireTypes)) state.masterDb.wireTypes = parsed.wireTypes;
-      if (Array.isArray(parsed.wireSizes)) state.masterDb.wireSizes = parsed.wireSizes;
-      if (Array.isArray(parsed.conduitTypes)) state.masterDb.conduitTypes = parsed.conduitTypes;
-      if (Array.isArray(parsed.rackSpecs)) state.masterDb.rackSpecs = parsed.rackSpecs;
-      if (Array.isArray(parsed.rackFittings)) state.masterDb.rackFittings = parsed.rackFittings;
-      if (Array.isArray(parsed.renameLog)) state.masterDb.renameLog = parsed.renameLog;
-      if (Array.isArray(parsed.deletions)) state.masterDb.deletions = parsed.deletions;
-      if (Array.isArray(parsed.adds)) state.masterDb.adds = parsed.adds;
-      if (Number.isFinite(parsed.lastSyncedAt)) state.masterDb.lastSyncedAt = parsed.lastSyncedAt;
-      if (Number.isFinite(parsed.updatedAt)) state.masterDb.updatedAt = parsed.updatedAt;
-    } catch (e) { /* ignore */ }
-  }
-  ensureDefaultRackSpecs();
-  refreshMasterDbUI();
-}
-
-// ชนิดรางมาตรฐาน: ﾚｰｽｳｪｲ (RW) ต้องมีเสมอ แม้ฐานข้อมูลเดิมหรือที่รับมาจาก cloud
-function ensureDefaultRackSpecs() {
   if (!state.masterDb.rackSpecs.includes("ﾚｰｽｳｪｲ")) state.masterDb.rackSpecs.push("ﾚｰｽｳｪｲ");
 }
 
-const MASTER_DB_VALUE_FIELDS = ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"];
-let masterDbSyncing = false;
-let lastPushedSignature = "";
-let masterDbSyncTimer = null;
-let lastRemoteSeenAt = 0;
-let masterDbRetryAt = 0;
-let masterDbRetryDelay = 30000;
-let masterDbRetryTimer = null;
-let masterDbLastError = "";
-let lastMasterDbPushOkAt = Number(localStorage.getItem("hiroisho_master_db_push_ok") || 0);
-const MASTER_DB_MAX_RETRY_MS = 10 * 60 * 1000;
-
-// หยุดซิงก์ชั่วคราวเมื่อ Firestore บอก quota เต็ม (กัน SDK ยิงซ้ำถี่)
-const FIRESTORE_PAUSE_BASE_MS = 15 * 60 * 1000;
-const FIRESTORE_PAUSE_MAX_MS = 60 * 60 * 1000;
-let firestorePausedUntil = Number(localStorage.getItem("hiroisho_fs_pause_until") || 0);
-let firestorePauseTimer = null;
-let firestorePauseDelay = FIRESTORE_PAUSE_BASE_MS;
-let masterDbPauseReason = "";
-
-function isFirestoreSyncPaused() {
-  return Date.now() < firestorePausedUntil;
-}
-
-function firestorePauseTimeText() {
-  return new Date(firestorePausedUntil).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
-}
-
-function pauseFirestoreSync(reason, delayMs) {
-  firestorePausedUntil = Date.now() + (delayMs || firestorePauseDelay);
-  localStorage.setItem("hiroisho_fs_pause_until", String(firestorePausedUntil));
-  if (!delayMs) firestorePauseDelay = Math.min(firestorePauseDelay * 2, FIRESTORE_PAUSE_MAX_MS);
-  masterDbPauseReason = reason;
-  masterDbLastError = "";
-  masterDbRetryAt = 0;
-  if (masterDbRetryTimer) { clearTimeout(masterDbRetryTimer); masterDbRetryTimer = null; }
-  // ปิด listener ชั่วคราว เพื่อไม่ให้ SDK ยิงขอใหม่ถี่ ๆ
-  if (typeof unsubscribeGlobalMasterDb === "function") {
-    unsubscribeGlobalMasterDb();
-    unsubscribeGlobalMasterDb = null;
-    masterDbListenTarget = null;
-  }
-  renderMasterDbSyncStatus();
-  showToast(`หยุดซิงก์ cloud ชั่วคราว (${reason}) จะลองใหม่ ${firestorePauseTimeText()}`, "warn");
-  scheduleFirestoreResume();
-}
-
-function scheduleFirestoreResume() {
-  if (firestorePauseTimer) clearTimeout(firestorePauseTimer);
-  // ไม่ต้องยิงทดสอบเขียนก่อน — ให้ push จริงเป็นตัวตัดสิน (ถ้า quota ยังเต็มจะกลับมาพักเอง)
-  firestorePauseTimer = setTimeout(() => {
-    firestorePauseTimer = null;
-    if (Date.now() < firestorePausedUntil) { scheduleFirestoreResume(); return; }
-    firestorePausedUntil = 0;
-    masterDbPauseReason = "";
-    firestorePauseDelay = FIRESTORE_PAUSE_BASE_MS;
-    localStorage.removeItem("hiroisho_fs_pause_until");
-    subscribeGlobalMasterDb();
-    renderMasterDbSyncStatus();
-    scheduleMasterDbSync(1);
-  }, Math.max(1000, firestorePausedUntil - Date.now()));
-}
-
-function masterDbErrorText(e) {
-  const code = String(e?.code || "").replace("firestore/", "");
-  if (code.includes("resource-exhausted")) return "quota เต็ม";
-  // timeout อาจจะหมายความว่า network ค้าง หรือ quota เต็มที่ไม่รับคำขอ — กันผลลัพธ์ซ้ำกับ quota เต็ม
-  if (code.includes("timeout")) {
-    return null; // ให้ caller ตัดสินใจว่าเป็นกรณีนาฬิกาเพี้ยนหรือค้างจริง ๆ
-  }
-  if (code.includes("permission-denied")) return "ไม่มีสิทธิ์เขียน";
-  if (code.includes("unavailable") || code.includes("network")) return "เชื่อมต่อไม่ได้";
-  return code || e?.message || "ไม่ทราบสาเหตุ";
-}
-
-// สถานะซิงก์ในหน้าต่างฐานข้อมูล: เวลาสำเร็จล่าสุด และเตือนเมื่อยังไม่ขึ้น cloud
-function renderMasterDbSyncStatus() {
-  const el = document.getElementById("masterDbSyncStatus");
-  if (!el) return;
-  const lastSynced = Number(state.masterDb.lastSyncedAt || 0);
-  const dirty = Number(state.masterDb.updatedAt || 0) > lastSynced;
-  const timeText = lastMasterDbPushOkAt
-    ? new Date(lastMasterDbPushOkAt).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })
-    : "";
-  let text = "", tone = "text-slate-400";
-  if (isFirestoreSyncPaused()) {
-    text = `⏸ หยุดซิงก์ชั่วคราว (${masterDbPauseReason || "quota เต็ม"}) — ข้อมูลยังไม่ขึ้น cloud · จะลองใหม่ ${firestorePauseTimeText()}`;
-    tone = "text-amber-300";
-  } else if (masterDbSyncing) {
-    text = "⏳ กำลังซิงก์ฐานข้อมูลกลาง…";
-    tone = "text-sky-300";
-  } else if (masterDbLastError) {
-    text = `⚠ ซิงก์ไม่สำเร็จ (${masterDbLastError}) — ข้อมูลยังไม่ขึ้น cloud` + (timeText ? ` · สำเร็จล่าสุด ${timeText}` : "");
-    tone = "text-rose-300";
-  } else if (!lastMasterDbPushOkAt) {
-    text = "● ยังไม่เคยซิงก์ขึ้น cloud";
-    tone = "text-amber-300";
-  } else if (dirty) {
-    text = "● มีการแก้ไขที่ยังไม่ขึ้น cloud" + (timeText ? ` · ซิงก์ล่าสุด ${timeText}` : "");
-    tone = "text-amber-300";
-  } else {
-    text = `✔ ซิงก์ล่าสุด ${timeText}`;
-    tone = "text-emerald-300";
-  }
-  el.textContent = text;
-  el.className = `text-[11px] mt-1 ${tone}`;
-}
-
-// รวมการบันทึกหลายครั้งติดกันเป็นรอบเดียว (ลดจำนวน read/write)
-function scheduleMasterDbSync(delay = 600) {
-  if (masterDbSyncTimer) return;
-  masterDbSyncTimer = setTimeout(() => {
-    masterDbSyncTimer = null;
-    void pushMasterDbToCloud();
-  }, delay);
-}
-
-// หลังล้มเหลว ให้ลองใหม่เองเมื่อพ้นเวลาถอยรอ (ไม่ต้องรอผู้ใช้แก้ข้อมูลอีก)
-function scheduleMasterDbRetry() {
-  if (masterDbRetryTimer) return;
-  masterDbRetryTimer = setTimeout(() => {
-    masterDbRetryTimer = null;
-    void pushMasterDbToCloud();
-  }, Math.max(0, masterDbRetryAt - Date.now()));
-}
-
-// ฟิลด์ที่ซิงก์ (ใช้ร่วมกันทั้ง payload และลายเซ็น)
-function masterDbFields(db) {
-  return {
-    catalog: db.catalog || [],
-    wireTypes: db.wireTypes || [],
-    wireSizes: db.wireSizes || [],
-    conduitTypes: db.conduitTypes || [],
-    rackSpecs: db.rackSpecs || [],
-    rackFittings: db.rackFittings || [],
-    renameLog: db.renameLog || [],
-    deletions: db.deletions || [],
-    adds: db.adds || []
+function persistProject() {
+  const clean = JSON.parse(JSON.stringify(state.project, (key, value) => {
+    if (key === "__bytes" || key === "data") return undefined;
+    return value;
+  }));
+  clean.updatedAt = Date.now();
+  state.project.updatedAt = clean.updatedAt;
+  writeJSON("hiroisho_project", clean);
+  const list = readJSON("hiroisho_saved_projects", []);
+  const meta = {
+    id: clean.id,
+    name: clean.name,
+    password: clean.password || "",
+    systems: clean.systems,
+    pdfCount: clean.pdfs.length,
+    updatedAt: clean.updatedAt,
+    data: clean
   };
+  const idx = list.findIndex(p => p.id === clean.id);
+  if (idx >= 0) list[idx] = meta; else list.unshift(meta);
+  writeJSON("hiroisho_saved_projects", list.slice(0, 30));
+  scheduleGDriveAutoSave();
+}
+let persistTimer = null;
+function schedulePersist() {
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(persistProject, 700);
 }
 
-function masterDbPayload() {
-  return sanitizeFirestorePayload({ ...masterDbFields(state.masterDb), updatedAt: state.masterDb.updatedAt });
-}
-
-function masterDbCoreSignature(db) {
-  return JSON.stringify(masterDbFields(db));
-}
-
-// ชื่อที่ถูกเปลี่ยนในอดีต → ชื่อล่าสุด (ใช้รวมข้อมูลจากหลายเครื่อง)
-function translateDbValue(field, value, log) {
-  if (!value || !Array.isArray(log)) return value;
-  let out = value;
-  for (const entry of log) {
-    if (entry && entry.f === field && entry.from === out) out = entry.to;
+function loadCurrentProject() {
+  const saved = readJSON("hiroisho_project", null);
+  if (saved && typeof saved === "object") {
+    state.project = { ...freshProject(), ...saved };
+    state.project.areas = { buildings: [], floors: [], zones: [], ...(saved.areas || {}) };
+    state.project.activeArea = { building: "", floor: "", zone: "", ...(saved.activeArea || {}) };
+    state.project.items = Array.isArray(saved.items) ? saved.items : [];
+    state.project.pdfs = Array.isArray(saved.pdfs) ? saved.pdfs : [];
   }
-  return out;
 }
 
-function latestMetaAt(list, field, key) {
-  let at = 0;
-  for (const entry of list || []) {
-    if (entry && entry.f === field && entry.k === key) at = Math.max(at, Number(entry.at) || 0);
+/* ------------------------------------------------------------------ *
+ * 4. Master database UI (catalog / wire / conduit / rack)
+ * ------------------------------------------------------------------ */
+function catalogOptionText(item) {
+  const specs = [item.spec1, item.spec2, item.spec3].filter(Boolean).join(" / ");
+  return `[${item.category || "-"}] ${item.name}${specs ? " · " + specs : ""}`;
+}
+function currentCatalogItem() {
+  const sel = $("selectCountEquipment");
+  if (!sel || !sel.value) return null;
+  return state.masterDb.catalog.find(c => c.id === sel.value) || null;
+}
+function refreshCatalogSelects() {
+  const filter = $("selectCatalogCategoryFilter");
+  const catSel = $("selectCountEquipment");
+  if (!filter || !catSel) return;
+  const prevFilter = filter.value;
+  const prevItem = catSel.value;
+  const cats = [...new Set(state.masterDb.catalog.map(c => c.category).filter(Boolean))];
+  filter.innerHTML = `<option value="">ทั้งหมด (All)</option>` +
+    cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+  filter.value = cats.includes(prevFilter) ? prevFilter : "";
+
+  const list = state.masterDb.catalog.filter(c => !filter.value || c.category === filter.value);
+  catSel.innerHTML = list.map(c =>
+    `<option value="${c.id}">${escapeHtml(catalogOptionText(c))}</option>`
+  ).join("");
+  if (list.some(c => c.id === prevItem)) catSel.value = prevItem;
+  if (!list.length) catSel.innerHTML = `<option value="">-- ไม่มีอุปกรณ์ในหมวดนี้ --</option>`;
+
+  const aiSel = $("selectAiTargetEquipment");
+  if (aiSel) {
+    aiSel.innerHTML = state.masterDb.catalog.map(c =>
+      `<option value="${c.id}">${escapeHtml(catalogOptionText(c))}</option>`
+    ).join("");
   }
-  return at;
 }
-
-// เก็บประวัติเพิ่ม/ลบล่าสุด 2,000 รายการ — พอลบแล้วไม่กลับมาแม้เครื่องอื่นซิงก์ช้า
-const MASTER_DB_META_LIMIT = 2000;
-
-// นาฬิกาของแต่ละเครื่องอาจเพี้ยน ถ้าเจอเวลาลบล้ำหน้ากว่าความจริงเกินช่วงนี้
-// ให้ถือว่าเทียบลำดับกับการแก้ชื่อไม่ได้ และไม่ให้การลบชนะ
-const MASTER_DB_CLOCK_SKEW_MS = 10 * 60 * 1000;
-
-function trimMetaList(list) {
-  return list.length > MASTER_DB_META_LIMIT ? list.slice(-MASTER_DB_META_LIMIT) : list;
-}
-
-// ลบชนะเพิ่มเฉพาะเมื่อเวลาใหม่กว่าจริง ๆ — เวลาเท่ากันหรือใกล้กันเกินเชื่อถือ → เก็บไว้ (กันข้อมูลหาย)
-function isDeleteNewerThanAdd(deletedAt, addedAt) {
-  if (!deletedAt) return false;
-  if (!addedAt) return true;
-  return deletedAt > addedAt;
-}
-
-// tombstone ที่เวลาล้ำหน้าเกินความจริง (นาฬิกาเครื่องนั้นเพี้ยน) → ลดเวลาให้เท่ากับรายการที่มันลบ
-// เวลาเท่ากันจึงลบไม่ชนะ และทุกเครื่องที่รวมข้อมูลชุดเดียวกันจะตัดสินผลเหมือนกัน
-function neutralizeSkewedDeletions(deletions, adds) {
-  const limit = Date.now() + MASTER_DB_CLOCK_SKEW_MS;
-  return (deletions || []).map(entry => {
-    if (!entry || !entry.f) return entry;
-    const at = Number(entry.at) || 0;
-    if (at <= limit) return entry;
-    const addedAt = latestMetaAt(adds, entry.f, entry.k);
-    if (!addedAt || addedAt >= at) return entry;
-    return { ...entry, at: addedAt };
+function renderMasterCatalogTable() {
+  const body = $("masterCatalogTableBody");
+  if (!body) return;
+  if (!state.masterDb.catalog.length) {
+    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">ยังไม่มีอุปกรณ์ในฐานข้อมูล</td></tr>`;
+    return;
+  }
+  body.innerHTML = state.masterDb.catalog.map(c => `
+    <tr class="hover:bg-slate-800/50">
+      <td class="py-1.5 px-2">${escapeHtml(c.category || "")}</td>
+      <td class="py-1.5 px-2 text-white">${escapeHtml(c.name || "")}</td>
+      <td class="py-1.5 px-2">${escapeHtml(c.spec1 || "")}</td>
+      <td class="py-1.5 px-2">${escapeHtml(c.spec2 || "")}</td>
+      <td class="py-1.5 px-2">${escapeHtml(c.spec3 || "")}</td>
+      <td class="py-1.5 px-2 text-right whitespace-nowrap">
+        <button type="button" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300" data-cat-edit="${c.id}" title="แก้ไข">✏️</button>
+        <button type="button" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-rose-900/70 text-rose-300" data-cat-del="${c.id}" title="ลบ">🗑</button>
+      </td>
+    </tr>`).join("");
+  body.querySelectorAll("[data-cat-edit]").forEach(btn => {
+    btn.addEventListener("click", () => startEditCatalog(btn.dataset.catEdit));
+  });
+  body.querySelectorAll("[data-cat-del]").forEach(btn => {
+    btn.addEventListener("click", () => deleteCatalog(btn.dataset.catDel));
   });
 }
-
-// รวมรายการเพิ่ม/ลบ (ใช้กติกา: รายการที่ลบหลังเพิ่ม → หาย; เพิ่มหลังลบ → กลับมา)
-// translate = false สำหรับรายการลบ: ห้ามให้การลบชื่อเก่าไปลบชื่อใหม่ที่เครื่องอื่นเพิ่งแก้
-function mergeMetaList(a, b, log, translate = true) {
-  const map = new Map();
-  for (const entry of [...(a || []), ...(b || [])]) {
-    if (!entry || !entry.f) continue;
-    const key = (!translate || entry.f === "catalog") ? entry.k : translateDbValue(entry.f, entry.k, log);
-    if (!key) continue;
-    const pair = `${entry.f}|${key}`;
-    const at = Number(entry.at) || 0;
-    const prev = map.get(pair);
-    if (!prev || at >= prev.at) map.set(pair, { f: entry.f, k: key, at });
+let editingCatalogId = null;
+function startEditCatalog(id) {
+  const c = state.masterDb.catalog.find(x => x.id === id);
+  if (!c) return;
+  editingCatalogId = id;
+  $("catInputCategory").value = c.category || "";
+  $("catInputName").value = c.name || "";
+  $("catInputSpec1").value = c.spec1 || "";
+  $("catInputSpec2").value = c.spec2 || "";
+  $("catInputSpec3").value = c.spec3 || "";
+  $("btnAddCatalogRow").textContent = "✔ บันทึกการแก้ไข";
+  $("btnCancelEditCatalogRow").classList.remove("hidden");
+  $("catInputName").focus();
+}
+function resetCatalogForm() {
+  editingCatalogId = null;
+  for (const id of ["catInputCategory", "catInputName", "catInputSpec1", "catInputSpec2", "catInputSpec3"]) {
+    const el = $(id); if (el) el.value = "";
   }
-  const out = [...map.values()].sort((x, y) => x.at - y.at);
-  return trimMetaList(out);
+  $("btnAddCatalogRow").textContent = "+ เพิ่มรายการ (ตรวจสอบซ้ำอัตโนมัติ)";
+  $("btnCancelEditCatalogRow").classList.add("hidden");
+}
+function saveCatalogRow() {
+  const name = $("catInputName").value.trim();
+  if (!name) { showToast("กรุณากรอกชื่ออุปกรณ์ (名称)", "warn"); return; }
+  const data = {
+    category: $("catInputCategory").value.trim(),
+    name,
+    spec1: $("catInputSpec1").value.trim(),
+    spec2: $("catInputSpec2").value.trim(),
+    spec3: $("catInputSpec3").value.trim(),
+    updatedAt: Date.now()
+  };
+  if (editingCatalogId) {
+    const idx = state.masterDb.catalog.findIndex(c => c.id === editingCatalogId);
+    if (idx >= 0) state.masterDb.catalog[idx] = { ...state.masterDb.catalog[idx], ...data };
+    showToast("แก้ไขอุปกรณ์แล้ว", "success");
+  } else {
+    const dup = state.masterDb.catalog.find(c =>
+      c.name === data.name && c.category === data.category &&
+      c.spec1 === data.spec1 && c.spec2 === data.spec2 && c.spec3 === data.spec3);
+    if (dup) { showToast("มีรายการนี้อยู่แล้วในฐานข้อมูล", "warn"); return; }
+    state.masterDb.catalog.push({ id: uid("cat"), ...data });
+    showToast("เพิ่มอุปกรณ์แล้ว", "success");
+  }
+  saveMasterDb();
+  resetCatalogForm();
+  refreshCatalogSelects();
+  renderMasterCatalogTable();
+}
+function deleteCatalog(id) {
+  const c = state.masterDb.catalog.find(x => x.id === id);
+  if (!c) return;
+  if (!confirm(`ลบอุปกรณ์ "${c.name}" ออกจากฐานข้อมูลกลางหรือไม่?`)) return;
+  state.masterDb.catalog = state.masterDb.catalog.filter(x => x.id !== id);
+  state.masterDb.deletions.push({ f: "catalog", k: id, at: Date.now() });
+  saveMasterDb();
+  refreshCatalogSelects();
+  renderMasterCatalogTable();
 }
 
-function mergeMasterDbValues(field, localArr, remoteArr, deletions, adds, log) {
-  const union = new Set(
-    [...(localArr || []), ...(remoteArr || [])]
-      .map(v => translateDbValue(field, v, log))
-      .filter(Boolean)
-  );
-  const out = [];
-  for (const value of union) {
-    const deletedAt = latestMetaAt(deletions, field, value);
-    const addedAt = latestMetaAt(adds, field, value);
-    if (isDeleteNewerThanAdd(deletedAt, addedAt)) continue;
-    out.push(value);
-  }
-  return out;
-}
-
-// เวลาล่าสุดที่อุปกรณ์นี้ถูกแก้ชื่อ (การแก้ชื่อจากเครื่องอื่นจึงไม่ถูกลบเก่า ๆ กลบ)
-function latestRenameAt(log, id) {
-  let at = 0;
-  for (const entry of log || []) {
-    if (entry && entry.f === "catalog" && entry.id === id) at = Math.max(at, Number(entry.at) || 0);
-  }
-  return at;
-}
-
-function mergeMasterDbCatalog(localArr, remoteArr, deletions, log) {
-  const pick = new Map();
-  for (const cat of [...(remoteArr || []), ...(localArr || [])]) {
-    if (!cat || !cat.id) continue;
-    const prev = pick.get(cat.id);
-    if (!prev || (Number(cat.updatedAt) || 0) > (Number(prev.updatedAt) || 0)) pick.set(cat.id, cat);
-  }
-  return [...pick.values()].filter(cat =>
-    !isDeleteNewerThanAdd(latestMetaAt(deletions, "catalog", cat.id), latestRenameAt(log, cat.id))
-  );
-}
-
-// บันทึกในเครื่องทันที และส่งขึ้น cloud แบบรวมรอบ (ลด read/write)
-function saveAndSyncMasterDb() {
-  state.masterDb.updatedAt = Date.now();
-  localStorage.setItem("hiroisho_master_db", JSON.stringify(state.masterDb));
+function addDbValue(field, value) {
+  const v = value.trim();
+  if (!v) return false;
+  if (!Array.isArray(state.masterDb[field])) state.masterDb[field] = [];
+  if (state.masterDb[field].includes(v)) { showToast("มีค่านี้อยู่แล้ว", "warn"); return false; }
+  state.masterDb[field].push(v);
+  state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && d.k === v));
+  saveMasterDb();
   refreshMasterDbUI();
-  scheduleMasterDbSync();
+  return true;
+}
+function deleteDbValue(field, value) {
+  state.masterDb[field] = (state.masterDb[field] || []).filter(v => v !== value);
+  state.masterDb.deletions.push({ f: field, k: value, at: Date.now() });
+  saveMasterDb();
+  refreshMasterDbUI();
+}
+function rowHtml(field, value) {
+  return `<div class="flex items-center justify-between gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-800">
+    <span class="truncate">${escapeHtml(value)}</span>
+    <span class="flex items-center gap-1 shrink-0">
+      <button type="button" class="text-sky-400 hover:text-sky-300" data-db-edit="${field}" data-db-value="${escapeHtml(value)}" title="แก้ไข">✏️</button>
+      <button type="button" class="text-rose-400 hover:text-rose-300" data-db-del="${field}" data-db-value="${escapeHtml(value)}" title="ลบ">✕</button>
+    </span>
+  </div>`;
+}
+let editingDb = null;
+function renderDbLists() {
+  const map = {
+    wireTypes: "listWireTypesDb",
+    wireSizes: "listWireSizesDb",
+    conduitTypes: "listConduitTypesDb",
+    rackSpecs: "listRackSpecsDb",
+    rackFittings: "listRackFittingsDb"
+  };
+  for (const [field, id] of Object.entries(map)) {
+    const el = $(id);
+    if (!el) continue;
+    const values = state.masterDb[field] || [];
+    el.innerHTML = values.length
+      ? values.map(v => rowHtml(field, v)).join("")
+      : `<div class="text-[11px] text-slate-500 italic px-1">ยังไม่มีข้อมูล</div>`;
+    el.querySelectorAll("[data-db-edit]").forEach(btn => {
+      btn.addEventListener("click", () => startEditDbValue(field, btn.dataset.dbValue));
+    });
+    el.querySelectorAll("[data-db-del]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (confirm(`ลบ "${btn.dataset.dbValue}" หรือไม่?`)) deleteDbValue(field, btn.dataset.dbValue);
+      });
+    });
+  }
+}
+function startEditDbValue(field, value) {
+  editingDb = { field, value };
+  const input = {
+    wireTypes: "inputNewWireTypeDb",
+    wireSizes: "inputNewWireSizeDb",
+    conduitTypes: "inputNewConduitTypeDb",
+    rackSpecs: "inputNewRackSpecDb",
+    rackFittings: "inputNewRackFittingDb"
+  }[field];
+  const inputEl = $(input);
+  if (inputEl) { inputEl.value = value; inputEl.focus(); }
+  showToast("แก้ไขค่าแล้วกดปุ่ม + เพื่อบันทึก", "info");
+}
+function saveDbValue(field, inputId) {
+  const input = $(inputId);
+  if (!input) return;
+  const value = input.value.trim();
+  if (!value) return;
+  if (editingDb && editingDb.field === field) {
+    const old = editingDb.value;
+    if (value !== old) {
+      if (state.masterDb[field].includes(value)) { showToast("มีค่านี้อยู่แล้ว", "warn"); return; }
+      state.masterDb[field] = state.masterDb[field].map(v => v === old ? value : v);
+      state.masterDb.deletions.push({ f: field, k: old, at: Date.now() });
+      saveMasterDb();
+      refreshMasterDbUI();
+      showToast("แก้ไขค่าแล้ว", "success");
+    }
+    editingDb = null;
+  } else {
+    if (!addDbValue(field, value)) return;
+  }
+  input.value = "";
+}
+function refreshMasterDbUI() {
+  renderDbLists();
+  renderMasterCatalogTable();
+  refreshCatalogSelects();
+  rebuildWirePresetSelects();
+  rebuildRackSelects();
+}
+function rebuildWirePresetSelects() {
+  const typeSel = $("selectWireType");
+  const sizeSel = $("selectWireSize");
+  const conduitSel = $("selectConduitType");
+  const keep = (sel, list) => {
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = list.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+    if (list.includes(prev)) sel.value = prev;
+  };
+  keep(typeSel, state.masterDb.wireTypes);
+  keep(sizeSel, state.masterDb.wireSizes);
+  keep(conduitSel, state.masterDb.conduitTypes);
+}
+function rebuildRackSelects() {
+  const specSel = $("selectRackSpec");
+  const fitSel = $("selectRackFitting");
+  if (specSel) {
+    const prev = specSel.value;
+    specSel.innerHTML = state.masterDb.rackSpecs.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+    if (state.masterDb.rackSpecs.includes(prev)) specSel.value = prev;
+  }
+  if (fitSel) {
+    const prev = fitSel.value;
+    fitSel.innerHTML = `<option value="">-- ไม่มีข้อต่อ --</option>` +
+      state.masterDb.rackFittings.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+    if (state.masterDb.rackFittings.includes(prev)) fitSel.value = prev;
+  }
 }
 
-// Firebase บางครั้งค้างรอเองนานมาก → ตัดจบเพื่อให้สถานะแจ้งได้
-function withSyncTimeout(promise, ms) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "sync/timeout" })), ms);
+/* CSV helpers */
+function csvEscape(v) {
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+function parseCsv(text) {
+  const rows = [];
+  let row = [], cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (ch !== "\r") cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c).trim() !== ""));
+}
+function handleFileText(file, cb) {
+  const reader = new FileReader();
+  reader.onload = () => cb(String(reader.result || ""));
+  reader.readAsText(file, "utf-8");
+}
+function importCatalogCsv(file) {
+  handleFileText(file, text => {
+    const rows = parseCsv(text);
+    let added = 0;
+    for (const r of rows) {
+      const [category = "", name = "", spec1 = "", spec2 = "", spec3 = ""] = r.map(v => v.trim());
+      if (!name) continue;
+      if (state.masterDb.catalog.some(c => c.name === name && c.category === category && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3)) continue;
+      state.masterDb.catalog.push({ id: uid("cat"), category, name, spec1, spec2, spec3, updatedAt: Date.now() });
+      added++;
+    }
+    saveMasterDb(); refreshMasterDbUI();
+    showToast(`นำเข้าอุปกรณ์ ${added} รายการ`, added ? "success" : "warn");
   });
-  promise.catch(() => {});
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+function exportCatalogCsv() {
+  const rows = [["工種", "名称", "仕様1", "仕様2", "仕様3"]];
+  for (const c of state.masterDb.catalog) rows.push([c.category, c.name, c.spec1, c.spec2, c.spec3]);
+  downloadBlob(new Blob(["\ufeff" + rows.map(r => r.map(csvEscape).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }), "catalog.csv");
+}
+function importWireCsv(file) {
+  handleFileText(file, text => {
+    const rows = parseCsv(text);
+    let n = 0;
+    for (const r of rows) {
+      [r[0], r[1], r[2]].forEach((v, i) => {
+        const field = ["wireTypes", "wireSizes", "conduitTypes"][i];
+        const val = String(v || "").trim();
+        if (val && !state.masterDb[field].includes(val)) { state.masterDb[field].push(val); n++; }
+      });
+    }
+    saveMasterDb(); refreshMasterDbUI();
+    showToast(`นำเข้าข้อมูลสาย/ท่อ ${n} ค่า`, n ? "success" : "warn");
+  });
+}
+function exportWireCsv() {
+  const max = Math.max(state.masterDb.wireTypes.length, state.masterDb.wireSizes.length, state.masterDb.conduitTypes.length);
+  const rows = [["電線種別", "サイズ", "管種"]];
+  for (let i = 0; i < max; i++) {
+    rows.push([state.masterDb.wireTypes[i] || "", state.masterDb.wireSizes[i] || "", state.masterDb.conduitTypes[i] || ""]);
+  }
+  downloadBlob(new Blob(["\ufeff" + rows.map(r => r.map(csvEscape).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }), "wire_conduit.csv");
+}
+function importRackCsv(file) {
+  handleFileText(file, text => {
+    const rows = parseCsv(text);
+    let n = 0;
+    for (const r of rows) {
+      const spec = String(r[0] || "").trim();
+      const fit = String(r[1] || "").trim();
+      if (spec && !state.masterDb.rackSpecs.includes(spec)) { state.masterDb.rackSpecs.push(spec); n++; }
+      if (fit && !state.masterDb.rackFittings.includes(fit)) { state.masterDb.rackFittings.push(fit); n++; }
+    }
+    saveMasterDb(); refreshMasterDbUI();
+    showToast(`นำเข้าข้อมูลราง/ข้อต่อ ${n} ค่า`, n ? "success" : "warn");
+  });
+}
+function exportRackCsv() {
+  const max = Math.max(state.masterDb.rackSpecs.length, state.masterDb.rackFittings.length);
+  const rows = [["ﾗｯｸ種別・幅", "継手・ﾌｨｯﾃｨﾝｸﾞ"]];
+  for (let i = 0; i < max; i++) rows.push([state.masterDb.rackSpecs[i] || "", state.masterDb.rackFittings[i] || ""]);
+  downloadBlob(new Blob(["\ufeff" + rows.map(r => r.map(csvEscape).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }), "rack_fittings.csv");
 }
 
-// อ่าน cloud ก่อนเขียน เว้นแต่ snapshot ยืนยันแล้วว่า cloud มีเวอร์ชันที่เราเขียนล่าสุด
-function shouldReadRemoteBeforePush() {
-  const ownVersion = Number(state.masterDb.lastSyncedAt || 0);
-  const listenerActive = typeof unsubscribeGlobalMasterDb === "function";
-  return !(listenerActive && ownVersion > 0 && lastRemoteSeenAt >= ownVersion);
+/* ------------------------------------------------------------------ *
+ * 5. Project, systems & site areas
+ * ------------------------------------------------------------------ */
+function refreshProjectUI() {
+  const hp = $("headerProjectName");
+  if (hp) hp.textContent = state.project.name || "โครงการใหม่";
+  const sel = $("selectActiveSystem");
+  if (sel) {
+    sel.innerHTML = state.project.systems.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
+    if (!state.project.systems.includes(state.project.activeSystem)) state.project.activeSystem = state.project.systems[0] || "";
+    sel.value = state.project.activeSystem;
+  }
+  refreshAreaSelects();
+  renderManageSystems();
+  renderSavedProjects();
+  renderHiroishoFilters();
+  const nameInput = $("newProjectNameInput");
+  if (nameInput && !nameInput.value) nameInput.value = "";
+}
+function refreshAreaSelects() {
+  const { buildings, floors, zones } = state.project.areas;
+  const fill = (sel, values, placeholder, value) => {
+    if (!sel) return;
+    sel.innerHTML = `<option value="">${placeholder}</option>` +
+      values.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+    sel.value = value && values.includes(value) ? value : "";
+  };
+  fill($("selectSiteBuilding"), buildings, "棟 (ว่าง)", state.project.activeArea.building);
+  fill($("selectSiteFloor"), floors, "階 (ว่าง)", state.project.activeArea.floor);
+  fill($("selectSiteZone"), zones, "区分け (ว่าง)", state.project.activeArea.zone);
+  fill($("editSelBuilding"), buildings, "棟", state.project.activeArea.building);
+  fill($("editSelFloor"), floors, "階", state.project.activeArea.floor);
+  fill($("editSelZone"), zones, "区分け", state.project.activeArea.zone);
+  fill($("bulkEditBuilding"), buildings, "棟", state.project.activeArea.building);
+  fill($("bulkEditFloor"), floors, "階", state.project.activeArea.floor);
+  fill($("bulkEditZone"), zones, "区分け", state.project.activeArea.zone);
+  const fillSystem = (sel, keepPlaceholder) => {
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = `<option value="">${keepPlaceholder || "— ไม่ระบุระบบ —"}</option>` +
+      state.project.systems.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
+    const keep = prev || "";
+    sel.value = keep === "" || state.project.systems.includes(keep) ? keep : "";
+  };
+  fillSystem($("editSelSystem"));
+  fillSystem($("bulkEditSystem"), "— คงระบบเดิม —");
+  renderAreaLists();
+  updatePageFloorHint();
+}
+function activeAreaLabel(area) {
+  return [area?.building, area?.floor, area?.zone].filter(Boolean).join(" / ") || "-";
+}
+function renderAreaLists() {
+  const list = (id, values, field, placeholder) => {
+    const el = $(id);
+    if (!el) return;
+    el.innerHTML = values.length
+      ? values.map(v => `<div class="flex items-center justify-between gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-800">
+          <span class="truncate">${escapeHtml(v)}</span>
+          <button type="button" class="shrink-0 text-rose-400 hover:text-rose-300" data-area-del="${field}" data-area-value="${escapeHtml(v)}">✕</button>
+        </div>`).join("")
+      : `<div class="text-[10px] text-slate-500 italic">${placeholder}</div>`;
+    el.querySelectorAll("[data-area-del]").forEach(btn => {
+      btn.addEventListener("click", () => removeAreaValue(field, btn.dataset.areaValue));
+    });
+  };
+  list("listBuildings", state.project.areas.buildings, "buildings", "ยังไม่มีอาคาร");
+  list("listFloors", state.project.areas.floors, "floors", "ยังไม่มีชั้น");
+  list("listZones", state.project.areas.zones, "zones", "ยังไม่มีพื้นที่");
+}
+function addAreaValue(field, value) {
+  const v = value.trim();
+  if (!v) return;
+  if (!state.project.areas[field].includes(v)) {
+    state.project.areas[field].push(v);
+    schedulePersist();
+  }
+  refreshAreaSelects();
+}
+function removeAreaValue(field, value) {
+  state.project.areas[field] = state.project.areas[field].filter(v => v !== value);
+  for (const key of Object.keys(state.project.activeArea)) {
+    if (state.project.activeArea[key] === value) state.project.activeArea[key] = "";
+  }
+  schedulePersist();
+  refreshAreaSelects();
+}
+function renderManageSystems() {
+  const el = $("manageSystemsList");
+  if (!el) return;
+  el.innerHTML = state.project.systems.map(s => `
+    <div class="flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800">
+      <span class="text-xs text-slate-200">${escapeHtml(s)}</span>
+      <button type="button" class="text-rose-400 hover:text-rose-300 text-xs" data-sys-del="${escapeHtml(s)}" ${state.project.systems.length <= 1 ? "disabled" : ""}>ลบ</button>
+    </div>`).join("");
+  el.querySelectorAll("[data-sys-del]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const s = btn.dataset.sysDel;
+      if (state.project.systems.length <= 1) return;
+      state.project.systems = state.project.systems.filter(x => x !== s);
+      if (state.project.activeSystem === s) state.project.activeSystem = state.project.systems[0];
+      refreshProjectUI();
+      schedulePersist();
+    });
+  });
+}
+function addSystem(name, inputId) {
+  const v = name.trim();
+  if (!v) { showToast("กรุณาพิมพ์ชื่อระบบงานก่อน", "warn"); return; }
+  if (state.project.systems.includes(v)) { showToast("ระบบงานนี้มีอยู่แล้ว", "warn"); return; }
+  state.project.systems.push(v);
+  if (inputId) $(inputId).value = "";
+  refreshProjectUI();
+  schedulePersist();
+}
+function renderSavedProjects() {
+  const body = $("savedProjectsTableBody");
+  if (!body) return;
+  const list = readJSON("hiroisho_saved_projects", []);
+  if (!list.length) {
+    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">ยังไม่มีโครงการที่บันทึกไว้</td></tr>`;
+    return;
+  }
+  body.innerHTML = list.map(p => `
+    <tr class="hover:bg-slate-800/40">
+      <td class="py-2 px-3 text-white font-semibold">${escapeHtml(p.name)}</td>
+      <td class="py-2 px-3 text-center">${p.password ? "🔒" : "—"}</td>
+      <td class="py-2 px-3 text-slate-400">${escapeHtml((p.systems || []).join(", "))}</td>
+      <td class="py-2 px-3 text-center font-mono">${p.pdfCount || 0}</td>
+      <td class="py-2 px-3 text-slate-400">${new Date(p.updatedAt || 0).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })}</td>
+      <td class="py-2 px-3 text-right whitespace-nowrap">
+        <button type="button" class="px-2 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1" data-proj-open="${p.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button>
+        <button type="button" class="px-2 py-1 rounded bg-rose-600/70 hover:bg-rose-500 text-white inline-flex items-center gap-1" data-proj-del="${p.id}" title="ลบโครงการ"><i data-lucide="trash-2" class="w-3 h-3"></i>ลบ</button>
+      </td>
+    </tr>`).join("");
+  if (window.lucide?.createIcons) window.lucide.createIcons();
+  body.querySelectorAll("[data-proj-open]").forEach(btn => {
+    btn.addEventListener("click", () => openSavedProject(btn.dataset.projOpen));
+  });
+  body.querySelectorAll("[data-proj-del]").forEach(btn => {
+    btn.addEventListener("click", () => requestDeleteProject(btn.dataset.projDel));
+  });
+}
+async function openSavedProject(id, dataOverride = null) {
+  const list = readJSON("hiroisho_saved_projects", []);
+  const entry = dataOverride ? { data: dataOverride } : list.find(p => p.id === id);
+  if (!entry || !entry.data) { showToast("ไม่พบข้อมูลโครงการ", "error"); return; }
+  state.project = { ...freshProject(), ...JSON.parse(JSON.stringify(entry.data)) };
+  state.project.areas = { buildings: [], floors: [], zones: [], ...(state.project.areas || {}) };
+  state.project.activeArea = { building: "", floor: "", zone: "", ...(state.project.activeArea || {}) };
+  state.project.items = Array.isArray(state.project.items) ? state.project.items : [];
+  state.project.pdfs = Array.isArray(state.project.pdfs) ? state.project.pdfs : [];
+  state.selectedId = null;
+  state.pdfDocs.clear();
+  state.history.undo = []; state.history.redo = [];
+  closeModal("modalProjects");
+  refreshProjectUI();
+  await loadPdfFromIdbIfNeeded(currentPdf());
+  await renderPdfPage();
+  renderAll();
+  showToast(`เปิดโครงการ "${state.project.name}"`, "success");
+}
+function requestDeleteProject(id) {
+  const list = readJSON("hiroisho_saved_projects", []);
+  const entry = list.find(p => p.id === id);
+  if (!entry) return;
+  if (!entry.password) {
+    if (!confirm(`ลบโครงการ "${entry.name}" หรือไม่?`)) return;
+    deleteSavedProject(id);
+    return;
+  }
+  state.pendingDelete = id;
+  $("pwdConfirmTitle").textContent = "ยืนยันรหัสผ่านเพื่อลบโครงการ";
+  $("pwdConfirmDesc").textContent = `โครงการ "${entry.name}" ตั้งรหัสผ่านไว้ กรุณากรอกรหัสเพื่อลบ`;
+  $("pwdConfirmInputGroup").classList.remove("hidden");
+  $("pwdConfirmInput").value = "";
+  openModal("modalPasswordConfirm");
+  $("pwdConfirmInput").focus();
+}
+function deleteSavedProject(id) {
+  const list = readJSON("hiroisho_saved_projects", []).filter(p => p.id !== id);
+  writeJSON("hiroisho_saved_projects", list);
+  if (state.project.id === id) {
+    localStorage.removeItem("hiroisho_project");
+    state.project = freshProject();
+    state.pdfDocs.clear();
+    refreshProjectUI();
+    renderPdfPage();
+  }
+  renderSavedProjects();
+  showToast("ลบโครงการแล้ว", "success");
+}
+function confirmPasswordDelete() {
+  const list = readJSON("hiroisho_saved_projects", []);
+  const entry = list.find(p => p.id === state.pendingDelete);
+  if (!entry) { closeModal("modalPasswordConfirm"); return; }
+  if ($("pwdConfirmInput").value !== (entry.password || "")) {
+    showToast("รหัสผ่านไม่ถูกต้อง", "error");
+    return;
+  }
+  closeModal("modalPasswordConfirm");
+  deleteSavedProject(entry.id);
+  state.pendingDelete = null;
+}
+function updatePageFloorHint() {
+  const pdf = currentPdf();
+  const hint = $("pageFloorHintText");
+  const suggestBtn = $("btnUseSuggestedFloor");
+  const forgetBtn = $("btnForgetPageFloor");
+  if (!hint) return;
+  if (!pdf) {
+    hint.textContent = "ชั้นของหน้านี้: -";
+    suggestBtn?.classList.add("hidden");
+    forgetBtn?.classList.add("hidden");
+    return;
+  }
+  const saved = pdf.pageFloors?.[pageNumber()] || "";
+  hint.textContent = `ชั้นของหน้านี้: ${saved || "ยังไม่กำหนด"}`;
+  const suggested = suggestFloorFromName(pdf.name);
+  if (suggested && suggested !== saved) {
+    suggestBtn.textContent = `ใช้ ${suggested}`;
+    suggestBtn.dataset.floor = suggested;
+    suggestBtn.classList.remove("hidden");
+  } else {
+    suggestBtn.classList.add("hidden");
+  }
+  forgetBtn.classList.toggle("hidden", !saved);
+}
+function suggestFloorFromName(name) {
+  const s = String(name || "");
+  let m = s.match(/(\d+)\s*階/);
+  if (m) return `${m[1]}F`;
+  m = s.match(/(\d+)\s*F(?![A-Za-z])/i);
+  if (m) return `${m[1]}F`;
+  if (/地下|B1/i.test(s)) return "B1F";
+  if (/屋上|RF/i.test(s)) return "RF";
+  return "";
+}
+function rememberPageFloor(floor) {
+  const pdf = currentPdf();
+  if (!pdf) return;
+  pdf.pageFloors = pdf.pageFloors || {};
+  if (floor) pdf.pageFloors[pageNumber()] = floor;
+  else delete pdf.pageFloors[pageNumber()];
+  schedulePersist();
+  updatePageFloorHint();
 }
 
-async function pushMasterDbToCloud() {
-  if (!fbDb) return;
-  if (isFirestoreSyncPaused()) return;
-  // หลังล้มเหลว (เช่น quota เต็ม) ให้ถอยรอ ไม่ยิงซ้ำทุกครั้ง
-  if (Date.now() < masterDbRetryAt) return;
-  // มีการซิงก์ค้างอยู่ → รอรอบนั้นจบก่อน (finally จะสั่งรอบใหม่ถ้าข้อมูลเปลี่ยน)
-  if (masterDbSyncing) return;
-  masterDbSyncing = true;
-  renderMasterDbSyncStatus();
-  try {
-    const ref = doc(fbDb, "artifacts", APP_ID, "public", "data", "global_master_db", "shared");
-    // รวมข้อมูล cloud ก่อนเขียน เพื่อไม่ทับงานของเครื่องอื่น
-    // (ข้าม read เฉพาะเมื่อ snapshot ยืนยันเวอร์ชันที่เราเขียนไปแล้ว)
-    if (shouldReadRemoteBeforePush()) {
-      const snap = await withSyncTimeout(getDoc(ref), 15000);
-      if (snap.exists()) {
-        lastRemoteSeenAt = Number(snap.data().updatedAt || 0);
-        mergeMasterDbFromRemote(snap.data(), lastRemoteSeenAt);
+/* ------------------------------------------------------------------ *
+ * 6. PDF loading and rendering
+ * ------------------------------------------------------------------ */
+function rebuildPdfSelect() {
+  const sel = $("selectActivePdf");
+  if (!sel) return;
+  sel.innerHTML = state.project.pdfs.length
+    ? state.project.pdfs.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.rev ? ` [Rev.${p.rev}]` : ""}</option>`).join("")
+    : `<option value="">-- ยังไม่มีไฟล์ PDF --</option>`;
+  if (currentPdf()) sel.value = currentPdf().id;
+  const pageInput = $("pageInput");
+  const total = $("pageTotalText");
+  if (pageInput) {
+    pageInput.disabled = !currentPdf();
+    pageInput.value = pageNumber();
+  }
+  if (total) total.textContent = `/${currentPdf()?.pageCount || 0}`;
+}
+function syncScaleSelect() {
+  const sel = $("selectPageScale");
+  if (!sel) return;
+  const pdf = currentPdf();
+  const scale = pdf?.scales?.[pageNumber()] || 100;
+  const known = ["50", "100", "150", "200", "250", "300"];
+  if (known.includes(String(scale))) {
+    sel.value = String(scale);
+  } else {
+    setSelectValue(sel, String(scale));
+  }
+}
+async function getPdfDoc(pdf) {
+  if (!pdf) return null;
+  if (state.pdfDocs.has(pdf.id)) return state.pdfDocs.get(pdf.id);
+  let bytes = null;
+  if (pdf.__bytes) bytes = pdf.__bytes;
+  else if (pdf.data) bytes = bytesFromB64(pdf.data);
+  else bytes = await idbGetPdf(pdf.id);
+  if (!bytes) return null;
+  if (!window.pdfjsLib) throw new Error("ยังโหลด pdf.js ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต");
+  const doc = await pdfjsLib.getDocument({
+    data: bytes.slice(),
+    cMapUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/",
+    cMapPacked: true,
+    standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
+    useSystemFonts: true
+  }).promise;
+  state.pdfDocs.set(pdf.id, doc);
+  return doc;
+}
+async function pdfBytes(pdf) {
+  if (!pdf) return null;
+  await loadPdfFromIdbIfNeeded(pdf);
+  let bytes = pdf.__bytes || (pdf.data ? bytesFromB64(pdf.data) : null);
+  if (!bytes || !bytes.byteLength) bytes = await idbGetPdf(pdf.id);
+  if (bytes && bytes.byteLength) pdf.__bytes = bytes;
+  return bytes && bytes.byteLength ? bytes : null;
+}
+async function loadPdfFromIdbIfNeeded(pdf) {
+  if (!pdf || state.pdfDocs.has(pdf.id)) return;
+  if (!pdf.__bytes && !pdf.data) {
+    const bytes = await idbGetPdf(pdf.id);
+    if (bytes) pdf.__bytes = bytes;
+  }
+}
+async function addPdfFiles(fileList, { revision = false } = {}) {
+  const files = [...fileList].filter(f => f && (f.type === "application/pdf" || /\.pdf$/i.test(f.name)));
+  if (!files.length) return;
+  if (revision && !currentPdf()) {
+    showToast("ยังไม่มีไฟล์ที่ต้องการอัปเดตแบบแก้ไข", "warn");
+    return;
+  }
+  const target = revision ? currentPdf() : null;
+  for (const file of files) {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!window.pdfjsLib) throw new Error("pdf.js ยังโหลดไม่เสร็จ");
+      const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+      if (revision && target) {
+        state.pdfDocs.delete(target.id);
+        target.name = file.name;
+        target.pageCount = doc.numPages;
+        target.rev = (target.rev || 0) + 1;
+        target.__bytes = bytes;
+        await idbPutPdf(target.id, bytes);
+        state.pdfDocs.set(target.id, doc);
+        showToast(`อัปเดตแบบแก้ไข Rev.${target.rev} แล้ว (รายการเดิมยังอยู่ครบ)`, "success");
+      } else {
+        const id = uid("pdf");
+        const rec = {
+          id,
+          name: file.name,
+          pageCount: doc.numPages,
+          rev: 0,
+          scales: {},
+          pageFloors: {},
+          __bytes: bytes
+        };
+        state.project.pdfs.push(rec);
+        state.project.activePdfId = id;
+        state.project.activePage = 1;
+        state.pdfDocs.set(id, doc);
+        await idbPutPdf(id, bytes);
       }
-    }
-    const writeUpdatedAt = Date.now();
-    state.masterDb.updatedAt = writeUpdatedAt;
-    // จำลายเซ็นของชุดที่ส่งจริง (ถ้ามีข้อมูลใหม่มาระหว่างรอ write จะได้ส่งอีกรอบ)
-    const payload = masterDbPayload();
-    const payloadSignature = masterDbCoreSignature(state.masterDb);
-    await withSyncTimeout(setDoc(ref, payload, { merge: true }), 15000);
-    lastPushedSignature = payloadSignature;
-    lastMasterDbPushOkAt = Date.now();
-    localStorage.setItem("hiroisho_master_db_push_ok", String(lastMasterDbPushOkAt));
-    masterDbLastError = "";
-    masterDbRetryAt = 0;
-    masterDbRetryDelay = 30000;
-    firestorePauseDelay = FIRESTORE_PAUSE_BASE_MS;
-    if (masterDbRetryTimer) { clearTimeout(masterDbRetryTimer); masterDbRetryTimer = null; }
-    state.masterDb.lastSyncedAt = writeUpdatedAt;
-    localStorage.setItem("hiroisho_master_db", JSON.stringify(state.masterDb));
-    const changedItems = applyRenameLogToItems(state.project?.items || [], state.masterDb.renameLog || []);
-    if (changedItems.length) {
-      renderOverlay();
-      renderPageItemsSidebar();
-      updateSelectedItemInspector();
-      syncChangedRoomItems(changedItems);
-    }
-    void applyRenameLogToSavedProjects();
-  } catch (e) {
-    const code = String(e?.code || "");
-    if (code.includes("resource-exhausted")) {
-      pauseFirestoreSync("quota เต็ม");
-      masterDbLastError = "quota เต็ม";
-      return;
-    }
-    // SDK ค้างจนหมดเวลา: พักสั้น ๆ แล้วลองเขียนจริงอีกครั้ง
-    if (code.includes("timeout")) {
-      pauseFirestoreSync("cloud ไม่ตอบ", 5 * 60 * 1000);
-      masterDbLastError = "cloud ไม่ตอบ (timeout)";
-      return;
-    }
-    masterDbLastError = masterDbErrorText(e);
-    renderMasterDbSyncStatus();
-    masterDbRetryAt = Date.now() + masterDbRetryDelay;
-    masterDbRetryDelay = Math.min(masterDbRetryDelay * 2, MASTER_DB_MAX_RETRY_MS);
-    // ยังมีข้อมูลในเครื่องที่ยังไม่ขึ้น cloud → ลองใหม่เองหลังพ้นช่วงถอยรอ
-    scheduleMasterDbRetry();
-    console.warn(`Cloud master DB sync skipped (retry in ${Math.round(masterDbRetryDelay / 1000)}s):`, e?.code || e);
-
-    masterDbSyncing = false;
-    renderMasterDbSyncStatus();
-    // มีการแก้ไขระหว่างซิงก์ → ส่งอีกรอบ แต่ไม่วนถ้าไม่เปลี่ยน
-    // (ตอนพักหรือล้มเหลว ปล่อยให้ตัวตั้งเวลา retry เป็นคนลองใหม่ ไม่ต้องตั้ง timer ซ้อน)
-    if (!isFirestoreSyncPaused() && !masterDbLastError &&
-        masterDbCoreSignature(state.masterDb) !== lastPushedSignature) {
-      scheduleMasterDbSync(200);
+    } catch (e) {
+      console.error(e);
+      showToast(`เปิดไฟล์ "${file.name}" ไม่สำเร็จ: ${e.message}`, "error");
     }
   }
+  rebuildPdfSelect();
+  syncScaleSelect();
+  schedulePersist();
+  await renderPdfPage(true);
+  renderAll();
 }
-
-let unsubscribeGlobalMasterDb = null;
-let masterDbListenTarget = null;
-
-async function flushPendingRoomJoin() {
-  if (state.pendingRoomJoinCode && !state.roomId) {
-    const codeToJoin = state.pendingRoomJoinCode;
-    state.pendingRoomJoinCode = null;
-    await joinRoomByCode(codeToJoin, state.userName);
+async function renderPdfPage(refit = false) {
+  const pdf = currentPdf();
+  const prompt = $("emptyPdfPrompt");
+  const layer = $("canvasTransformLayer");
+  const pdfCanvas = $("pdfRenderCanvas");
+  const overlay = $("overlayRenderCanvas");
+  if (!pdf) {
+    prompt?.classList.remove("hidden");
+    layer?.classList.add("hidden");
+    state.baseW = 0; state.baseH = 0;
+    state.project.activePage = 1;
+    rebuildPdfSelect();
+    drawOverlay();
+    return;
   }
-}
-
-function subscribeGlobalMasterDb() {
-  if (!fbDb) return;
-  // กันสมัคร listener ซ้ำ (ทำให้อ่านข้อมูลเพิ่มโดยไม่จำเป็น)
-  if (typeof unsubscribeGlobalMasterDb === "function" && masterDbListenTarget === fbDb) return;
-  if (typeof unsubscribeGlobalMasterDb === "function") {
-    unsubscribeGlobalMasterDb();
-    unsubscribeGlobalMasterDb = null;
-  }
-  masterDbListenTarget = fbDb;
-  const ref = doc(fbDb, "artifacts", APP_ID, "public", "data", "global_master_db", "shared");
-  let firstSnapshot = true;
-  unsubscribeGlobalMasterDb = onSnapshot(ref, (snap) => {
-    // ยังไม่มีเอกสารบน cloud แต่ในเครื่องมีการแก้ไข → สร้างให้
-    if (!snap.exists()) {
-      if (!masterDbSyncing && masterDbCoreSignature(state.masterDb) !== lastPushedSignature) scheduleMasterDbSync();
-      return;
-    }
-    const data = snap.data();
-    const remoteUpdatedAt = Number(data.updatedAt || 0);
-    lastRemoteSeenAt = remoteUpdatedAt;
-    const seenAt = Number(state.masterDb.lastSyncedAt || 0);
-    const localUpdatedAt = Number(state.masterDb.updatedAt || 0);
-    const isFirst = firstSnapshot;
-    firstSnapshot = false;
-
-    // cloud มีเวอร์ชันที่ยังไม่เคยรวม → รวมเข้าด้วยกัน (ไม่ทับทั้งชุด)
-    if (remoteUpdatedAt > seenAt || (isFirst && remoteUpdatedAt === 0 && localUpdatedAt === 0)) {
-      mergeMasterDbFromRemote(data, remoteUpdatedAt);
-    }
-    // เครื่องเรามีสิ่งที่ cloud ยังไม่มี → ส่งชุดที่รวมแล้วขึ้นไป (หน่วงรวมรอบ)
-    if (!masterDbSyncing && masterDbCoreSignature(state.masterDb) !== masterDbCoreSignature(data)) {
-      scheduleMasterDbSync();
-    }
-  }, (err) => {
-    if (String(err?.code || "").includes("resource-exhausted")) {
-      pauseFirestoreSync("quota เต็ม");
-      return;
-    }
-    console.warn("Global master DB offline/retry:", err?.code || err);
-  });
-}
-
-// รวมฐานข้อมูลสองชุด (ไม่แตะเวลา/สถานะซิงก์)
-function combineMasterDb(local, remote) {
-  const log = mergeRenameLogs(remote?.renameLog, local.renameLog);
-  const adds = mergeMetaList(remote?.adds, local.adds, log);
-  // รายการลบไม่แปลงตาม rename log และ Tombstone ที่เวลาล้ำหน้า (นาฬิกาเพี้ยน) ถูกปรับเวลาให้อ่อนลง
-  const deletions = neutralizeSkewedDeletions(mergeMetaList(remote?.deletions, local.deletions, log, false), adds);
-  const catalog = mergeMasterDbCatalog(local.catalog, remote?.catalog, deletions, log).map(cat => {
-    let out = cat;
-    for (const entry of log) {
-      if (entry?.f === "catalog" && entry.id === cat.id && entry.value) out = { ...out, ...entry.value };
-    }
-    return out;
-  });
-  const next = { ...local, catalog, renameLog: log, deletions, adds };
-  for (const field of MASTER_DB_VALUE_FIELDS) {
-    next[field] = mergeMasterDbValues(field, local[field], remote?.[field], deletions, adds, log);
-  }
-  return next;
-}
-
-// รวมฐานข้อมูลจาก cloud เข้ากับของเครื่อง (เพิ่ม/แก้ชื่อ/ลบ ตามรายการ ไม่ทับทั้งชุด)
-function mergeMasterDbFromRemote(data, remoteUpdatedAt = 0) {
-  const local = state.masterDb;
-  const next = combineMasterDb(local, data);
-  next.updatedAt = Math.max(Number(local.updatedAt || 0), Number(remoteUpdatedAt || 0));
-  next.lastSyncedAt = Number(remoteUpdatedAt || 0);
-  state.masterDb = next;
-  ensureDefaultRackSpecs();
-  const log = next.renameLog;
-  // รายการที่กำลังแก้อยู่ในฟอร์มอาจถูกลบ/เปลี่ยนชื่อจากเครื่องอื่นแล้ว
-  if (editingCatalogId && !state.masterDb.catalog.some(c => c.id === editingCatalogId)) editingCatalogId = null;
-  localStorage.setItem("hiroisho_master_db", JSON.stringify(state.masterDb));
-  refreshMasterDbUI();
-  const changedItems = applyRenameLogToItems(state.project?.items || [], log);
-  if (changedItems.length) {
-    renderOverlay();
-    renderPageItemsSidebar();
-    updateSelectedItemInspector();
-    // ส่งชื่อใหม่ให้ห้องแชร์ เพื่อไม่ให้เครื่องอื่นดึงชื่อเดิมกลับมา
-    syncChangedRoomItems(changedItems);
-  }
-  void applyRenameLogToSavedProjects();
-  return state.masterDb;
-}
-
-// รวมฐานข้อมูลที่ฝังมากับไฟล์โปรเจกต์ (อาจเก่า) เข้ากับฐานข้อมูลกลางของเครื่อง
-function mergeProjectMasterDb(projDb) {
-  if (!projDb) return;
-  state.masterDb = combineMasterDb(state.masterDb, projDb);
-  ensureDefaultRackSpecs();
-  refreshMasterDbUI();
-}
-
-// บันทึกการเพิ่ม/ลบ (ล้างฝั่งตรงข้ามของค่าเดิมก่อนเสมอ)
-function setMasterDbMeta(field, key, kind) {
-  if (!key) return;
-  const db = state.masterDb;
-  const listName = kind === "add" ? "adds" : "deletions";
-  const otherName = kind === "add" ? "deletions" : "adds";
-  const drop = e => !(e.f === field && e.k === key);
-  db[otherName] = (Array.isArray(db[otherName]) ? db[otherName] : []).filter(drop);
-  db[listName] = (Array.isArray(db[listName]) ? db[listName] : []).filter(drop);
-  db[listName].push({ f: field, k: key, at: Date.now() });
-  db[listName] = trimMetaList(db[listName]);
-}
-
-function recordMasterDbAdd(field, value) { setMasterDbMeta(field, value, "add"); }
-function recordMasterDbDelete(field, key) { setMasterDbMeta(field, key, "del"); }
-
-// ==================== ประวัติการเปลี่ยนชื่อฐานข้อมูลกลาง ====================
-// เก็บ old → new ไว้ในฐานข้อมูลกลาง (ซิงก์ขึ้น cloud) แล้วใช้แก้โปรเจกต์ที่บันทึกไว้ทั้งหมด
-function recordMasterDbRename(entry) {
-  if (!Array.isArray(state.masterDb.renameLog)) state.masterDb.renameLog = [];
-  state.masterDb.renameLog.push({ ...entry, at: Date.now() });
-  if (state.masterDb.renameLog.length > 300) state.masterDb.renameLog.shift();
-  // ชื่อใหม่ถือเป็นรายการที่เพิ่งเพิ่ม — กันการลบเก่ามาลบชื่อใหม่ทิ้ง
-  if (entry.f !== "catalog" && entry.to) recordMasterDbAdd(entry.f, entry.to);
-}
-
-// รวมประวัติเปลี่ยนชื่อจากหลายแหล่ง (ขจัดซ้ำ คงลำดับเวลา)
-function mergeRenameLogs(...logs) {
-  const map = new Map();
-  for (const log of logs) {
-    if (!log) continue;
-    for (const entry of log) {
-      if (!entry || !entry.f) continue;
-      const key = entry.f + (entry.from !== undefined ? "|" + entry.from : "");
-      if (!entry.to) continue;
-      const prev = map.get(key);
-      if (!prev || entry.at >= prev.at) map.set(key, { f: entry.f, from: entry.from || "", to: entry.to, at: entry.at });
-    }
-  }
-  const out = [];
-  for (const [key, value] of map) {
-    out.push({ f: value.f, from: value.from, to: value.to, at: value.at });
-  }
-  return out;
-}
-
-// ==================== 4. COLLABORATIVE ROOM ====================
-// เริ่มต้นห้องแชร์ (Host)
-async function createHostRoom() {
-  const btnCreate = document.getElementById("btnCreateHostRoom");
-  if (btnCreate) {
-    btnCreate.disabled = true;
-    btnCreate.classList.add("opacity-60", "pointer-events-none");
-  }
-
+  state.project.activePage = clamp(pageNumber(), 1, pdf.pageCount || 1);
+  rebuildPdfSelect();
+  syncScaleSelect();
+  updatePageFloorHint();
   try {
-    const nameInput = document.getElementById("collabUserNameInput").value.trim();
-    if (nameInput) {
-      state.userName = nameInput;
-      localStorage.setItem("hiroisho_username", state.userName);
+    await loadPdfFromIdbIfNeeded(pdf);
+    const doc = await getPdfDoc(pdf);
+    if (!doc) {
+      prompt?.classList.remove("hidden");
+      layer?.classList.add("hidden");
+      showToast("ไม่พบไฟล์ PDF ของโครงการนี้ กรุณาเปิดไฟล์ใหม่อีกครั้ง", "warn");
+      return;
     }
-
-    const roomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const uid = getActiveUserId();
-    const initialMember = {
-      uid,
-      name: state.userName,
-      role: "host",
-      joinedAt: Date.now(),
-      lastSeen: Date.now()
-    };
-
-    state.roomId = roomCode;
-    state.isHost = true;
-    state.roomMembersData = { [uid]: initialMember };
-    state.roomPresenceMembers = { [uid]: initialMember };
-    renderCollabRoomUI();
-
-    if (fbDb) {
-      await setDoc(doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomCode), sanitizeFirestorePayload({
-        projectName: state.project.name,
-        systems: state.project.systems,
-        activeSystem: state.project.activeSystem,
-        areas: state.project.areas,
-        activeArea: state.project.activeArea,
-        activePdfId: state.project.activePdfId,
-        activePage: state.project.activePage,
-        members: { [uid]: initialMember }
-      }), { merge: true });
+    const page = await doc.getPage(state.project.activePage);
+    const vp = page.getViewport({ scale: 1 });
+    state.baseW = vp.width;
+    state.baseH = vp.height;
+    const rs = clamp(Number(state.renderScale) || 2, 1, 4);
+    const w = Math.max(1, Math.round(vp.width * rs));
+    const h = Math.max(1, Math.round(vp.height * rs));
+    pdfCanvas.width = w; pdfCanvas.height = h;
+    pdfCanvas.style.width = `${vp.width}px`;
+    pdfCanvas.style.height = `${vp.height}px`;
+    overlay.width = w; overlay.height = h;
+    overlay.style.width = `${vp.width}px`;
+    overlay.style.height = `${vp.height}px`;
+    const ctx = pdfCanvas.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: rs }) }).promise;
+    prompt?.classList.add("hidden");
+    layer?.classList.remove("hidden");
+    const key = `${pdf.id}:${state.project.activePage}`;
+    if (refit || state.fittedFor !== key) {
+      fitToScreen();
+      state.fittedFor = key;
+    } else {
+      applyTransform();
     }
-
-    showToast(`สร้างห้องแชร์รหัส ${roomCode} สำเร็จ`, "success");
+    drawOverlay();
+    refreshPageItemsList();
+    updateInspector();
   } catch (e) {
     console.error(e);
-    showToast("สร้างห้องแชร์ไม่สำเร็จ: " + e.message, "error");
-  } finally {
-    if (btnCreate) {
-      btnCreate.disabled = false;
-      btnCreate.classList.remove("opacity-60", "pointer-events-none");
-    }
+    showToast(`แสดงแบบแปลนไม่สำเร็จ: ${e.message}`, "error");
   }
 }
-
-// เข้าร่วมห้องแชร์
-async function joinRoomByCode(codeRaw, customName = "") {
-  const code = (codeRaw || "").trim().toUpperCase();
-  if (!code) {
-    showToast("กรุณากรอกรหัสห้อง (Room ID)", "warn");
+function fitToScreen() {
+  const ws = $("canvasWorkspace");
+  if (!ws || !state.baseW || !state.baseH) return;
+  const w = ws.clientWidth - 32;
+  const h = ws.clientHeight - 32;
+  const z = Math.min(w / state.baseW, h / state.baseH);
+  state.zoom = clamp(z, 0.03, 8);
+  state.panX = (ws.clientWidth - state.baseW * state.zoom) / 2;
+  state.panY = (ws.clientHeight - state.baseH * state.zoom) / 2;
+  applyTransform();
+}
+function applyTransform() {
+  const layer = $("canvasTransformLayer");
+  if (layer) {
+    layer.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+    layer.style.transformOrigin = "0 0";
+  }
+  const zl = $("zoomLevelText");
+  if (zl) zl.textContent = `${Math.round(state.zoom * 100)}%`;
+}
+function zoomAt(clientX, clientY, factor) {
+  const ws = $("canvasWorkspace");
+  if (!ws || !state.baseW) return;
+  const rect = ws.getBoundingClientRect();
+  const mx = clientX - rect.left;
+  const my = clientY - rect.top;
+  const next = clamp(state.zoom * factor, 0.03, 8);
+  const ratio = next / state.zoom;
+  state.panX = mx - (mx - state.panX) * ratio;
+  state.panY = my - (my - state.panY) * ratio;
+  state.zoom = next;
+  applyTransform();
+}
+function setPage(n) {
+  const pdf = currentPdf();
+  if (!pdf) {
+    // ยังไม่ได้เปิด PDF: กันปุ่มเลื่อนหน้า/คีย์บอร์ดไปล้างขนาดหน้างานที่ค้างอยู่
+    showToast("ยังไม่มีไฟล์ PDF ในโครงการนี้", "info");
     return;
   }
-  if (customName && customName.trim()) {
-    state.userName = customName.trim();
-    localStorage.setItem("hiroisho_username", state.userName);
-  }
-
-  showToast(`กำลังเข้าร่วมห้อง ${code}...`, "info");
-  await ensureFirebaseReady();
-  if (!fbDb) {
-    showToast("เชื่อมต่อฐานข้อมูลออนไลน์ไม่สำเร็จ โปรดตรวจสอบอินเทอร์เน็ต", "error");
-    return;
-  }
-
-  const uid = getActiveUserId();
-  try {
-    const snap = await withTimeout(getDoc(getRoomDocRef(code)), 10000, "การตรวจสอบห้องแชร์");
-    if (!snap.exists()) {
-      showToast(`ไม่พบรหัสห้อง "${code}" หรือห้องถูกปิดไปแล้ว`, "error");
-      return;
-    }
-    const roomData = snap.data();
-    const role = roomData.hostUid === uid ? "host" : "member";
-
-    state.roomId = code;
-    state.isHost = role === "host";
-    state.loadedPdfIdsInRoom.clear();
-    state.roomMembersData = roomData.members || {};
-    state.roomPresenceMembers = {};
-
-    await registerMemberPresence(code, role);
-
-    state.project.name = roomData.projectName || state.project.name;
-    if (Array.isArray(roomData.systems) && roomData.systems.length) {
-      state.project.systems = roomData.systems;
-      state.project.activeSystem = roomData.activeSystem || roomData.systems[0];
-    }
-    if (roomData.areas) state.project.areas = roomData.areas;
-    if (roomData.activeArea) state.project.activeArea = roomData.activeArea;
-    if (roomData.activePdfId) state.project.activePdfId = roomData.activePdfId;
-    if (roomData.activePage) state.project.activePage = roomData.activePage;
-
-    refreshProjectUI();
-    subscribeToRoom(code);
-    startRoomPresenceHeartbeat(code);
-    renderCollabRoomUI(roomData);
-    // เข้าห้องแล้ว งานค้างของเครื่องนี้ไม่ต้องขึ้น Drive (Host เป็นผู้เซฟ)
-    resetDriveAutoSaveTracking();
-    renderDriveAutoSaveStatus();
-    document.getElementById("modalProjects").classList.add("hidden");
-    showToast(`เข้าร่วมห้อง ${code} สำเร็จ (${state.userName})`, "success");
-  } catch (err) {
-    console.error(err);
-    showToast("เข้าร่วมห้องไม่สำเร็จ: " + err.message, "error");
-  }
+  state.project.activePage = clamp(n, 1, pdf.pageCount);
+  state.selectedId = null;
+  renderPdfPage(false);
+  renderAll();
 }
-
-function getRoomDocRef(roomId) {
-  return doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomId);
-}
-
-function getRoomMembersColRef(roomId) {
-  return collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomId, "members");
-}
-
-function getRoomMemberDocRef(roomId, uid) {
-  return doc(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomId, "members", uid);
-}
-
-function getRoomItemsColRef(roomId) {
-  return collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomId, "items");
-}
-
-function getRoomPdfsColRef(roomId) {
-  return collection(fbDb, "artifacts", APP_ID, "public", "data", "collab_rooms", roomId, "pdfs");
-}
-
-async function registerMemberPresence(roomCode, role) {
-  if (!roomCode || !fbDb) return;
-  const uid = getActiveUserId();
-  const memberPayload = sanitizeFirestorePayload({
-    uid,
-    name: state.userName,
-    role,
-    joinedAt: Date.now(),
-    lastSeen: Date.now()
-  });
-  state.roomPresenceMembers[uid] = memberPayload;
-  state.roomMembersData[uid] = memberPayload;
-  renderCollabRoomUI();
-
-  try {
-    await setDoc(getRoomMemberDocRef(roomCode, uid), memberPayload, { merge: true });
-  } catch (e) {
-    console.warn("Subcollection member presence write fallback:", e);
-  }
-  try {
-    await setDoc(getRoomDocRef(roomCode), sanitizeFirestorePayload({
-      members: {
-        [uid]: memberPayload
-      },
-      updatedAt: Date.now()
-    }), { merge: true });
-  } catch (e) {
-    console.warn("Room master member write fallback:", e);
-  }
-}
-
-// กลับมาใช้งานแท็บอีกครั้ง → แจ้งสถานะทันที ไม่ต้องรอรอบถัดไป
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
-  markUserActivity();
-  if (state.roomId) void sendRoomHeartbeat(state.roomId);
-});
-
-// กลับไปใช้งานแท็บอีกครั้ง → แจ้งสถานะทันที ไม่ต้องรอรอบถัดไป
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
-  markUserActivity();
-  if (state.roomId) void sendRoomHeartbeat(state.roomId);
-});
-
-// กลับจากการปิด/ออกจากห้อง
-function closeOrLeaveRoom() {
-  if (!state.roomId) return;
-  const code = state.roomId;
-  const uid = getActiveUserId();
-  if (fbDb) {
-    try {
-      if (state.isHost) {
-        await deleteDoc(getRoomDocRef(code));
-        showToast(`ปิดห้องแชร์ ${code} เรียบร้อยแล้ว`, "info");
-      } else {
-        await deleteDoc(getRoomMemberDocRef(code, uid)).catch(() => {});
-        await updateDoc(getRoomDocRef(code), {
-          [`members.${uid}`]: deleteField()
-        }).catch(() => {});
-        showToast(`ออกจากห้อง ${code} แล้ว`, "info");
-      }
-    } catch (e) { console.warn(e); }
-  }
-  cleanupRoomListeners();
-  state.roomId = null;
-  state.isHost = false;
-  state.roomMembersData = {};
-  state.roomPresenceMembers = {};
-  renderCollabRoomUI();
-  renderDriveAutoSaveStatus();
-}
-
-// ฟังก์ชันสำหรับเลือกอุปกรณ์ในห้องแชร์
-function getMergedRoomMembers() {
-  if (!state.roomMembersData) return {};
-  // รวมสมาชิกจาก all sources (presence + master data)
-  const merged = {};
-  for (const [uid, m] of Object.entries(state.roomMembersData)) {
-    merged[uid] = m;
-  }
-  // เพิ่ม presence ถ้ามี
-  for (const [uid, m] of Object.entries(state.roomPresenceMembers)) {
-    if (!merged[uid]) {
-      merged[uid] = m;
-    }
-  }
-  return merged;
-}
-
-// ==================== 5. PDF RENDERING & PER-PAGE SCALE MEMORY ====================
-function getActivePdf() {
-  return state.project.pdfs.find(p => p.id === state.project.activePdfId) || null;
-}
-
-function getCurrentPageScale() {
-  const pdf = getActivePdf();
-  if (!pdf) return 100;
-  if (!pdf.scales) pdf.scales = {};
-  return pdf.scales[state.project.activePage] || 100;
-}
-
-function setCurrentPageScale(scaleDenom) {
-  const pdf = getActivePdf();
+function setScaleDenom(value) {
+  const pdf = currentPdf();
   if (!pdf) return;
-  if (!pdf.scales) pdf.scales = {};
-  pdf.scales[state.project.activePage] = scaleDenom;
-  syncScaleDropdownUI(scaleDenom);
-  renderOverlay();
-  triggerAutoSave();
-  if (state.roomId && state.isHost) {
-    uploadPdfChunksToRoom(state.roomId, pdf);
+  pdf.scales = pdf.scales || {};
+  pdf.scales[pageNumber()] = Number(value) || 100;
+  syncScaleSelect();
+  schedulePersist();
+  drawOverlay();
+  if (isHiroishoOpen()) renderHiroishoTable();
+}
+
+/* ------------------------------------------------------------------ *
+ * 7. Overlay drawing
+ * ------------------------------------------------------------------ */
+function pageScale() {
+  const pdf = currentPdf();
+  return Number(pdf?.scales?.[pageNumber()]) || 100;
+}
+function segMeters(a, b) {
+  const dx = (b.x - a.x) * state.baseW;
+  const dy = (b.y - a.y) * state.baseH;
+  return Math.hypot(dx, dy) * MM_PER_PT / 1000 * pageScale();
+}
+function polyMeters(points) {
+  let m = 0;
+  for (let i = 1; i < points.length; i++) m += segMeters(points[i - 1], points[i]);
+  return m;
+}
+function rackMeters(points, mode) {
+  let m = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const dx = Math.abs(b.x - a.x) * state.baseW;
+    const dy = Math.abs(b.y - a.y) * state.baseH;
+    const px = mode === "vertical" ? dy : dx;
+    m += px * MM_PER_PT / 1000 * pageScale();
+  }
+  return m;
+}
+function toBase(x, y) {
+  return { x: x * state.baseW, y: y * state.baseH };
+}
+function shapePath(ctx, x, y, r, shape, rotation = 0) {
+  ctx.beginPath();
+  const rot = (rotation || 0) * Math.PI / 180;
+  switch (shape) {
+    case "square":
+      ctx.rect(x - r, y - r, r * 2, r * 2); break;
+    case "rect":
+      ctx.rect(x - r * 1.35, y - r * 0.8, r * 2.7, r * 1.6); break;
+    case "triangle": {
+      for (let i = 0; i < 3; i++) {
+        const a = rot - Math.PI / 2 + i * (Math.PI * 2 / 3);
+        const px = x + Math.cos(a) * r * 1.15;
+        const py = y + Math.sin(a) * r * 1.15;
+        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      }
+      ctx.closePath(); break;
+    }
+    case "hexagon":
+    case "octagon": {
+      const n = shape === "hexagon" ? 6 : 8;
+      for (let i = 0; i < n; i++) {
+        const a = rot + i * (Math.PI * 2 / n);
+        const px = x + Math.cos(a) * r;
+        const py = y + Math.sin(a) * r;
+        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      }
+      ctx.closePath(); break;
+    }
+    case "star": {
+      const spikes = 5;
+      for (let i = 0; i < spikes * 2; i++) {
+        const rr = i % 2 === 0 ? r * 1.15 : r * 0.5;
+        const a = rot - Math.PI / 2 + i * Math.PI / spikes;
+        const px = x + Math.cos(a) * rr;
+        const py = y + Math.sin(a) * rr;
+        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      }
+      ctx.closePath(); break;
+    }
+    default:
+      ctx.arc(x, y, r, 0, Math.PI * 2);
   }
 }
+function labelBox(ctx, x, y, text, color) {
+  ctx.font = "600 10px Inter, 'Noto Sans Thai', sans-serif";
+  const pad = 3;
+  const w = ctx.measureText(text).width + pad * 2;
+  const h = 14;
+  ctx.fillStyle = "rgba(2,6,23,0.82)";
+  ctx.strokeStyle = color || "#475569";
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.roundRect(x, y - h + 2, w, h, 3);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#e2e8f0";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x + pad, y - h / 2 + 2);
+  return w;
+}
+function drawOverlay() {
+  const canvas = $("overlayRenderCanvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!state.baseW || !state.baseH) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
+  const rs = clamp(Number(state.renderScale) || 2, 1, 4);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  ctx.clearRect(0, 0, state.baseW, state.baseH);
+  ctx.save();
+  ctx.textBaseline = "middle";
 
-// ==================== 6. RACK & WIRE MASTER DB ====================
-// ... (rest of the file)
+  const pdfId = state.project.activePdfId;
+  const page = pageNumber();
+  const items = pageItems(pdfId, page);
 
-// ==================== 14. MODAL UI ====================
-// โม달การตั้งค่าฐานข้อมูลราง/ข้อต่อ
-document.getElementById("btnOpenRackMasterDb")?.addEventListener("click", () => {
-  document.getElementById("modalRackMasterDb").classList.remove("hidden");
-  updateCadCrosshairMode();
-});
-document.getElementById("btnCloseRackMasterDb")?.addEventListener("click", () => {
-  editingRackSpecOldVal = null;
-  editingRackFittingOldVal = null;
-  document.getElementById("modalRackMasterDb").classList.add("hidden");
-  updateCadCrosshairMode();
-});
-
-// ... (rest of the file)
-
-// Collab Modal & Startup Join
-document.getElementById("btnOpenCollab").addEventListener("click", () => {
-  renderCollabRoomUI();
-  document.getElementById("modalCollab").classList.remove("hidden");
-  // Reset tool and equipment panels when opening collab room to prevent UI conflicts
-  state.tool = "select";
-  document.querySelectorAll('.tool-btn').forEach(b => b.className = 'tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800');
-  document.querySelector('.tool-btn[data-tool="select"]').className = 'tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-amber-500 text-slate-950';
-  document.getElementById('panelCountSettings').classList.add('hidden');
-  document.getElementById('panelWireSettings').classList.add('hidden');
-  document.getElementById('panelRackSettings').classList.add('hidden');
-  updateCadCrosshairMode();
-});
-document.getElementById("btnCloseCollab").addEventListener("click", () => {
-  document.getElementById("modalCollab").classList.add("hidden");
-  updateCadCrosshairMode();
-});
-
-// Google Drive Connect Button - Show config panel
-const btnConnectGoogleDrive = document.getElementById("btnConnectGoogleDrive");
-if (btnConnectGoogleDrive) {
-  btnConnectGoogleDrive.addEventListener("click", () => {
-    const configPanel = document.getElementById("gdriveConfigPanel");
-    const connectedArea = document.getElementById("gdriveConnectedArea");
-    const connectBtnText = document.getElementById("gdriveConnectBtnText");
-    
-    if (configPanel.classList.contains("hidden")) {
-      // Show config panel, hide connected area
-      configPanel.classList.remove("hidden");
-      connectedArea.classList.add("hidden");
-      connectBtnText.textContent = "บันทึกการเชื่อมต่อ";
-    } else {
-      // Hide config panel
-      configPanel.classList.add("hidden");
-      connectBtnText.textContent = "เชื่อมต่อ Google Drive";
+  for (const item of items) {
+    if (item.type === "count" && state.showCountTags !== false) {
+      const p = toBase(item.x, item.y);
+      const r = 9;
+      const color = item.color || "#ef4444";
+      ctx.beginPath();
+      ctx.fillStyle = hexA(color, 0.42);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.8;
+      shapePath(ctx, p.x, p.y, r, item.shape || "circle", item.rotation || 0);
+      ctx.fill(); ctx.stroke();
+      if ((item.qty || 1) > 1) {
+        ctx.fillStyle = "#fff";
+        ctx.font = "700 9px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`x${item.qty}`, p.x, p.y + 0.5);
+        ctx.textAlign = "left";
+      }
+      if (item.id === state.selectedId) {
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - 24, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#facc15";
+        ctx.fill();
+      }
+      const tag = `${item.name || ""}${(item.qty || 1) > 1 ? ` ×${item.qty}` : ""}`;
+      labelBox(ctx, p.x + r + 3, p.y - r, tag, color);
     }
-  });
-}
-
-// Toggle GDrive Config Panel
-const btnToggleGDriveConfig = document.getElementById("btnToggleGDriveConfig");
-if (btnToggleGDriveConfig) {
-  btnToggleGDriveConfig.addEventListener("click", () => {
-    const configPanel = document.getElementById("gdriveConfigPanel");
-    configPanel.classList.toggle("hidden");
-  });
-}
-
-// Save GDrive Config Button
-const btnSaveGDriveConfig = document.getElementById("btnSaveGDriveConfig");
-if (btnSaveGDriveConfig) {
-  btnSaveGDriveConfig.addEventListener("click", () => {
-    const clientId = document.getElementById("inputGDriveClientId").value.trim();
-    const folderId = document.getElementById("inputGDriveFolderId").value.trim();
-    
-    if (!clientId) {
-      showToast("กรุณาใส่ Google OAuth Client ID", "error");
-      return;
+    if (item.type === "wire" && state.showWireTags !== false) {
+      drawPoly(ctx, item.points, item.color || "#0ea5e9", item);
     }
-    
-    // Save config to localStorage
-    localStorage.setItem("gdrive_client_id", clientId);
-    localStorage.setItem("gdrive_folder_id", folderId);
-    
-    // Show connected area, hide config panel
-    const configPanel = document.getElementById("gdriveConfigPanel");
-    const connectedArea = document.getElementById("gdriveConnectedArea");
-    const connectBtnText = document.getElementById("gdriveConnectBtnText");
-    
-    configPanel.classList.add("hidden");
-    connectedArea.classList.remove("hidden");
-    connectBtnText.textContent = "เชื่อมต่อ Google Drive";
-    
-    showToast("บันทึกการตั้งค่า Google Drive สำเร็จ", "success");
-  });
-}
+    if (item.type === "rack" && state.showRackTags !== false) {
+      drawPoly(ctx, item.points, item.color || "#f97316", item);
+    }
+    if (item.type === "riser" && state.showWireTags !== false) {
+      const p = toBase(item.x, item.y);
+      const color = item.color || "#0ea5e9";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = hexA(color, 0.35);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = "700 11px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(item.dir === "↓" ? "↓" : "↑", p.x, p.y + 0.5);
+      ctx.textAlign = "left";
+      if (item.id === state.selectedId) {
+        ctx.strokeStyle = "#facc15";
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.arc(p.x, p.y, 13, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      labelBox(ctx, p.x + 12, p.y - 9, `立上 ${formatMeters(item.meters)}m`, color);
+    }
+  }
 
-// Save Current to GDrive Button
-const btnSaveCurrentToGDrive = document.getElementById("btnSaveCurrentToGDrive");
-if (btnSaveCurrentToGDrive) {
-  btnSaveCurrentToGDrive.addEventListener("click", () => {
-    showToast("ฟีเจอร์อัปโหลดโครงการลง Drive ยังไม่พร้อม", "error");
-  });
+  drawDraft(ctx);
+  drawAiZone(ctx);
+  drawCalibration(ctx);
+  if (penModeActive() && state.mouse && !state.drag) drawPenPick(ctx);
+  ctx.restore();
 }
-
-// Refresh GDrive Projects Button
-const btnRefreshGDriveProjects = document.getElementById("btnRefreshGDriveProjects");
-if (btnRefreshGDriveProjects) {
-  btnRefreshGDriveProjects.addEventListener("click", () => {
-    showToast("ฟีเจอร์รีเฟรชรายการยังไม่พร้อม", "error");
-  });
+function hexA(hex, a) {
+  const h = String(hex || "#ef4444").replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
-document.getElementById("btnCreateHostRoom").addEventListener("click", createHostRoom);
-document.getElementById("btnJoinRoom").addEventListener("click", () => {
-  joinRoomByCode(
-    document.getElementById("joinRoomCodeInput").value,
-    document.getElementById("collabUserNameInput").value
-  );
-});
-document.getElementById("btnStartupJoinRoom").addEventListener("click", () => {
-  joinRoomByCode(
-    document.getElementById("startupJoinRoomCodeInput").value,
-    document.getElementById("startupJoinUserNameInput").value
-  );
-});
-document.getElementById("btnCopyRoomCode").addEventListener("click", async () => {
-  if (!state.roomId) return;
-  await copyTextToClipboard(state.roomId);
-  showToast(`คัดลอกรหัสห้อง ${state.roomId} แล้ว`, "success");
-});
-document.getElementById("btnCopyRoomLink").addEventListener("click", async () => {
-  if (!state.roomId) return;
-  const shareUrl = buildRoomShareUrl(state.roomId);
-  await copyTextToClipboard(shareUrl);
-  showToast(`คัดลอกลิงก์แชร์ห้อง ${state.roomId} แล้ว ส่งให้เพื่อนคลิกเข้าห้องได้เลย`, "success");
-});
-document.getElementById("btnCloseOrLeaveRoom").addEventListener("click", closeOrLeaveRoom);
-
-// Manage Systems Button
-document.getElementById("btnManageSystems").addEventListener("click", () => {
-  // Toggle system switcher visibility
-  const systemSwitcher = document.getElementById("systemSwitcherGroup");
-  const select = document.getElementById("selectActiveSystem");
-  
-  if (systemSwitcher.classList.contains("hidden")) {
-    systemSwitcher.classList.remove("hidden");
+function drawPoly(ctx, points, color, item) {
+  if (!points || points.length < 2) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = item.type === "rack" ? 4.5 : 2.6;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (item.type === "wire") {
+    const method = item.wiringMethod || "ｺ";
+    ctx.setLineDash(method === "ﾄﾞ" ? [8, 4] : method === "ｶ" || method === "PF" ? [10, 4, 2, 4] : []);
+  }
+  ctx.beginPath();
+  points.forEach((pt, i) => {
+    const p = toBase(pt.x, pt.y);
+    i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+  });
+  ctx.stroke();
+  ctx.setLineDash([]);
+  for (const pt of points) {
+    const p = toBase(pt.x, pt.y);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  if (item.id === state.selectedId) {
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    points.forEach((pt, i) => {
+      const p = toBase(pt.x, pt.y);
+      i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+  const mid = points[Math.floor(points.length / 2)];
+  const p = toBase(mid.x, mid.y);
+  let tag = "";
+  if (item.type === "wire") {
+    tag = `${item.wireType || ""} ${item.wireSize || ""} ×${item.wireCount || 1} · ${formatMeters(item.meters)}m`;
   } else {
-    systemSwitcher.classList.add("hidden");
+    tag = `${item.spec || ""} ×${item.count || 1} · ${formatMeters(item.meters)}m`;
   }
-});
-document.getElementById("btnSaveFirebaseConfig").addEventListener("click", async () => {
-  try {
-    const parsed = JSON.parse(document.getElementById("firebaseConfigTextarea").value);
-    localStorage.setItem("hiroisho_firebase_config", JSON.stringify(parsed));
-    await initFirebase(parsed);
-    showToast("บันทึกและทดสอบการเชื่อมต่อ Firebase สำเร็จ", "success");
-  } catch (e) {
-    showToast("รูปแบบ JSON ไม่ถูกต้อง: " + e.message, "error");
-  }
-});
-
-// Add New System Tag Button
-document.getElementById("btnAddNewSystemTag").addEventListener("click", () => {
-  const input = document.getElementById("newSystemNameInput");
-  const systemsContainer = document.getElementById("newProjectSystemsChips");
-  const systemName = input.value.trim();
-  
-  if (!systemName) {
-    showToast("กรุณาพิมพ์ชื่อระบบงานก่อน", "error");
+  labelBox(ctx, p.x + 6, p.y - 8, tag, color);
+}
+function drawDraft(ctx) {
+  const d = state.draft;
+  if (!d) return;
+  const pts = [...d.points];
+  if (state.mouse) pts.push(state.mouse);
+  if (pts.length < 2) {
+    if (pts.length === 1) {
+      const p = toBase(pts[0].x, pts[0].y);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = "#facc15"; ctx.fill();
+    }
     return;
   }
-  
-  // Check if already added
-  const existingTags = systemsContainer.querySelectorAll(".system-chip");
-  for (const tag of existingTags) {
-    if (tag.textContent.trim() === systemName) {
-      showToast("ระบบงานนี้ถูกเพิ่มแล้ว", "error");
-      input.value = "";
-      return;
+  ctx.save();
+  ctx.strokeStyle = d.type === "rack" ? "#f97316" : "#38bdf8";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  pts.forEach((pt, i) => {
+    const p = toBase(pt.x, pt.y);
+    i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+  });
+  ctx.stroke();
+  const last = toBase(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  ctx.setLineDash([]);
+  ctx.beginPath(); ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
+  ctx.fillStyle = "#facc15"; ctx.fill();
+  const total = d.type === "rack" ? rackMeters(pts, state.rackMode || "horizontal") : polyMeters(pts);
+  labelBox(ctx, last.x + 10, last.y - 10, `${formatMeters(total)} m`, "#38bdf8");
+  ctx.restore();
+  const badge = $("liveWireLengthBadge");
+  if (badge) badge.textContent = `${formatMeters(total)} m`;
+}
+function drawAiZone(ctx) {
+  const z = state.aiZone;
+  if (!z) return;
+  const a = toBase(Math.min(z.x1, z.x2), Math.min(z.y1, z.y2));
+  const b = toBase(Math.max(z.x1, z.x2), Math.max(z.y1, z.y2));
+  ctx.save();
+  ctx.fillStyle = "rgba(168,85,247,0.18)";
+  ctx.strokeStyle = "#c084fc";
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 4]);
+  ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+  ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+  ctx.restore();
+}
+
+/* ------------------------------------------------------------------ *
+ * 8. Editing: history, items, selection
+ * ------------------------------------------------------------------ */
+function snapshotItems() {
+  return JSON.stringify(state.project.items);
+}
+function pushUndo() {
+  state.history.undo.push(snapshotItems());
+  if (state.history.undo.length > 50) state.history.undo.shift();
+  state.history.redo = [];
+  updateUndoButtons();
+}
+function applySnapshot(json) {
+  state.project.items = JSON.parse(json);
+  state.selectedId = null;
+}
+function undo() {
+  if (!state.history.undo.length) return;
+  state.history.redo.push(snapshotItems());
+  applySnapshot(state.history.undo.pop());
+  updateUndoButtons();
+  afterChange();
+}
+function redo() {
+  if (!state.history.redo.length) return;
+  state.history.undo.push(snapshotItems());
+  applySnapshot(state.history.redo.pop());
+  updateUndoButtons();
+  afterChange();
+}
+function updateUndoButtons() {
+  const u = $("btnUndo"), r = $("btnRedo");
+  if (u) u.disabled = !state.history.undo.length;
+  if (r) r.disabled = !state.history.redo.length;
+}
+function afterChange() {
+  schedulePersist();
+  drawOverlay();
+  refreshPageItemsList();
+  updateInspector();
+  renderHiroishoFilters();
+  if (isHiroishoOpen()) renderHiroishoTable();
+  syncRoomItems();
+}
+function itemLabel(item) {
+  if (item.type === "count") return `${item.name} ×${item.qty}`;
+  if (item.type === "wire") return `${item.wireType} ${item.wireSize} ${formatMeters(item.meters)}m`;
+  if (item.type === "riser") return `${item.dir} ${formatMeters(item.meters)}m`;
+  if (item.type === "rack") return `${item.spec} ${formatMeters(item.meters)}m`;
+  return item.type;
+}
+function selectedItem() {
+  return state.project.items.find(i => i.id === state.selectedId) || null;
+}
+function selectItem(id) {
+  state.selectedId = id;
+  updateInspector();
+  refreshPageItemsList();
+  drawOverlay();
+}
+function noteRoomDeletion(ids) {
+  if (!state.rooms.id) return;
+  state.rooms.deletions = state.rooms.deletions || {};
+  const at = Date.now();
+  for (const id of ids) state.rooms.deletions[id] = at;
+}
+function removeItemIds(ids) {
+  const set = new Set(ids);
+  noteRoomDeletion([...set]);
+  state.project.items = state.project.items.filter(i => !set.has(i.id));
+}
+function addItems(items) {
+  state.project.items.push(...items);
+  afterChange();
+}
+function newCountItem(pt, catalog, qty) {
+  return {
+    id: uid("cnt"),
+    type: "count",
+    pdfId: state.project.activePdfId,
+    page: pageNumber(),
+    x: pt.x, y: pt.y,
+    qty,
+    catalogId: catalog.id,
+    category: catalog.category,
+    name: catalog.name,
+    spec1: catalog.spec1,
+    spec2: catalog.spec2,
+    spec3: catalog.spec3,
+    color: state.selectedColor,
+    shape: state.countShape,
+    rotation: 0,
+    area: { ...state.project.activeArea },
+    system: state.project.activeSystem,
+    updatedAt: Date.now()
+  };
+}
+function placeCount(pt) {
+  const cat = currentCatalogItem();
+  if (!cat) { showToast("กรุณาเลือกอุปกรณ์ก่อนนับ", "warn"); return; }
+  const qty = clamp(Number($("inputCountPerClick")?.value) || 1, 1, 999);
+  const existing = pageItems().find(i => i.type === "count" && i.catalogId === cat.id &&
+    Math.hypot((i.x - pt.x) * state.baseW, (i.y - pt.y) * state.baseH) < 9);
+  pushUndo();
+  if (existing) {
+    existing.qty = (existing.qty || 1) + qty;
+    existing.updatedAt = Date.now();
+    state.selectedId = existing.id;
+    showToast(`เพิ่มจำนวน ${existing.name} เป็น ${existing.qty}`, "success");
+  } else {
+    const item = newCountItem(pt, cat, qty);
+    state.project.items.push(item);
+    state.selectedId = item.id;
+  }
+  rememberPageFloor(state.project.activeArea.floor);
+  afterChange();
+}
+function wirePreset() {
+  if (state.confirmedWirePreset) return state.confirmedWirePreset;
+  return readWireForm();
+}
+function newWireItem(points, cfg) {
+  return {
+    id: uid("wire"),
+    type: "wire",
+    pdfId: state.project.activePdfId,
+    page: pageNumber(),
+    points: points.map(p => ({ x: p.x, y: p.y })),
+    meters: polyMeters(points),
+    color: state.selectedColor,
+    side: cfg.side,
+    circuit: cfg.circuit,
+    wireType: cfg.wireType,
+    wireSize: cfg.wireSize,
+    wireCount: cfg.wireCount,
+    conduitCount: cfg.conduitCount,
+    wiringMethod: cfg.wiringMethod,
+    conduitMethod: cfg.conduitMethod,
+    conduitType: cfg.conduitType,
+    extras: cfg.extras || [],
+    area: { ...state.project.activeArea },
+    system: state.project.activeSystem,
+    updatedAt: Date.now()
+  };
+}
+function finishDraft() {
+  const d = state.draft;
+  state.draft = null;
+  $("wireTouchFloatingBar")?.classList.add("hidden");
+  $("liveWireLengthBadge") && ($("liveWireLengthBadge").textContent = "0.0 m");
+  if (!d || d.points.length < 2) { drawOverlay(); return; }
+  pushUndo();
+  if (d.type === "rack") {
+    const spec = $("selectRackSpec")?.value || state.masterDb.rackSpecs[0] || "CR";
+    const count = clamp(Number($("inputRackCount")?.value) || 1, 1, 99);
+    const fitting = $("selectRackFitting")?.value || "";
+    const fittingQty = clamp(Number($("inputRackFittingQty")?.value) || 0, 0, 99);
+    const mode = state.rackMode || "horizontal";
+    state.project.items.push({
+      id: uid("rack"),
+      type: "rack",
+      pdfId: state.project.activePdfId,
+      page: pageNumber(),
+      points: d.points.map(p => ({ x: p.x, y: p.y })),
+      meters: rackMeters(d.points, mode),
+      spec, count, fitting, fittingQty, mode,
+      color: "#f97316",
+      area: { ...state.project.activeArea },
+      system: state.project.activeSystem,
+      updatedAt: Date.now()
+    });
+  } else {
+    const cfg = wirePreset();
+    state.project.items.push(newWireItem(d.points, cfg));
+  }
+  rememberPageFloor(state.project.activeArea.floor);
+  afterChange();
+}
+function placeRiser(pt) {
+  const cfg = wirePreset();
+  const meters = clamp(Number($("quickVerticalPresetInput")?.value) || 3, 0.1, 999);
+  pushUndo();
+  state.project.items.push({
+    id: uid("riser"),
+    type: "riser",
+    pdfId: state.project.activePdfId,
+    page: pageNumber(),
+    x: pt.x, y: pt.y,
+    dir: state.riserDir || "↑",
+    meters,
+    color: state.selectedColor,
+    side: cfg.side,
+    circuit: cfg.circuit,
+    wireType: cfg.wireType,
+    wireSize: cfg.wireSize,
+    conduitCount: cfg.conduitCount,
+    conduitType: cfg.conduitType,
+    wiringMethod: cfg.wiringMethod,
+    area: { ...state.project.activeArea },
+    system: state.project.activeSystem,
+    updatedAt: Date.now()
+  });
+  rememberPageFloor(state.project.activeArea.floor);
+  afterChange();
+}
+function deleteSelected() {
+  if (!state.selectedId) return;
+  pushUndo();
+  removeItemIds([state.selectedId]);
+  state.selectedId = null;
+  afterChange();
+  showToast("ลบรายการแล้ว", "success");
+}
+
+/* ------------------------------------------------------------------ *
+ * 9. Canvas pointer interaction
+ * ------------------------------------------------------------------ */
+function eventPoint(e) {
+  const ws = $("canvasWorkspace");
+  const rect = ws.getBoundingClientRect();
+  return {
+    x: ((e.clientX - rect.left) - state.panX) / state.zoom / state.baseW,
+    y: ((e.clientY - rect.top) - state.panY) / state.zoom / state.baseH
+  };
+}
+function insidePage(pt) {
+  return pt.x >= -0.02 && pt.x <= 1.02 && pt.y >= -0.02 && pt.y <= 1.02;
+}
+function distToSegmentPx(p, a, b) {
+  const A = toBase(a.x, a.y), B = toBase(b.x, b.y), P = toBase(p.x, p.y);
+  const dx = B.x - A.x, dy = B.y - A.y;
+  const len2 = dx * dx + dy * dy || 1;
+  let t = ((P.x - A.x) * dx + (P.y - A.y) * dy) / len2;
+  t = clamp(t, 0, 1);
+  return Math.hypot(P.x - (A.x + t * dx), P.y - (A.y + t * dy));
+}
+function hitTest(pt) {
+  const items = pageItems();
+  let best = null, bestDist = Infinity;
+  for (const item of items) {
+    if (item.type === "count" || item.type === "riser") {
+      const d = Math.hypot((item.x - pt.x) * state.baseW, (item.y - pt.y) * state.baseH);
+      if (d < 14 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
+      if (item.type === "count" && item.id === state.selectedId) {
+        const handleY = item.y - 24 / state.baseH;
+        const hd = Math.hypot((item.x - pt.x) * state.baseW, (handleY - pt.y) * state.baseH);
+        if (hd < 10) return { item, dist: 0, part: "handle", vertex: -1 };
+      }
+    } else if (item.points && item.points.length >= 2) {
+      for (let i = 0; i < item.points.length; i++) {
+        const vp = item.points[i];
+        const vd = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
+        if (vd < 10 && vd < bestDist) { best = { item, dist: vd, vertex: i }; bestDist = vd; }
+      }
+      for (let i = 1; i < item.points.length; i++) {
+        const d = distToSegmentPx(pt, item.points[i - 1], item.points[i]);
+        if (d < 8 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
+      }
     }
   }
-  
-  // Create new tag element
-  const tag = document.createElement("span");
-  tag.className = "system-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold";
-  tag.innerHTML = `${systemName} <button type="button" class="ml-1 text-emerald-400 hover:text-red-400" onclick="this.parentElement.remove()">✕</button>`;
-  systemsContainer.appendChild(tag);
-  
-  // Clear input
-  input.value = "";
-  input.focus();
-});
+  return best;
+}
+function startDrag(hit, pt) {
+  pushUndo();
+  const item = hit.item;
+  state.drag = {
+    itemId: item.id,
+    part: hit.part === "handle" ? "rotate" : (hit.part || (hit.vertex >= 0 ? "vertex" : "move")),
+    vertex: hit.vertex,
+    start: { x: pt.x, y: pt.y },
+    origin: JSON.parse(JSON.stringify(item)),
+    moved: false
+  };
+}
+function updateDrag(pt) {
+  const d = state.drag;
+  if (!d) return;
+  const item = state.project.items.find(i => i.id === d.itemId);
+  if (!item) return;
+  const dx = pt.x - d.start.x;
+  const dy = pt.y - d.start.y;
+  if (Math.abs(dx) > 0.0005 || Math.abs(dy) > 0.0005) d.moved = true;
+  if (d.part === "rotate") {
+    const cx = d.origin.x, cy = d.origin.y;
+    item.rotation = Math.round((Math.atan2(pt.y - cy, pt.x - cx) * 180 / Math.PI + 90 + 360) % 360);
+    if (item.id === state.selectedId) {
+      $("inputCountMarkerRotation").value = item.rotation;
+      $("countMarkerRotationValue").textContent = `${item.rotation}°`;
+      $("countMarkerSummary").textContent = `${shapeLabel(item.shape)} • ${item.rotation}°`;
+    }
+  } else if (d.part === "vertex" && d.vertex >= 0 && item.points) {
+    item.points[d.vertex] = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+    if (item.type === "wire") item.meters = polyMeters(item.points);
+    if (item.type === "rack") item.meters = rackMeters(item.points, item.mode);
+  } else if (item.points) {
+    item.points = d.origin.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+    if (item.type === "wire") item.meters = polyMeters(item.points);
+    if (item.type === "rack") item.meters = rackMeters(item.points, item.mode);
+  } else {
+    item.x = clamp(d.origin.x + dx, -0.02, 1.02);
+    item.y = clamp(d.origin.y + dy, -0.02, 1.02);
+  }
+  item.updatedAt = Date.now();
+  drawOverlay();
+  updateInspector();
+}
+function endDrag() {
+  const had = state.drag;
+  state.drag = null;
+  state.touchPan = null;
+  if (had && had.moved) afterChange();
+}
+function shapeLabel(shape) {
+  return ({ circle: "● วงกลม", square: "■ สี่เหลี่ยม", rect: "▬ ผืนผ้า", triangle: "▲ สามเหลี่ยม", hexagon: "⬢ หกเหลี่ยม", octagon: "⬣ แปดเหลี่ยม", star: "★ ดาว" })[shape] || shape;
+}
+/* ---- Pen / touch input helpers ----------------------------------- *
+ * โหมดปากกา: เช็คการป้อนข้อมูลจาก e.pointerType ทุกครั้ง ฝ่ามือ (touch
+ * ขณะปากกาจ่อหรือแตะหน้าจอ) จะถูกบล็อก ไม่ให้เกิดจุดนับหลอก
+ * ------------------------------------------------------------------ */
+const Pen = Object.freeze({ PAN_THRESHOLD: 8, CLOSE_TOL: 12, ZOOM_STEP: 1.6 });
+const Palm = Object.freeze({ REJECT_MS: 700, SAME_TICK_MS: 10, SEEN_TTL: 90 * 24 * 60 * 60 * 1000 });
+const PEN_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
 
-// Create Project Submit Button
-document.getElementById("btnCreateProjectSubmit").addEventListener("click", () => {
-  const projectNameInput = document.getElementById("newProjectNameInput");
-  const passwordInput = document.getElementById("newProjectPasswordInput");
-  const systemsContainer = document.getElementById("newProjectSystemsChips");
-  
-  const projectName = projectNameInput.value.trim();
-  const password = passwordInput.value.trim();
-  
-  if (!projectName) {
-    showToast("กรุณาพิมพ์ชื่อโครงการ", "error");
-    return;
+function isPenPointer(e) {
+  return (e.pointerType || "") === "pen";
+}
+function isTouchPointer(e) {
+  return (e.pointerType || "") === "touch";
+}
+/** โหมดปากกาแบบเต็ม (ล็อกด้วยปุ่ม หรืออัตโนมัติเมื่อตรวจพบปากกา) */
+function penModeActive() {
+  if (state.inputMode === "pen") return true;
+  return state.inputMode !== "mouse" && state.lastPointerType === "pen";
+}
+function penNavActive() {
+  return penModeActive() || state.inputMode === "mouse";
+}
+/** ฝ่ามือ: นิ้วที่แตะจอในจังหวะเดียวกับปากกา (หรือตอนปากกาล็อกโหมดไว้) */
+/** ช่วงเวลาที่ยังถือว่า "ปากกาเพิ่งลงจอ" (เกิน 10 ms กันเหตุการณ์ในจังหวะเดียวกัน) */
+function penWindowActive() {
+  const ago = Date.now() - (state.penContactAt || 0);
+  return ago >= Palm.SAME_TICK_MS && ago < Palm.REJECT_MS;
+}
+function isPalmContact(e) {
+  if (!isTouchPointer(e)) return false;
+  if (!state.palmRejection) return false;
+  // ปากกาเพิ่งแตะ/ขยับบนจอ = นิ้วที่เข้ามาตอนนี้คือฝ่ามือ
+  if (penWindowActive()) return true;
+  // อุปกรณ์ไม่มีสไตลัสเลย (ใช้ปากกาธรรมดา/นิ้ว): ปล่อยให้นิ้วทำงานได้ ปุ่มซูมยังใช้ได้
+  if (!state.penSeen && state.inputMode !== "pen") return false;
+  return state.penContact;
+}
+/** ปัดหน้าจอ (1 นิ้ว) ด้วยปากกา/เมาส์ หรือช่องว่างค้าง = เลื่อนภาพ */
+function panGestureActive(e) {
+  if (state.drag?.pan) return true;
+  if (state.spaceKey) return true;
+  return penNavActive() && (isPenPointer(e) || e.pointerType === "mouse");
+}
+function notePenSeen() {
+  if (state.penSeen) return;
+  state.penSeen = true;
+  const exp = Date.now() + Palm.SEEN_TTL;
+  try { localStorage.setItem("hiroisho_pen_seen", String(exp)); } catch (e) {}
+}
+function notePenRelease() {
+  clearTimeout(notePenRelease._t);
+  notePenRelease._t = setTimeout(() => { state.penContact = false; }, Palm.REJECT_MS);
+}
+function penMagnetEnabled() {
+  const el = $("chkPenSnap");
+  return el ? !!el.checked : localStorage.getItem("hiroisho_pen_snap") !== "0";
+}
+/** ดูดจุดเข้าหาจุดเดิม/ปลายเส้น เมื่อปากกา (หรือ Shift) กำลังใช้งาน */
+function snapPoint(pt, e) {
+  if (!penMagnetEnabled()) return pt;
+  const snapOn = isPenPointer(e) || !!e.shiftKey || state.inputMode === "pen";
+  if (!snapOn) return pt;
+  const tol = 12;
+  let best = null, bestD = tol;
+  for (const item of pageItems()) {
+    if (state.draft && item.id === state.draft.id) continue;
+    if ((item.type === "count" || item.type === "riser")) {
+      const d = Math.hypot((item.x - pt.x) * state.baseW, (item.y - pt.y) * state.baseH);
+      if (d < bestD) { bestD = d; best = { x: item.x, y: item.y }; }
+    } else if (item.points) {
+      for (const vp of item.points) {
+        const d = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
+        if (d < bestD) { bestD = d; best = { x: vp.x, y: vp.y }; }
+      }
+    }
   }
-  
-  // Get systems from chips
-  const systemChips = systemsContainer.querySelectorAll(".system-chip");
-  const systems = [];
-  systemChips.forEach(chip => {
-    const text = chip.textContent.replace('✕', '').trim();
-    if (text) systems.push(text);
+  if (!best && state.draft?.points?.length) {
+    const last = state.draft.points[state.draft.points.length - 1];
+    const d = Math.hypot((last.x - pt.x) * state.baseW, (last.y - pt.y) * state.baseH);
+    if (d < tol) best = { x: last.x, y: last.y };
+  }
+  return best || pt;
+}
+/** หมุดเป้าสำหรับโหมดปากกา (จะได้เห็นว่าปลายปากกาจะลงจุดตรงไหน) */
+function drawPenPick(ctx) {
+  const m = state.mouse;
+  if (!m) return;
+  const p = toBase(m.x, m.y);
+  const r = 13;
+  ctx.save();
+  ctx.strokeStyle = "#22d3ee";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = "#0ea5e9";
+  ctx.lineWidth = 1;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    ctx.beginPath();
+    ctx.moveTo(p.x + dx * (r - 4), p.y + dy * (r - 4));
+    ctx.lineTo(p.x + dx * (r + 4), p.y + dy * (r + 4));
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#f472b6";
+  ctx.beginPath(); ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+/** แถบลอยบนแบบแปลน: แสดงโหมดปากกา + ปุ่มลัดที่ใช้บ่อย */
+function renderPenHud() {
+  const hud = $("penModeHud");
+  if (!hud) return;
+  const on = penModeActive();
+  hud.classList.toggle("hidden", !on || !state.baseW);
+  if (!on) return;
+  syncPenHudState();
+}
+function syncPenHudState() {
+  const label = $("penHudNavLabel");
+  if (label) label.textContent = state.spaceKey ? "ปัดจอ: เปิด" : (penNavActive() ? "ปัดจอ: 1 นิ้ว" : "ปัดจอ: 2 นิ้ว");
+  const boost = $("btnPenZoomBoost");
+  if (boost) {
+    const z = window.__penZoomBoost || 1.6;
+    boost.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${z > 2 ? "bg-cyan-500 text-slate-950" : "bg-slate-800 text-slate-200"}`;
+    boost.textContent = `ซูม x${z}`;
+  }
+  const mag = $("btnPenMagnet");
+  if (mag) {
+    const on = penMagnetEnabled();
+    mag.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${on ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-slate-200"}`;
+    const chk = $("chkPenSnap");
+    if (chk) chk.checked = on;
+  }
+}
+function penUndoLast() {
+  const id = state.penUndo.pop();
+  if (!id) { showToast("ปากกา: ไม่มีรายการที่เพิ่งวางให้ย้อน", "info"); return; }
+  pushUndo();
+  removeItemIds([id]);
+  if (state.selectedId === id) state.selectedId = null;
+  afterChange();
+  showToast("ปากกา: ย้อนลบจุดล่าสุด", "success");
+}
+function setPenZoomBoost(on) {
+  window.__penZoomBoost = on ? 2.4 : 1.6;
+  try { localStorage.setItem("hiroisho_pen_zoom", on ? "2.4" : "1.6"); } catch (e) {}
+  const b = $("btnPenZoomBoost");
+  if (b) b.title = `ปัดขึ้น-ลงเพื่อซูม (x${window.__penZoomBoost})`;
+  syncPenHudState();
+  showToast(`ปัดขึ้น-ลงเพื่อซูม: x${window.__penZoomBoost}`, "info");
+}
+function bindPenHud() {
+  const hud = $("penModeHud");
+  if (!hud) return;
+  hud.querySelectorAll("[data-pen-tool]").forEach(b => {
+    b.addEventListener("click", () => setTool(b.dataset.penTool));
   });
-  
-  if (systems.length === 0) {
-    showToast("กรุณาเพิ่มชื่อระบบงานอย่างน้อย 1 ระบบ", "error");
+  $("btnPenUndoLast")?.addEventListener("click", penUndoLast);
+  $("btnPenZoomBoost")?.addEventListener("click", () => setPenZoomBoost(!((window.__penZoomBoost || 1.6) > 1)));
+  $("btnPenMagnet")?.addEventListener("click", () => {
+    const el = $("chkPenSnap");
+    const next = !penMagnetEnabled();
+    if (el) el.checked = next;
+    localStorage.setItem("hiroisho_pen_snap", next ? "1" : "0");
+    syncPenHudState();
+  });
+  window.__penZoomBoost = Number(localStorage.getItem("hiroisho_pen_zoom")) || 1.6;
+  syncPenHudState();
+}
+function addDraftPoint(pt, e) {
+  if (!insidePage(pt)) return;
+  const type = state.tool === "rack" ? "rack" : "wire";
+  if (!state.draft) state.draft = { type, points: [] };
+  const last = state.draft.points[state.draft.points.length - 1];
+  if (last && Math.hypot((last.x - pt.x) * state.baseW, (last.y - pt.y) * state.baseH) < 2) return;
+  state.draft.points.push({ x: pt.x, y: pt.y });
+  $("wireTouchFloatingBar")?.classList.remove("hidden");
+  const title = $("wireFloatingModeTitle");
+  if (title) title.textContent = type === "rack" ? "ถอดราง CR/RW" : "เดินสายแนวราบ";
+  drawOverlay();
+}
+
+/* ------------------------------------------------------------------ *
+ * 10. Canvas events
+ * ------------------------------------------------------------------ */
+function setTool(tool) {
+  state.tool = tool;
+  state.draft = null;
+  state.calib = null;
+  state.aiZone = null;
+  document.querySelectorAll(".tool-btn").forEach(b => {
+    const active = b.dataset.tool === tool;
+    b.className = `tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${active ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`;
+  });
+  document.querySelectorAll("[data-pen-tool]").forEach(b => {
+    const active = b.dataset.penTool === tool;
+    b.className = `px-2 py-1 rounded-lg font-semibold ${active ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-200"}`;
+  });
+  $("panelCountSettings")?.classList.toggle("hidden", tool !== "count");
+  $("panelWireSettings")?.classList.toggle("hidden", !(tool === "wire" || tool === "riser"));
+  $("panelRackSettings")?.classList.toggle("hidden", tool !== "rack");
+  $("wireTouchFloatingBar")?.classList.add("hidden");
+  drawOverlay();
+}
+/** ตัดสินใจตอนปลายปากกาปล่อย: ของเครื่องมือปัจจุบัน */
+function handlePenTap(pt, e) {
+  if (!state.baseW) return;
+  const snapped = snapPoint(pt, e);
+  if (state.ai.mode === "count-region" || state.ai.mode === "wire-region" || state.ai.mode === "legend-region") return;
+  if (state.tool === "count") {
+    placeCount(snapped);
+    if (state.selectedId) state.penUndo.push(state.selectedId);
+    if (state.penUndo.length > 40) state.penUndo.shift();
     return;
   }
-  
-  // Save to state (use singular project, not projects)
-  state.project.name = projectName;
-  state.project.password = password || "";
+  if (state.tool === "wire" || state.tool === "rack") {
+    const d = state.draft;
+    if (d && d.points.length >= 2) {
+      const first = d.points[0];
+      if (Math.hypot((first.x - snapped.x) * state.baseW, (first.y - snapped.y) * state.baseH) < Pen.CLOSE_TOL) {
+        finishDraft();
+        return;
+      }
+    }
+    addDraftPoint(snapped, e);
+    return;
+  }
+  if (state.tool === "riser") { placeRiser(snapped); return; }
+  if (state.tool === "select") {
+    const hit = hitTest(snapped);
+    if (hit) { selectItem(hit.item.id); }
+    else {
+      state.selectedId = null;
+      updateInspector();
+      refreshPageItemsList();
+      drawOverlay();
+    }
+  }
+}
+/** กัน error บนอุปกรณ์ที่ pointer ไม่ active (palm ถูกทิ้งไปแล้ว ฯลฯ) */
+function safeCapture(target, pointerId) {
+  try { target.setPointerCapture?.(pointerId); } catch (err) { /* ไม่ต้องทำอะไร */ }
+}
+function bindCanvas() {
+  const canvas = $("overlayRenderCanvas");
+  const ws = $("canvasWorkspace");
+  if (!canvas || !ws) return;
+  canvas.style.pointerEvents = "auto";
+  canvas.style.touchAction = "none";
+
+  // ให้กล่องเครื่องมือ/แถบลอยไม่โดน canvas แย่งการแตะ
+  ["wireTouchFloatingBar", "penModeHud"].forEach(id => {
+    const el = $(id);
+    if (el) el.style.pointerEvents = "auto";
+  });
+
+  canvas.addEventListener("contextmenu", e => {
+    e.preventDefault();
+    if (state.draft) { state.draft = null; drawOverlay(); showToast("ยกเลิกเส้นแล้ว", "info"); }
+  });
+  canvas.addEventListener("pointerdown", async (e) => {
+    if (!state.baseW) return;
+
+    // ---- ติดตามปากกา: ใช้แยกฝ่ามือ/นิ้ว ----
+    if (isPenPointer(e)) {
+      state.penContact = true;
+      state.penContactAt = Date.now();
+      notePenSeen();
+    }
+    // ฝ่ามือ/นิ้วแตะจอทันทีหลังปากกา → ทิ้ง (กันจุดหลอก)
+    // ยกเว้น 1: มีนิ้วอื่นค้างอยู่แล้ว = กำลังจะซูม 2 นิ้ว ให้ผ่านไปซูมได้
+    // ยกเว้น 2: โหมดล็อกปากกาแล้ว ให้ลองซูมด้วย 2 นิ้วก่อน แล้วค่อยทิ้งตอนยกนิ้ว (ดู endPointer)
+    if (isPalmContact(e) && state.pointers.size < 1 && state.inputMode !== "pen") { e.preventDefault(); return; }
+    e.preventDefault();
+    state.lastPointerType = e.pointerType || "mouse";
+    safeCapture(canvas, e.pointerId);
+    const pt = eventPoint(e);
+    if (state.calib) { handleCalibrationClick(pt); return; }
+    if (state.pointers.size === 1) {
+      const [other] = state.pointers.values();
+      state.pinch = { d: Math.hypot(e.clientX - other.x, e.clientY - other.y), zoom: state.zoom };
+    }
+    state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (state.pointers.size === 2) {
+      state.drag = null;
+      state.draft = null;
+      state.touchPan = null;
+      state.pinchMoved = false;
+      state.pointers.forEach(p => { p.pinched = true; });
+      return;
+    }
+    // ---- โหมดปากกา: ลากปากกา 1 จุด = เลื่อนภาพ ----
+    //   ใช้ "แตะ=วางจุด, ลาก=เลื่อนภาพ": จุดจะถูกวางจริงตอน pointerup
+    //   ถ้าปลายปากกาไม่ขยับเกิน Pen.PAN_THRESHOLD พิกเซล
+    if (panGestureActive(e)) {
+      state.drag = null;
+      state.touchPan = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        panX: state.panX,
+        panY: state.panY,
+        pt,
+        event: { pointerType: e.pointerType, shiftKey: e.shiftKey },
+        moved: false
+      };
+      canvas.style.cursor = "crosshair";
+      return;
+    }
+    if (state.ai.mode === "count-region" || state.ai.mode === "wire-region" || state.ai.mode === "legend-region") {
+      state.aiZone = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+      drawOverlay();
+      return;
+    }
+    const snapped = snapPoint(pt, e);
+    if (state.tool === "select") {
+      const hit = hitTest(pt);
+      if (hit) {
+        selectItem(hit.item.id);
+        startDrag(hit, pt);
+      } else {
+        state.selectedId = null;
+        updateInspector();
+        refreshPageItemsList();
+        safeCapture(canvas, e.pointerId);
+        state.drag = { pan: true, startX: e.clientX, startY: e.clientY, panX: state.panX, panY: state.panY };
+      }
+      return;
+    }
+    if (state.tool === "count") {
+      placeCount(snapped);
+      if (state.selectedId) state.penUndo.push(state.selectedId);
+      if (state.penUndo.length > 40) state.penUndo.shift();
+      return;
+    }
+    if (state.tool === "wire" || state.tool === "rack") {
+      if (state.draft && state.draft.points.length >= 2) {
+        const first = state.draft.points[0];
+        if (Math.hypot((first.x - snapped.x) * state.baseW, (first.y - snapped.y) * state.baseH) < 12) {
+          finishDraft();
+          return;
+        }
+      }
+      addDraftPoint(snapped, e);
+      return;
+    }
+    if (state.tool === "riser") { placeRiser(snapped); return; }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (isPenPointer(e)) { state.penContact = true; state.penContactAt = Date.now(); notePenSeen(); }
+    if (state.pointers.has(e.pointerId)) state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (state.pointers.size === 2 && state.pinch) {
+      const pts = [...state.pointers.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2;
+      const rect = ws.getBoundingClientRect();
+      const next = clamp(state.zoom * (d / (state.pinch.d || d)), 0.03, 8);
+      const ratio = next / state.zoom;
+      state.panX = (cx - rect.left) - ((cx - rect.left) - state.panX) * ratio;
+      state.panY = (cy - rect.top) - ((cy - rect.top) - state.panY) * ratio;
+      state.zoom = next;
+      state.pinch.d = d;
+      state.pinchMoved = true;
+      state.pointers.forEach(p => { p.pinched = true; });
+      applyTransform();
+      return;
+    }
+    if (!state.baseW) return;
+    const raw = eventPoint(e);
+    const pt = snapPoint(raw, e);
+    state.mouse = pt;
+    if (state.touchPan && state.touchPan.pointerId === e.pointerId) {
+      const tp = state.touchPan;
+      const dx = e.clientX - tp.startX;
+      const dy = e.clientY - tp.startY;
+      if (!tp.moved && Math.hypot(dx, dy) < Pen.PAN_THRESHOLD) return;
+      tp.moved = true;
+      state.panX = tp.panX + dx;
+      state.panY = tp.panY + dy;
+      applyTransform();
+      return;
+    }
+    if (state.drag?.pan) {
+      state.panX = state.drag.panX + (e.clientX - state.drag.startX);
+      state.panY = state.drag.panY + (e.clientY - state.drag.startY);
+      applyTransform();
+      return;
+    }
+    if (state.drag) updateDrag(pt);
+    else if (state.draft) drawOverlay();
+    else if (penModeActive() && (isPenPointer(e) || e.pointerType === "mouse")) drawOverlay();
+    if (state.aiZone) {
+      state.aiZone.x2 = pt.x;
+      state.aiZone.y2 = pt.y;
+      drawOverlay();
+    }
+  });
+  const endPointer = (e) => {
+    const touch = state.pointers.get(e.pointerId);
+    // นิ้วที่แตะโดด ๆ (ไม่ใช่การซูม 2 นิ้ว) ไม่มีสิทธิ์วางจุด:
+    //  - มีนิ้วอื่นค้างอยู่ = กำลังซูม
+    //  - ใช้ปากกาอยู่ (ปากกาเพิ่งขยับ หรือล็อกโหมดปากกาไว้) = ฝ่ามือ
+    let palmStray = false;
+    if (isTouchPointer(e) && touch) {
+      const zooming = state.pointers.size > 1 || state.pinchMoved || touch.pinched;
+      const penCtx = penWindowActive() ||
+        (state.palmRejection && (state.penContact || (state.penSeen && state.inputMode === "pen")));
+      palmStray = zooming || penCtx;
+    }
+    state.pointers.delete(e.pointerId);
+    if (state.pointers.size < 2) { state.pinch = null; state.pinchMoved = false; }
+    // ---- ปากกาแตะจอ (ไม่ลาก) = วางจุดตรงปลายปากกา ----
+    const tp = state.touchPan;
+    if (tp && tp.pointerId === e.pointerId) {
+      state.touchPan = null;
+      if (!tp.moved && e.type === "pointerup") handlePenTap(tp.pt, { pointerType: tp.event.pointerType, shiftKey: tp.event.shiftKey });
+      return;
+    }
+    if (palmStray) return;
+    if (isPenPointer(e)) {
+      state.penContact=false;
+      state.penContactAt = Date.now();
+      notePenRelease();
+      canvas.style.cursor = "";
+    }
+    if (state.aiZone) {
+      const z = state.aiZone;
+      state.aiZone = null;
+      const box = { x1: Math.min(z.x1, z.x2), y1: Math.min(z.y1, z.y2), x2: Math.max(z.x1, z.x2), y2: Math.max(z.y1, z.y2) };
+      if (Math.abs(box.x2 - box.x1) > 0.01 && Math.abs(box.y2 - box.y1) > 0.01) {
+        state.ai.box = box;
+        state.ai.lastBox = box;
+        runAiRegionJob();
+      }
+      drawOverlay();
+      return;
+    }
+    endDrag();
+    canvas.style.cursor = "";
+  };
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("pointerout", (e) => {
+    if (isPenPointer(e)) { state.penContact = false; state.penContactAt = Date.now(); notePenRelease(); }
+  });
+  canvas.addEventListener("pointerleave", () => {
+    if (!state.drag) { state.mouse = null; drawOverlay(); }
+  });
+  canvas.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    if (state.draft) finishDraft();
+  });
+  // ---- ปากกาลอยเหนือจอ (Apple Pencil 2 / M-Pencil): ปัดขึ้น-ลงเพื่อซูม ----
+  ["pointerenter", "pointermove", "pointerdown"].forEach(type => {
+    canvas.addEventListener(type, (e) => {
+      if (isPenPointer(e) && e.pointerType === "pen" && e.buttons === 0) {
+        const barrel = e.twist || e.tiltX || e.tiltY;
+        if (barrel) e.preventDefault();
+      }
+    }, { passive: false });
+  });
+  // ปุ่มด้านข้างปากกา (pointerType pen + ปุ่ม) = ลากเพื่อซูม
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!isPenPointer(e) || !e.button) return;
+    state.penZoomDrag = { y: e.clientY, zoom: state.zoom, x: e.clientX };
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!state.penZoomDrag || !isPenPointer(e)) return;
+    const dy = state.penZoomDrag.y - e.clientY;
+    const f = Math.min(4, Math.max(0.25, 1 + dy / 180));
+    zoomAt(e.clientX, e.clientY, (state.penZoomDrag.zoom * f) / state.zoom);
+  });
+  const endPenZoom = (e) => {
+    if (!state.penZoomDrag) return;
+    state.penZoomDrag = null;
+    applyTransform();
+  };
+  canvas.addEventListener("pointerup", endPenZoom);
+  canvas.addEventListener("pointercancel", endPenZoom);
+  // ---- ล้อ/แทร็กแพด ----
+  ws.addEventListener("wheel", (e) => {
+    if (!state.baseW) return;
+    e.preventDefault();
+    if (e.ctrlKey) { zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 0.89); return; }
+    state.panX -= e.deltaX;
+    state.panY -= e.deltaY;
+    applyTransform();
+  }, { passive: false });
+  ws.addEventListener("dragover", e => { e.preventDefault(); });
+  ws.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    const files = e.dataTransfer?.files;
+    if (files?.length) await addPdfFiles(files);
+  });
+}
+
+function bindKeyboard() {
+  document.addEventListener("keydown", (e) => {
+    const key = String(e.key || "");
+    if (!key) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable) return;
+    const lower = key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) {
+      if (lower === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+      if (lower === "y") { e.preventDefault(); redo(); }
+      return;
+    }
+    if (key === "1") setTool("select");
+    if (key === "2") setTool("count");
+    if (key === "3") setTool("wire");
+    if (key === "4") setTool("riser");
+    if (key === "5") setTool("rack");
+    if (key === "Delete" || key === "Backspace") {
+      const checked = state.checkedItemIds || new Set();
+      if (checked.size) {
+        e.preventDefault();
+        const ids = [...checked];
+        pushUndo();
+        removeItemIds(ids);
+        state.checkedItemIds = new Set();
+        state.selectedId = null;
+        afterChange();
+        showToast(`ลบ ${ids.length} รายการที่ติ๊กเลือกแล้ว (Delete)`, "success");
+      } else if (state.selectedId) {
+        e.preventDefault();
+        deleteSelected();
+      }
+    }
+    if (key === "Escape") {
+      state.draft = null; state.calib = null; state.aiZone = null;
+      if (state.ai.mode) { state.ai.mode = null; closeAiBar(); }
+      drawOverlay();
+    }
+    if (key === "Enter" && state.draft) { e.preventDefault(); finishDraft(); }
+    if (lower === "e") toggleTag("count");
+    if (lower === "w") toggleTag("wire");
+    if (lower === "r") toggleTag("rack");
+    if (lower === "t") {
+      const on = !(state.showCountTags && state.showWireTags && state.showRackTags);
+      state.showCountTags = state.showWireTags = state.showRackTags = on;
+      syncTagButtons(); persistTagVisibility(); drawOverlay();
+    }
+    if (lower === "o") toggleOrtho();
+    if (key === "PageUp") { e.preventDefault(); setPage(pageNumber() - 1); }
+    if (key === "PageDown") { e.preventDefault(); setPage(pageNumber() + 1); }
+    // ปากกา/คีย์บอร์ด: ถอยจุดล่าสุด, ปัดจอด้วย Space, ซูมหยาบ
+    if (key === " " && !e.repeat) { e.preventDefault(); state.spaceKey = true; const c = $("overlayRenderCanvas"); if (c) c.style.cursor = "grab"; }
+    if (key === "Backspace" && state.draft?.points?.length) { e.preventDefault(); state.draft.points.pop(); drawOverlay(); }
+    if (key === "n") {
+      const p = state.mouse;
+      if (p && state.tool === "count") { const id = placeCount(snapPoint(p, {})); if (state.selectedId) { state.penUndo.push(state.selectedId); } }
+    }
+    if (key === "+" || key === "=") { e.preventDefault(); const c = $("canvasWorkspace"); const r = c?.getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.25); }
+    if (key === "-") { e.preventDefault(); const c = $("canvasWorkspace"); const r = c?.getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, 0.8); }
+    if (lower === "p") {
+      state.inputMode = state.inputMode === "pen" ? "auto" : "pen";
+      localStorage.setItem("hiroisho_input_mode", state.inputMode);
+      syncInputModeUI(); renderPenHud();
+      showToast(state.inputMode === "pen" ? "โหมดปากกา: เปิด" : "โหมดปากกา: ปิด", "info");
+    }
+    if (key === "m") { togglePalm(); }
+  });
+  document.addEventListener("keyup", (e) => {
+    if (e.key === " ") {
+      state.spaceKey = false;
+      const c = $("overlayRenderCanvas");
+      if (c && !state.drag) c.style.cursor = "";
+    }
+  });
+}
+function closeAiBar() {
+  $("aiRegionBanner")?.classList.add("hidden");
+  drawOverlay();
+}
+function toggleOrtho() {
+  state.ortho = !state.ortho;
+  const b = $("btnOrthoLock");
+  if (b) {
+    b.className = `px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap ${state.ortho ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-300 border border-slate-700"}`;
+    const span = b.querySelector("span:last-child");
+    if (span) span.textContent = `Ortho: ${state.ortho ? "เปิด" : "ปิด"}`;
+  }
+}
+function toggleTag(kind) {
+  if (kind === "count") state.showCountTags = !state.showCountTags;
+  if (kind === "wire") state.showWireTags = !state.showWireTags;
+  if (kind === "rack") state.showRackTags = !state.showRackTags;
+  syncTagButtons();
+  persistTagVisibility();
+  drawOverlay();
+}
+function persistTagVisibility() {
+  writeJSON("hiroisho_tag_visibility", { count: state.showCountTags, wire: state.showWireTags, rack: state.showRackTags });
+}
+function syncTagButtons() {
+  const map = { btnToggleTagCount: state.showCountTags, btnToggleTagWire: state.showWireTags, btnToggleTagRack: state.showRackTags };
+  for (const [id, on] of Object.entries(map)) {
+    const b = $(id);
+    if (!b) continue;
+    b.className = `tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border ${on ? "bg-amber-500/20 border-amber-500/60 text-amber-300" : "bg-slate-900 border-slate-700 text-slate-500"}`;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 11. Right sidebar & inspector
+ * ------------------------------------------------------------------ */
+function refreshPageItemsList() {
+  const list = $("pageItemsList");
+  if (!list) return;
+  const items = pageItems();
+  const badge = $("rightSidebarCountBadge");
+  if (badge) badge.textContent = String(items.length);
+  if (!items.length) {
+    list.innerHTML = `<div class="text-center text-slate-500 py-6 text-[11px]">ยังไม่มีรายการถอดแบบในหน้านี้</div>`;
+    updateCheckedUI();
+    return;
+  }
+  const icon = { count: "📍", wire: "〰️", riser: "↕️", rack: "▤" };
+  list.innerHTML = items.map(item => {
+    const selected = item.id === state.selectedId;
+    const detail = item.type === "count"
+      ? `${item.category || ""} · ${[item.spec1, item.spec2, item.spec3].filter(Boolean).join(" ")}`
+      : item.type === "wire"
+        ? `${item.side} ${item.circuit || ""} · ${formatMeters(item.meters)} m`
+        : item.type === "riser"
+          ? `${item.side} · ${item.dir} ${formatMeters(item.meters)} m`
+          : `${item.spec} ×${item.count} · ${formatMeters(item.meters)} m`;
+    return `<div class="rounded-lg border ${selected ? "border-amber-500/70 bg-amber-500/10" : "border-slate-800 bg-slate-900/70"} p-1.5 flex items-start gap-1.5 cursor-pointer" data-item-row="${item.id}">
+      <input type="checkbox" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-amber-500 focus:ring-0" data-item-check="${item.id}" ${state.checkedItemIds?.has(item.id) ? "checked" : ""} />
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1">
+          <span>${icon[item.type] || ""}</span>
+          <span class="font-bold truncate ${selected ? "text-amber-200" : "text-slate-200"}">${escapeHtml(itemLabel(item))}</span>
+        </div>
+        <div class="text-[10px] text-slate-400 truncate">${escapeHtml(detail)}</div>
+        <div class="text-[9.5px] text-slate-500 truncate">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>
+      </div>
+      <button type="button" class="shrink-0 text-rose-400 hover:text-rose-300 px-1" data-item-del="${item.id}">✕</button>
+    </div>`;
+  }).join("");
+  list.querySelectorAll("[data-item-row]").forEach(row => {
+    row.addEventListener("click", (ev) => {
+      if (ev.target.closest("[data-item-del]") || ev.target.closest("[data-item-check]")) return;
+      selectItem(row.dataset.itemRow);
+    });
+  });
+  list.querySelectorAll("[data-item-del]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.itemDel;
+      pushUndo();
+      removeItemIds([id]);
+      if (state.selectedId === id) state.selectedId = null;
+      afterChange();
+    });
+  });
+  list.querySelectorAll("[data-item-check]").forEach(chk => {
+    chk.addEventListener("change", () => {
+      state.checkedItemIds = state.checkedItemIds || new Set();
+      if (chk.checked) state.checkedItemIds.add(chk.dataset.itemCheck);
+      else state.checkedItemIds.delete(chk.dataset.itemCheck);
+      updateCheckedUI();
+    });
+  });
+  updateCheckedUI();
+}
+function updateCheckedUI() {
+  const set = state.checkedItemIds || new Set();
+  const count = pageItems().filter(i => set.has(i.id)).length;
+  const cnt = $("checkedItemsCount");
+  if (cnt) cnt.textContent = String(count);
+  $("bulkAreaUpdateBar")?.classList.toggle("hidden", count === 0);
+  const chk = $("chkSelectAllPageItems");
+  if (chk) chk.checked = pageItems().length > 0 && count === pageItems().length;
+}
+function updateInspector() {
+  const box = $("selectedItemInspector");
+  if (!box) return;
+  const item = selectedItem();
+  if (!item) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  const details = $("selectedItemDetails");
+  if (details) {
+    if (item.type === "count") {
+      details.innerHTML = `<div class="font-bold text-amber-200">${escapeHtml(item.name)} ×${item.qty}</div>
+        <div>${escapeHtml([item.category, item.spec1, item.spec2, item.spec3].filter(Boolean).join(" / "))}</div>
+        <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>`;
+    } else if (item.type === "wire") {
+      details.innerHTML = `<div class="font-bold text-sky-200">${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} ×${item.wireCount}</div>
+        <div>${escapeHtml(item.side)} ${escapeHtml(item.circuit || "")} · ระยะ ${formatMeters(item.meters)} m</div>
+        <div>ท่อ: ${escapeHtml(item.conduitType || "-")} ×${item.conduitCount || 0} · ${escapeHtml(item.wiringMethod || "")}</div>
+        <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
+    } else if (item.type === "riser") {
+      details.innerHTML = `<div class="font-bold text-sky-200">แนวดิ่ง ${item.dir} ${formatMeters(item.meters)} m</div>
+        <div>${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} · ${escapeHtml(item.circuit || "")}</div>
+        <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
+    } else {
+      details.innerHTML = `<div class="font-bold text-orange-200">${escapeHtml(item.spec)} ×${item.count}</div>
+        <div>${item.mode === "vertical" ? "แนวดิ่ง" : "แนวราบ"} · ${formatMeters(item.meters)} m</div>
+        <div>ข้อต่อ: ${escapeHtml(item.fitting || "-")} ×${item.fittingQty || 0}</div>
+        <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
+    }
+  }
+  const countEditor = $("countMarkerEditor");
+  if (countEditor) {
+    countEditor.classList.toggle("hidden", item.type !== "count");
+    if (item.type === "count") {
+      $("inputCountMarkerRotation").value = item.rotation || 0;
+      $("countMarkerRotationValue").textContent = `${item.rotation || 0}°`;
+      $("countMarkerSummary").textContent = `${shapeLabel(item.shape)} • ${item.rotation || 0}°`;
+    }
+  }
+  const areaEditor = $("selectedItemAreaEditor");
+  if (areaEditor) areaEditor.classList.toggle("hidden", !["count", "wire", "rack", "riser"].includes(item.type));
+  setSelectValue($("editSelBuilding"), item.area?.building || "");
+  setSelectValue($("editSelFloor"), item.area?.floor || "");
+  setSelectValue($("editSelZone"), item.area?.zone || "");
+  setSelectValue($("editSelSystem"), item.system || "");
+}
+function updateSelectedArea() {
+  const item = selectedItem();
+  if (!item) return;
+  item.area = {
+    building: $("editSelBuilding").value,
+    floor: $("editSelFloor").value,
+    zone: $("editSelZone").value
+  };
+  item.system = $("editSelSystem")?.value || "";
+  item.updatedAt = Date.now();
+  afterChange();
+  showToast(`อัปเดตระบบเป็น ${item.system || "ไม่ระบุ"} แล้ว`, "success");
+}
+
+/* ------------------------------------------------------------------ *
+ * 12. 拾い書 summary & exports
+ * ------------------------------------------------------------------ */
+function isHiroishoOpen() {
+  return !$("modalHiroisho")?.classList.contains("hidden");
+}
+function renderHiroishoFilters() {
+  const sys = $("selectHiroishoSystemFilter");
+  const page = $("selectHiroishoPageFilter");
+  if (sys) {
+    const prev = sys.value;
+    sys.innerHTML = `<option value="__ALL__">ทุกระบบงานรวมกัน</option>` +
+      state.project.systems.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
+    sys.value = state.project.systems.includes(prev) || prev === "__ALL__" ? prev : "__ALL__";
+  }
+  if (page) {
+    const prev = page.value;
+    const opts = [];
+    for (const p of state.project.pdfs) {
+      for (let n = 1; n <= (p.pageCount || 0); n++) {
+        opts.push(`<option value="${p.id}:${n}">${escapeHtml(p.name)} · น.${n}</option>`);
+      }
+    }
+    page.innerHTML = `<option value="__ALL_PAGES__">ทุกหน้า PDF</option>` + opts.join("");
+    page.value = prev === "__ALL_PAGES__" || opts.some(o => o.includes(`value="${prev}"`)) ? prev : "__ALL_PAGES__";
+  }
+}
+function pageLabelOf(item) {
+  return `${item.page}`;
+}
+function hiroishoData() {
+  const sys = $("selectHiroishoSystemFilter")?.value || "__ALL__";
+  const pg = $("selectHiroishoPageFilter")?.value || "__ALL_PAGES__";
+  const match = (i) => {
+    if (sys !== "__ALL__" && i.system !== sys) return false;
+    if (pg !== "__ALL_PAGES__") {
+      const [pid, n] = pg.split(":");
+      if (i.pdfId !== pid || Number(i.page) !== Number(n)) return false;
+    }
+    return true;
+  };
+  const items = state.project.items.filter(match);
+  const counts = new Map();
+  const wires = new Map();
+  const racks = new Map();
+  for (const item of items) {
+    if (item.type === "count") {
+      const key = [item.system, item.pdfId, item.page, item.category, item.name, item.spec1, item.spec2, item.spec3, item.area?.building, item.area?.floor, item.area?.zone].join("|");
+      const row = counts.get(key) || {
+        system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
+        pdfId: item.pdfId, pageNo: item.page, category: item.category, name: item.name,
+        spec1: item.spec1, spec2: item.spec2, spec3: item.spec3, qty: 0
+      };
+      row.qty += Number(item.qty) || 1;
+      counts.set(key, row);
+    }
+    if (item.type === "wire" || item.type === "riser") {
+      const extra = item.extras?.[0] || {};
+      const key = [item.system, item.pdfId, item.page, item.area?.building, item.area?.floor, item.area?.zone,
+        item.side, item.circuit, item.wireType, item.wireSize, extra.wireType, extra.wireSize,
+        item.conduitType, item.wiringMethod, item.conduitMethod].join("|");
+      const row = wires.get(key) || {
+        system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
+        pdfId: item.pdfId, pageNo: item.page, side: item.side, circuit: item.circuit,
+        type1: item.wireType, size1: item.wireSize, type2: extra.wireType || "", size2: extra.wireSize || "",
+        conduit: item.conduitType, method: `${item.wiringMethod || ""}${item.conduitMethod ? "/" + item.conduitMethod : ""}`,
+        meters: 0, risers: 0, points: 0
+      };
+      if (item.type === "wire") { row.meters += Number(item.meters) || 0; row.points++; }
+      if (item.type === "riser") { row.risers += Number(item.meters) || 0; row.points++; }
+      wires.set(key, row);
+    }
+    if (item.type === "rack") {
+      const key = [item.system, item.pdfId, item.page, item.area?.building, item.area?.floor, item.area?.zone, item.spec].join("|");
+      const row = racks.get(key) || {
+        system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
+        pdfId: item.pdfId, pageNo: item.page, spec: item.spec,
+        horizontal: 0, vertical: 0, risers: 0, fittings: new Map()
+      };
+      if (item.mode === "vertical") row.vertical += Number(item.meters) || 0;
+      else row.horizontal += Number(item.meters) || 0;
+      if (item.fitting && item.fittingQty) row.fittings.set(item.fitting, (row.fittings.get(item.fitting) || 0) + Number(item.fittingQty));
+      racks.set(key, row);
+    }
+  }
+  const sortRows = (a, b) => String(a.pageNo).localeCompare(String(b.pageNo)) || String(a.area).localeCompare(String(b.area));
+  return {
+    counts: [...counts.values()].sort(sortRows),
+    wires: [...wires.values()].sort(sortRows),
+    racks: [...racks.values()].sort(sortRows)
+  };
+}
+function totalRow(cols, label) {
+  return `<tr class="bg-slate-950 font-bold text-amber-300"><td colspan="${cols - 1}" class="py-2 px-2 text-right">${label}</td><td class="py-2 px-2 text-right"></td></tr>`;
+}
+function renderHiroishoTable() {
+  const data = hiroishoData();
+  const countBody = $("hiroishoCountTableBody");
+  if (countBody) {
+    if (!data.counts.length) {
+      countBody.innerHTML = `<tr><td colspan="7" class="py-5 text-center text-slate-500">ยังไม่มีรายการนับอุปกรณ์</td></tr>`;
+    } else {
+      countBody.innerHTML = data.counts.map(r => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-1.5 px-2">${escapeHtml(r.system)}</td>
+          <td class="py-1.5 px-2">${escapeHtml(r.area)}</td>
+          <td class="py-1.5 px-2">${escapeHtml(r.page)}</td>
+          <td class="py-1.5 px-2">${escapeHtml(r.category)}</td>
+          <td class="py-1.5 px-2 text-white">${escapeHtml(r.name)}</td>
+          <td class="py-1.5 px-2">${escapeHtml([r.spec1, r.spec2, r.spec3].filter(Boolean).join(" / "))}</td>
+          <td class="py-1.5 px-2 text-right font-bold text-amber-300">${r.qty}</td>
+        </tr>`).join("") + totalRow(7, `รวมทั้งสิ้น ${data.counts.reduce((s, r) => s + r.qty, 0)} 個`);
+    }
+  }
+  const wireBody = $("hiroishoWireTableBody");
+  if (wireBody) {
+    if (!data.wires.length) {
+      wireBody.innerHTML = `<tr><td colspan="13" class="py-5 text-center text-slate-500">ยังไม่มีรายการเดินสาย/ท่อ</td></tr>`;
+    } else {
+      wireBody.innerHTML = data.wires.map(r => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-1.5 px-1.5">${escapeHtml(r.system)}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(r.side)} ${escapeHtml(r.circuit || "")}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(r.area)}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(r.page)}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(r.type1)}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(r.size1)}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(r.type2)}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(r.size2)}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(r.conduit)}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(r.method)}</td>
+          <td class="py-1.5 px-1.5 text-right text-sky-300">${formatMeters(r.meters)}</td>
+          <td class="py-1.5 px-1.5 text-right text-emerald-300">${formatMeters(r.risers)}</td>
+          <td class="py-1.5 px-1.5 text-right">${r.points}</td>
+        </tr>`).join("") +
+        totalRow(13, `รวม ${formatMeters(data.wires.reduce((s, r) => s + r.meters, 0))} m · 立上 ${formatMeters(data.wires.reduce((s, r) => s + r.risers, 0))} m`);
+    }
+  }
+  const rackBody = $("hiroishoRackTableBody");
+  if (rackBody) {
+    if (!data.racks.length) {
+      rackBody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-slate-500">ยังไม่มีรายการราง CR/RW</td></tr>`;
+    } else {
+      rackBody.innerHTML = data.racks.map(r => {
+        const fit = [...r.fittings.entries()].map(([k, v]) => `${k} ×${v}`).join(", ");
+        return `<tr class="hover:bg-slate-800/40">
+          <td class="py-1.5 px-2">${escapeHtml(r.system)}</td>
+          <td class="py-1.5 px-2">${escapeHtml(r.area)}</td>
+          <td class="py-1.5 px-2">${escapeHtml(r.page)}</td>
+          <td class="py-1.5 px-2">${escapeHtml(r.spec)}</td>
+          <td class="py-1.5 px-2 text-right text-orange-300">${formatMeters(r.horizontal)}</td>
+          <td class="py-1.5 px-2 text-right text-orange-300">${formatMeters(r.vertical)}</td>
+          <td class="py-1.5 px-2 text-right">${r.risers}</td>
+          <td class="py-1.5 px-2">${escapeHtml(fit || "-")}</td>
+        </tr>`;
+      }).join("") +
+        totalRow(8, `รวม ${formatMeters(data.racks.reduce((s, r) => s + r.horizontal + r.vertical, 0))} m`);
+    }
+  }
+}
+function exportExcel() {
+  const data = hiroishoData();
+  const wb = XLSX.utils.book_new();
+  const countAoa = [["ระบบ", "棟/階/区分け", "หน้า PDF", "工種", "名称", "仕様1 / 2 / 3", "รวม (個)"]];
+  data.counts.forEach(r => countAoa.push([r.system, r.area, Number(r.page), r.category, r.name, [r.spec1, r.spec2, r.spec3].filter(Boolean).join(" / "), r.qty]));
+  countAoa.push(["", "", "", "", "", "รวมทั้งสิ้น", data.counts.reduce((s, r) => s + r.qty, 0)]);
+  const ws1 = XLSX.utils.aoa_to_sheet(countAoa);
+  ws1["!cols"] = [{ wch: 10 }, { wch: 18 }, { wch: 22 }, { wch: 14 }, { wch: 22 }, { wch: 30 }, { wch: 10 }];
+  XLSX.utils.book_append_sheet(wb, ws1, "個数");
+
+  const wireAoa = [["ระบบ", "区分/回路", "棟/階/区分け", "หน้า PDF", "電線種別1", "サイズ1", "電線種別2", "サイズ2", "管種", "配線・配管方法", "実測長(m)", "立上り(m)", "箇所"]];
+  data.wires.forEach(r => wireAoa.push([r.system, [r.side, r.circuit].filter(Boolean).join(" "), r.area, Number(r.page), r.type1, r.size1, r.type2, r.size2, r.conduit, r.method, Number(formatMeters(r.meters)), Number(formatMeters(r.risers)), r.points]));
+  wireAoa.push(["", "", "", "", "", "", "", "", "", "รวม", Number(formatMeters(data.wires.reduce((s, r) => s + r.meters, 0))), Number(formatMeters(data.wires.reduce((s, r) => s + r.risers, 0))), data.wires.reduce((s, r) => s + r.points, 0)]);
+  const ws2 = XLSX.utils.aoa_to_sheet(wireAoa);
+  ws2["!cols"] = Array.from({ length: 13 }, (_, i) => ({ wch: i === 9 ? 18 : 12 }));
+  XLSX.utils.book_append_sheet(wb, ws2, "ケーブル");
+
+  const rackAoa = [["ระบบ", "棟/階/区分け", "หน้า PDF", "ラック種別", "水平長(m)", "垂直長(m)", "立上り箇所", "継手"]];
+  data.racks.forEach(r => rackAoa.push([r.system, r.area, Number(r.page), r.spec, Number(formatMeters(r.horizontal)), Number(formatMeters(r.vertical)), r.risers, [...r.fittings.entries()].map(([k, v]) => `${k} ×${v}`).join(", ")]));
+  rackAoa.push(["", "", "", "รวม", Number(formatMeters(data.racks.reduce((s, r) => s + r.horizontal, 0))), Number(formatMeters(data.racks.reduce((s, r) => s + r.vertical, 0))), 0, ""]);
+  const ws3 = XLSX.utils.aoa_to_sheet(rackAoa);
+  ws3["!cols"] = [{ wch: 10 }, { wch: 18 }, { wch: 22 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 26 }];
+  XLSX.utils.book_append_sheet(wb, ws3, "ラック");
+  const safe = (state.project.name || "hiroisho").replace(/[\\/:*?"<>|]/g, "_");
+  XLSX.writeFile(wb, `${safe}_拾い書.xlsx`);
+  showToast("สร้างไฟล์ Excel แล้ว", "success");
+}
+async function buildMarkedPdfFiles() {
+  const { PDFDocument } = PDFLib;
+  const files = [];
+  const usedNames = new Map();
+  for (const pdf of state.project.pdfs) {
+    await loadPdfFromIdbIfNeeded(pdf);
+    const bytes = await pdfBytes(pdf);
+    if (!bytes) continue;
+    const srcDoc = await PDFDocument.load(bytes);
+    const pages = srcDoc.getPages();
+    const maxN = Math.min(pages.length, pdf.pageCount || pages.length);
+    const markedPages = [];
+    for (let n = 1; n <= maxN; n++) {
+      if (state.project.items.some(i => i.pdfId === pdf.id && Number(i.page) === n)) markedPages.push(n);
+    }
+    if (!markedPages.length) continue;
+    const pdfjsDoc = await getPdfDoc(pdf);
+    for (const n of markedPages) {
+      const outDoc = await PDFDocument.create();
+      const [copied] = await outDoc.copyPages(srcDoc, [n - 1]);
+      outDoc.addPage(copied);
+      const items = state.project.items.filter(i => i.pdfId === pdf.id && Number(i.page) === n);
+      const pdfjsPage = await pdfjsDoc.getPage(n);
+      const vp = pdfjsPage.getViewport({ scale: 1 });
+      const overlayScale = 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(vp.width * overlayScale);
+      canvas.height = Math.round(vp.height * overlayScale);
+      const ctx = canvas.getContext("2d");
+      drawItemsToContext(ctx, items, vp.width, vp.height, overlayScale);
+      const png = await new Promise(res => canvas.toBlob(res, "image/png"));
+      const pngBytes = new Uint8Array(await png.arrayBuffer());
+      const img = await outDoc.embedPng(pngBytes);
+      const page = outDoc.getPages()[0];
+      const { width, height } = page.getSize();
+      page.drawImage(img, { x: 0, y: 0, width, height });
+      const out = await outDoc.save();
+      const seen = usedNames.get(n) || 0;
+      usedNames.set(n, seen + 1);
+      const name = seen ? `${n} (${seen + 1}).pdf` : `${n}.pdf`;
+      files.push({ name, blob: new Blob([out], { type: "application/pdf" }) });
+    }
+  }
+  return files;
+}
+async function exportOverlayPdf() {
+  if (!window.PDFLib) { showToast("pdf-lib ยังโหลดไม่เสร็จ", "error"); return; }
+  const pdfs = state.project.pdfs;
+  if (!pdfs.length) { showToast("ยังไม่มีไฟล์ PDF", "warn"); return; }
+  showToast("กำลังสร้าง PDF แยกหน้า...", "info");
+  try {
+    const files = await buildMarkedPdfFiles();
+    if (!files.length) { showToast("ยังไม่มีหน้าที่มี Mark ให้ Export", "warn"); return; }
+    for (const f of files) downloadBlob(f.blob, f.name);
+    showToast(`Export PDF แยกหน้าแล้ว ${files.length} ไฟล์ (ชื่อตามเลขหน้า)`, "success");
+  } catch (e) {
+    console.error(e);
+    showToast("Export PDF ไม่สำเร็จ: " + e.message, "error");
+  }
+}
+function drawItemsToContext(ctx, items, w, h, scale) {
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const oldW = state.baseW, oldH = state.baseH;
+  state.baseW = w; state.baseH = h;
+  for (const item of items) {
+    if (item.type === "count") {
+      const p = toBase(item.x, item.y);
+      ctx.beginPath();
+      ctx.fillStyle = hexA(item.color || "#ef4444", 0.42);
+      ctx.strokeStyle = item.color || "#ef4444";
+      ctx.lineWidth = 1.8;
+      shapePath(ctx, p.x, p.y, 9, item.shape || "circle", item.rotation || 0);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = "700 9px Inter, sans-serif";
+      ctx.textAlign = "center";
+      if ((item.qty || 1) > 1) ctx.fillText(`x${item.qty}`, p.x, p.y + 0.5);
+      ctx.textAlign = "left";
+    } else if (item.points) {
+      ctx.save();
+      ctx.strokeStyle = item.type === "rack" ? "#f97316" : "#0ea5e9";
+      ctx.lineWidth = item.type === "rack" ? 4.5 : 2.6;
+      ctx.beginPath();
+      item.points.forEach((pt, i) => {
+        const p = toBase(pt.x, pt.y);
+        i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    } else if (item.type === "riser") {
+      const p = toBase(item.x, item.y);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = hexA(item.color || "#0ea5e9", 0.35);
+      ctx.strokeStyle = item.color || "#0ea5e9";
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = "700 11px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(item.dir === "↓" ? "↓" : "↑", p.x, p.y + 0.5);
+      ctx.textAlign = "left";
+    }
+  }
+  state.baseW = oldW; state.baseH = oldH;
+}
+
+/* ------------------------------------------------------------------ *
+ * 13. Project files (.hiroisho.json)
+ * ------------------------------------------------------------------ */
+async function buildProjectExport() {
+  const data = JSON.parse(JSON.stringify(state.project));
+  data.exportedAt = new Date().toISOString();
+  data.pdfs = [];
+  for (const pdf of state.project.pdfs) {
+    await loadPdfFromIdbIfNeeded(pdf);
+    const bytes = await pdfBytes(pdf);
+    data.pdfs.push({
+      id: pdf.id, name: pdf.name, pageCount: pdf.pageCount, rev: pdf.rev || 0,
+      scales: pdf.scales || {}, pageFloors: pdf.pageFloors || {},
+      data: bytes ? b64FromBytes(bytes) : ""
+    });
+  }
+  data.masterDb = JSON.parse(JSON.stringify(state.masterDb));
+  return data;
+}
+async function saveProjectJson() {
+  persistProject();
+  try {
+    const data = await buildProjectExport();
+    const safe = (state.project.name || "hiroisho").replace(/[\\/:*?"<>|]/g, "_");
+    downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${safe}.hiroisho.json`);
+    showToast("บันทึกไฟล์โปรเจกต์แล้ว", "success");
+  } catch (e) {
+    showToast("บันทึกไม่สำเร็จ: " + e.message, "error");
+  }
+}
+async function importProjectFile(file) {
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    if (!data || typeof data !== "object") throw new Error("ไฟล์ไม่ถูกต้อง");
+    const pdfs = Array.isArray(data.pdfs) ? data.pdfs : [];
+    for (const pdf of pdfs) {
+      if (pdf.data) {
+        const bytes = bytesFromB64(pdf.data);
+        delete pdf.data;
+        pdf.__bytes = bytes;
+        await idbPutPdf(pdf.id, bytes);
+      }
+    }
+    if (data.masterDb) {
+      state.masterDb = { ...state.masterDb, ...data.masterDb };
+      writeJSON("hiroisho_master_db", state.masterDb);
+    }
+    data.pdfs = pdfs;
+    data.__importedAt = Date.now();
+    state.project = { ...freshProject(), ...data };
+    state.project.areas = { buildings: [], floors: [], zones: [], ...(data.areas || {}) };
+    state.project.activeArea = { building: "", floor: "", zone: "", ...(data.activeArea || {}) };
+    state.project.items = Array.isArray(data.items) ? data.items : [];
+    state.pdfDocs.clear();
+    state.selectedId = null;
+    state.history.undo = []; state.history.redo = [];
+    persistProject();
+    closeModal("modalProjects");
+    refreshProjectUI();
+    rebuildPdfSelect();
+    await renderPdfPage(true);
+    renderAll();
+    showToast(`นำเข้าโครงการ "${state.project.name}" สำเร็จ`, "success");
+  } catch (e) {
+    console.error(e);
+    showToast("นำเข้าไม่สำเร็จ: " + e.message, "error");
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 14. Google Drive
+ * ------------------------------------------------------------------ */
+const GD_CLIENT_ID = "797549581309-r114d80ps7ja0kecsq1vejc6p6esoe69.apps.googleusercontent.com";
+const GD_FOLDER_ID = "1OPc5GK2wM3lK3TaRuvfdUzqnBlOxIZhT";
+function loadDriveConfig() {
+  state.drive.clientId = localStorage.getItem("gdrive_client_id") || GD_CLIENT_ID;
+  state.drive.folderId = localStorage.getItem("gdrive_folder_id") || GD_FOLDER_ID;
+  const ci = $("inputGDriveClientId");
+  const fi = $("inputGDriveFolderId");
+  if (ci) ci.value = state.drive.clientId;
+  if (fi) fi.value = state.drive.folderId;
+  const hint = $("currentOriginHint");
+  if (hint) hint.textContent = location.origin;
+  const auto = $("chkGDriveAutoSave");
+  if (auto) auto.checked = localStorage.getItem("gdrive_autosave") === "1";
+}
+function saveDriveConfig() {
+  state.drive.clientId = $("inputGDriveClientId").value.trim() || GD_CLIENT_ID;
+  state.drive.folderId = $("inputGDriveFolderId").value.trim();
+  localStorage.setItem("gdrive_client_id", state.drive.clientId);
+  localStorage.setItem("gdrive_folder_id", state.drive.folderId);
+  $("gdriveConfigPanel")?.classList.add("hidden");
+  $("gdriveConnectedArea")?.classList.remove("hidden");
+  $("gdriveConnectBtnText") && ($("gdriveConnectBtnText").textContent = "เชื่อมต่อ Google Drive");
+  showToast("บันทึกการตั้งค่า Google Drive แล้ว", "success");
+}
+async function waitForGoogle(timeout = 8000) {
+  const start = Date.now();
+  while (!(window.google?.accounts?.oauth2)) {
+    if (Date.now() - start > timeout) throw new Error("โหลด Google Identity ไม่สำเร็จ (อาจถูกบล็อก)");
+    await new Promise(r => setTimeout(r, 200));
+  }
+}
+async function connectGoogleDrive() {
+  try {
+    await waitForGoogle();
+    if (!state.drive.clientId) throw new Error("ยังไม่ได้ตั้งค่า Client ID");
+    const token = await new Promise((resolve, reject) => {
+      const client = google.accounts.oauth2.initTokenClient({
+        client_id: state.drive.clientId,
+        scope: "https://www.googleapis.com/auth/drive",
+        callback: (resp) => {
+          if (resp && resp.access_token) resolve(resp);
+          else reject(new Error(resp?.error_description || resp?.error || "ไม่ได้รับอนุญาต"));
+        },
+        error_callback: (err) => reject(new Error(err?.message || "Google ปฏิเสธการเชื่อมต่อ (ตรวจ Authorized Origin)")),
+      });
+      client.requestAccessToken({ prompt: "consent" });
+    });
+    state.drive.token = token.access_token;
+    state.drive.expiresAt = Date.now() + (Number(token.expires_in || 3600) - 60) * 1000;
+    $("gdriveConnectedArea")?.classList.remove("hidden");
+    $("gdriveConfigPanel")?.classList.add("hidden");
+    const label = $("gdriveStatusLabel");
+    if (label) label.textContent = "🟢 เชื่อมต่อ Google Drive แล้ว";
+    showToast("เชื่อมต่อ Google Drive สำเร็จ", "success");
+    await listDriveProjects();
+  } catch (e) {
+    console.error(e);
+    const label = $("gdriveStatusLabel");
+    if (label) label.textContent = "🔴 เชื่อมต่อไม่สำเร็จ: " + e.message;
+    showToast("เชื่อมต่อ Drive ไม่สำเร็จ: " + e.message, "error");
+  }
+}
+function driveReady() {
+  return state.drive.token && Date.now() < state.drive.expiresAt;
+}
+async function driveFetch(url, options = {}) {
+  if (!driveReady()) throw new Error("token หมดอายุ กรุณากดเชื่อมต่อ Google Drive ใหม่");
+  const res = await fetch(url, {
+    ...options,
+    headers: { ...(options.headers || {}), Authorization: `Bearer ${state.drive.token}` }
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try { const j = await res.json(); msg = j.error?.message || msg; } catch (_) {}
+    throw new Error(msg);
+  }
+  return res;
+}
+async function listDriveProjects() {
+  if (!driveReady()) { showToast("กรุณาเชื่อมต่อ Google Drive ก่อน", "warn"); return; }
+  const body = $("gdriveProjectsTableBody");
+  try {
+    const folder = state.drive.folderId;
+    const q = folder ? `'${folder}' in parents and trashed=false` : "trashed=false";
+    const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,size,modifiedTime)&orderBy=modifiedTime desc&pageSize=50&supportsAllDrives=true`;
+    const res = await driveFetch(url);
+    const json = await res.json();
+    state.drive.files = json.files || [];
+    if (body) {
+      body.innerHTML = state.drive.files.length
+        ? state.drive.files.map(f => `
+          <tr class="hover:bg-slate-800/40">
+            <td class="py-2 px-3 text-white">${escapeHtml(f.name)}</td>
+            <td class="py-2 px-3 text-center text-slate-400">${f.size ? (Number(f.size) / 1024).toFixed(0) + " KB" : "—"}</td>
+            <td class="py-2 px-3 text-slate-400">${f.modifiedTime ? new Date(f.modifiedTime).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "—"}</td>
+            <td class="py-2 px-3 text-right"><button type="button" class="px-2 py-1 rounded bg-sky-600/80 hover:bg-sky-500 text-white inline-flex items-center gap-1" data-drive-open="${f.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button></td>
+          </tr>`).join("")
+        : `<tr><td colspan="4" class="py-4 text-center text-slate-500">ไม่พบไฟล์โครงการในโฟลเดอร์นี้</td></tr>`;
+      body.querySelectorAll("[data-drive-open]").forEach(btn => {
+        btn.addEventListener("click", () => openDriveProject(btn.dataset.driveOpen));
+      });
+      if (window.lucide?.createIcons) window.lucide.createIcons();
+    }
+    showToast(`พบโครงการบน Drive ${state.drive.files.length} ไฟล์`, "success");
+  } catch (e) {
+    if (body) body.innerHTML = `<tr><td colspan="4" class="py-4 text-center text-rose-400">${escapeHtml(e.message)}</td></tr>`;
+    showToast("โหลดรายการ Drive ไม่สำเร็จ: " + e.message, "error");
+  }
+}
+function driveMetadata(name, folderId, existingId = null) {
+  const meta = { name, mimeType: "application/json" };
+  if (!existingId && folderId) meta.parents = [folderId];
+  return meta;
+}
+async function uploadDriveProject(existingId, filename, content) {
+  if (!driveReady()) throw new Error("token หมดอายุ");
+  const folder = state.drive.folderId;
+  const boundary = "hiroisho_" + Math.random().toString(36).slice(2);
+  const meta = driveMetadata(filename, folder, existingId);
+  const body =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
+    `--${boundary}\r\nContent-Type: application/json\r\n\r\n${content}\r\n--${boundary}--`;
+  const url = existingId
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingId)}?uploadType=multipart&supportsAllDrives=true`
+    : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true`;
+  const res = await driveFetch(url, {
+    method: existingId ? "PATCH" : "POST",
+    headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+    body
+  });
+  return await res.json();
+}
+async function saveToDrive(silent = false) {
+  if (!driveReady()) {
+    if (!silent) {
+      showToast("กรุณาเชื่อมต่อ Google Drive ก่อน", "warn");
+      if ($("gdriveConnectedArea")?.classList.contains("hidden")) $("gdriveConnectedArea")?.classList.remove("hidden");
+    }
+    return;
+  }
+  try {
+    if (!silent) showToast("กำลังอัปโหลดขึ้น Google Drive...", "info");
+    const data = await buildProjectExport();
+    const filename = `${state.project.name || "hiroisho"}.hiroisho.json`;
+    const json = await uploadDriveProject(state.project.driveFileId, filename, JSON.stringify(data));
+    if (json?.id) state.project.driveFileId = json.id;
+    state.project.updatedAt = Date.now();
+    persistProject();
+    if (!silent) {
+      showToast("อัปโหลดโครงการขึ้น Google Drive แล้ว", "success");
+      await listDriveProjects();
+    } else {
+      const st = $("gdriveAutoSaveStatus");
+      if (st) st.textContent = `เซฟอัตโนมัติล่าสุด ${new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`;
+    }
+  } catch (e) {
+    console.error(e);
+    showToast("อัปโหลด Drive ไม่สำเร็จ: " + e.message, "error");
+  }
+}
+async function openDriveProject(fileId) {
+  try {
+    const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`);
+    const data = await res.json();
+    await importProjectFile(new File([JSON.stringify(data)], (data.name || "drive") + ".hiroisho.json", { type: "application/json" }));
+    state.project.driveFileId = fileId;
+    persistProject();
+  } catch (e) {
+    console.error(e);
+    showToast("เปิดโครงการจาก Drive ไม่สำเร็จ: " + e.message, "error");
+  }
+}
+let driveAutoTimer = null;
+function scheduleGDriveAutoSave() {
+  const enabled = $("chkGDriveAutoSave")?.checked;
+  if (!enabled || !driveReady()) return;
+  clearTimeout(driveAutoTimer);
+  driveAutoTimer = setTimeout(() => { if ($("chkGDriveAutoSave")?.checked) saveToDrive(true); }, 25000);
+}
+
+/* ------------------------------------------------------------------ *
+ * 15. Firebase: shared master DB + collaboration
+ * ------------------------------------------------------------------ */
+async function ensureFirebase() {
+  if (state.firebase.db) return state.firebase.db;
+  if (state.firebase.loading) return state.firebase.loading;
+  state.firebase.loading = (async () => {
+    const [{ initializeApp, getApps }, authMod, fsMod] = await Promise.all([
+      import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js")
+    ]);
+    const cfg = {
+      apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
+      authDomain: "hiroisho-collab.firebaseapp.com",
+      projectId: "hiroisho-collab",
+      storageBucket: "hiroisho-collab.firebasestorage.app",
+      messagingSenderId: "797549581309",
+      appId: "1:797549581309:web:d91807232df6aefe27bf94",
+      measurementId: "G-0EEV3K4D97"
+    };
+    const app = getApps().length ? getApps()[0] : initializeApp(cfg);
+    state.firebase.app = app;
+    fsMod.setLogLevel("error");
+    const auth = authMod.getAuth(app);
+    state.firebase.auth = auth;
+    let db;
+    try { db = fsMod.initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); }
+    catch (_) { db = fsMod.getFirestore(app); }
+    state.firebase.db = db;
+    state.firebase.fs = fsMod;
+    try {
+      if (!auth.currentUser) await authMod.signInAnonymously(auth);
+      state.firebase.uid = auth.currentUser?.uid || null;
+    } catch (e) { console.warn("Firebase auth unavailable", e); }
+    subscribeMasterDb();
+    const badge = $("firebaseConnStatusBadge");
+    if (badge) { badge.textContent = "🟢 เชื่อมต่อคลาวด์แล้ว"; badge.className = "font-bold text-emerald-400"; }
+    return db;
+  })();
+  try { return await state.firebase.loading; }
+  catch (e) {
+    console.warn("Firebase init failed", e);
+    const badge = $("firebaseConnStatusBadge");
+    if (badge) { badge.textContent = "🔴 เชื่อมต่อคลาวด์ไม่ได้ (" + (e?.code || e?.message || "offline") + ")"; badge.className = "font-bold text-rose-400"; }
+    state.firebase.loading = null;
+    return null;
+  }
+}
+function masterDocRef() {
+  const fs = state.firebase.fs, db = state.firebase.db;
+  if (!db) return null;
+  return fs.doc(db, "artifacts", APP_ID, "public", "data", "global_master_db", "shared");
+}
+let masterPushTimer = null;
+function scheduleMasterDbPush() {
+  if (!state.firebase.db) return;
+  clearTimeout(masterPushTimer);
+  masterPushTimer = setTimeout(pushMasterDb, 900);
+}
+async function pushMasterDb() {
+  const ref = masterDocRef();
+  if (!ref) return;
+  const fs = state.firebase.fs;
+  try {
+    const payload = {
+      catalog: state.masterDb.catalog,
+      wireTypes: state.masterDb.wireTypes,
+      wireSizes: state.masterDb.wireSizes,
+      conduitTypes: state.masterDb.conduitTypes,
+      rackSpecs: state.masterDb.rackSpecs,
+      rackFittings: state.masterDb.rackFittings,
+      deletions: state.masterDb.deletions || [],
+      updatedAt: Date.now()
+    };
+    state.masterDb.updatedAt = payload.updatedAt;
+    await fs.setDoc(ref, payload, { merge: true });
+    state.masterDb.lastSyncedAt = payload.updatedAt;
+    writeJSON("hiroisho_master_db", state.masterDb);
+    const st = $("masterDbSyncStatus");
+    if (st) { st.textContent = `✔ ซิงก์ล่าสุด ${new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`; st.className = "text-[11px] mt-1 text-emerald-300"; }
+  } catch (e) {
+    console.warn("master db push failed", e);
+    const st = $("masterDbSyncStatus");
+    if (st) { st.textContent = `⚠ ซิงก์ไม่สำเร็จ (${e?.code || e?.message || "offline"}) — ข้อมูลยังอยู่ในเครื่อง`; st.className = "text-[11px] mt-1 text-rose-300"; }
+  }
+}
+function subscribeMasterDb() {
+  const ref = masterDocRef();
+  if (!ref) return;
+  const fs = state.firebase.fs;
+  if (state.firebase.unsubscribeMaster) state.firebase.unsubscribeMaster();
+  state.firebase.unsubscribeMaster = fs.onSnapshot(ref, snap => {
+    if (!snap.exists()) { scheduleMasterDbPush(); return; }
+    const remote = snap.data();
+    const deletions = mergeDeletions(state.masterDb.deletions, remote.deletions);
+    const catalogMap = new Map();
+    for (const c of [...(remote.catalog || []), ...state.masterDb.catalog]) {
+      if (!c?.id) continue;
+      const prev = catalogMap.get(c.id);
+      if (!prev || (c.updatedAt || 0) > (prev.updatedAt || 0)) catalogMap.set(c.id, c);
+    }
+    const catalog = [...catalogMap.values()].filter(c => {
+      const del = latestDeletion(deletions, "catalog", c.id);
+      return !(del && del > (c.updatedAt || 0));
+    });
+    const mergeList = (field) => {
+      const set = new Set([...(state.masterDb[field] || []), ...(remote[field] || [])]);
+      return [...set].filter(v => !latestDeletion(deletions, field, v));
+    };
+    state.masterDb.catalog = catalog;
+    for (const f of ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"]) state.masterDb[f] = mergeList(f);
+    state.masterDb.deletions = deletions;
+    if (!state.masterDb.rackSpecs.includes("ﾚｰｽｳｪｲ")) state.masterDb.rackSpecs.push("ﾚｰｽｳｪｲ");
+    writeJSON("hiroisho_master_db", state.masterDb);
+    refreshMasterDbUI();
+    const st = $("masterDbSyncStatus");
+    if (st && !st.textContent.includes("ซิงก์ไม่สำเร็จ")) {
+      st.textContent = "✔ ข้อมูลตรงกับคลาวด์"; st.className = "text-[11px] mt-1 text-emerald-300";
+    }
+  }, err => console.warn("master db listener", err));
+}
+function mergeDeletions(a, b) {
+  const map = new Map();
+  for (const d of [...(a || []), ...(b || [])]) {
+    if (!d?.f || !d?.k) continue;
+    const key = d.f + "|" + d.k;
+    const prev = map.get(key);
+    if (!prev || (d.at || 0) >= (prev.at || 0)) map.set(key, d);
+  }
+  return [...map.values()].sort((x, y) => (x.at || 0) - (y.at || 0)).slice(-2000);
+}
+function latestDeletion(list, field, key) {
+  let at = 0;
+  for (const d of list || []) if (d.f === field && d.k === key) at = Math.max(at, d.at || 0);
+  return at;
+}
+function roomRef(code) {
+  const fs = state.firebase.fs, db = state.firebase.db;
+  return fs.doc(db, "artifacts", APP_ID, "public", "data", "rooms", code);
+}
+function currentClientId() {
+  if (state.firebase.uid) return state.firebase.uid;
+  let id = localStorage.getItem("hiroisho_client_id");
+  if (!id) {
+    id = "cli_" + Math.random().toString(36).slice(2, 10);
+    localStorage.setItem("hiroisho_client_id", id);
+  }
+  return id;
+}
+function memberName() {
+  return localStorage.getItem("hiroisho_username") || `ช่างเทคนิค_${Math.floor(100 + Math.random() * 899)}`;
+}
+async function createHostRoom() {
+  const name = $("collabUserNameInput")?.value.trim();
+  if (name) localStorage.setItem("hiroisho_username", name);
+  const db = await ensureFirebase();
+  if (!db) { showToast("เชื่อมต่อคลาวด์ไม่ได้", "error"); return; }
+  try {
+    const fs = state.firebase.fs;
+    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const me = { name: memberName(), role: "host", lastSeen: Date.now() };
+    await fs.setDoc(roomRef(code), {
+      hostUid: currentClientId(),
+      projectName: state.project.name,
+      systems: state.project.systems,
+      activeSystem: state.project.activeSystem,
+      areas: state.project.areas,
+      activeArea: state.project.activeArea,
+      activePdfId: state.project.activePdfId,
+      activePage: state.project.activePage,
+      items: state.project.items,
+      deletions: {},
+      members: { [currentClientId()]: me },
+      updatedAt: Date.now()
+    });
+    state.rooms.id = code;
+    state.rooms.isHost = true;
+    state.rooms.members = { [currentClientId()]: me };
+    subscribeRoom(code);
+    startRoomHeartbeat(code);
+    renderCollabUI();
+    showToast(`สร้างห้องแชร์รหัส ${code} สำเร็จ`, "success");
+  } catch (e) {
+    console.error(e);
+    showToast("สร้างห้องไม่สำเร็จ: " + e.message, "error");
+  }
+}
+async function joinRoomByCode(codeRaw, nameOverride = "") {
+  const code = String(codeRaw || "").trim().toUpperCase();
+  if (!code) { showToast("กรุณากรอกรหัสห้อง", "warn"); return; }
+  if (nameOverride && nameOverride.trim()) localStorage.setItem("hiroisho_username", nameOverride.trim());
+  const db = await ensureFirebase();
+  if (!db) { showToast("เชื่อมต่อคลาวด์ไม่ได้", "error"); return; }
+  try {
+    const fs = state.firebase.fs;
+    const snap = await fs.getDoc(roomRef(code));
+    if (!snap.exists()) { showToast(`ไม่พบห้อง "${code}"`, "error"); return; }
+    const data = snap.data();
+    const uid = currentClientId();
+    const me = { name: memberName(), role: data.hostUid === uid ? "host" : "member", lastSeen: Date.now() };
+    await fs.setDoc(roomRef(code), { members: { [uid]: me } }, { merge: true });
+    state.rooms.id = code;
+    state.rooms.isHost = data.hostUid === uid;
+    state.rooms.members = { ...(data.members || {}), [uid]: me };
+    state.project.name = data.projectName || state.project.name;
+    if (Array.isArray(data.systems) && data.systems.length) state.project.systems = data.systems;
+    if (data.activeSystem) state.project.activeSystem = data.activeSystem;
+    if (data.areas) state.project.areas = data.areas;
+    if (data.activeArea) state.project.activeArea = data.activeArea;
+    if (data.activePdfId) state.project.activePdfId = data.activePdfId;
+    if (data.activePage) state.project.activePage = data.activePage;
+    state.project.items = mergeItems(state.project.items, data.items || [], data.deletions || {});
+    refreshProjectUI();
+    subscribeRoom(code);
+    startRoomHeartbeat(code);
+    renderCollabUI();
+    closeModal("modalProjects");
+    await renderPdfPage(false);
+    renderAll();
+    showToast(`เข้าร่วมห้อง ${code} สำเร็จ`, "success");
+  } catch (e) {
+    console.error(e);
+    showToast("เข้าร่วมห้องไม่สำเร็จ: " + e.message, "error");
+  }
+}
+function mergeItems(localItems, remoteItems, deletions = {}) {
+  const map = new Map();
+  for (const item of [...remoteItems, ...localItems]) {
+    if (!item?.id) continue;
+    const prev = map.get(item.id);
+    if (!prev || (item.updatedAt || 0) > (prev.updatedAt || 0)) map.set(item.id, item);
+  }
+  return [...map.values()].filter(i => !(deletions[i.id] && deletions[i.id] > (i.updatedAt || 0)));
+}
+function subscribeRoom(code) {
+  const fs = state.firebase.fs;
+  if (state.rooms.unsub) state.rooms.unsub();
+  state.rooms.unsub = fs.onSnapshot(roomRef(code), snap => {
+    if (!snap.exists()) return;
+    const data = snap.data();
+    state.rooms.members = data.members || {};
+    state.rooms.applyingRemote = true;
+    state.project.items = mergeItems(state.project.items, data.items || [], data.deletions || {});
+    renderCollabUI();
+    drawOverlay();
+    refreshPageItemsList();
+    updateInspector();
+    if (isHiroishoOpen()) renderHiroishoTable();
+    state.rooms.applyingRemote = false;
+  }, err => console.warn("room listener", err));
+}
+let roomSyncTimer = null;
+function syncRoomItems() {
+  if (!state.rooms.id || !state.firebase.db || state.rooms.applyingRemote) return;
+  const code = state.rooms.id;
+  clearTimeout(roomSyncTimer);
+  roomSyncTimer = setTimeout(async () => {
+    if (state.rooms.id !== code) return;
+    const fs = state.firebase.fs;
+    try {
+      await fs.setDoc(roomRef(code), {
+        items: state.project.items,
+        deletions: state.rooms.deletions || {},
+        updatedAt: Date.now()
+      }, { merge: true });
+    } catch (e) { console.warn("room sync failed", e); }
+  }, 700);
+}
+function startRoomHeartbeat(code) {
+  clearInterval(state.rooms.heartbeat);
+  const beat = async () => {
+    if (state.rooms.id !== code) return;
+    const fs = state.firebase.fs;
+    const uid = currentClientId();
+    const me = { name: memberName(), role: state.rooms.isHost ? "host" : "member", lastSeen: Date.now() };
+    try { await fs.setDoc(roomRef(code), { members: { [uid]: me } }, { merge: true }); }
+    catch (_) {}
+  };
+  beat();
+  state.rooms.heartbeat = setInterval(beat, 20000);
+}
+function renderCollabUI() {
+  const active = $("collabActiveRoomPanel"), join = $("collabJoinOrCreatePanel");
+  if (!active || !join) return;
+  if (state.rooms.id) {
+    active.classList.remove("hidden");
+    join.classList.add("hidden");
+    const codeEl = $("activeRoomCodeDisplay");
+    if (codeEl) codeEl.textContent = state.rooms.id;
+    const link = $("activeRoomLinkInput");
+    if (link) link.value = `${location.origin}${location.pathname}?room=${state.rooms.id}`;
+    const count = $("collabMemberCountBadge");
+    if (count) count.textContent = String(Object.keys(state.rooms.members || {}).length);
+    const list = $("collabMembersList");
+    if (list) {
+      list.innerHTML = Object.values(state.rooms.members || {}).map(m => `
+        <div class="flex items-center justify-between px-2 py-1 rounded bg-slate-950 border border-slate-800">
+          <span class="text-slate-200">${escapeHtml(m.name || "ไม่ทราบชื่อ")}</span>
+          <span class="text-[10px] ${m.role === "host" ? "text-amber-300" : "text-slate-400"}">${m.role === "host" ? "Host" : "Member"}</span>
+        </div>`).join("");
+    }
+    const badge = $("collabBadgeText");
+    if (badge) badge.textContent = `ห้อง ${state.rooms.id}`;
+  } else {
+    active.classList.add("hidden");
+    join.classList.remove("hidden");
+    const badge = $("collabBadgeText");
+    if (badge) badge.textContent = "แชร์ห้อง";
+  }
+}
+async function closeOrLeaveRoom() {
+  if (!state.rooms.id) return;
+  const code = state.rooms.id;
+  try {
+    const fs = state.firebase.fs;
+    if (state.rooms.isHost) await fs.deleteDoc(roomRef(code));
+    else await fs.setDoc(roomRef(code), { members: { [currentClientId()]: fs.deleteField() } }, { merge: true });
+  } catch (e) { console.warn(e); }
+  state.rooms.unsub?.();
+  clearInterval(state.rooms.heartbeat);
+  clearTimeout(roomSyncTimer);
+  state.rooms = { id: null, isHost: false, unsub: null, members: {}, heartbeat: null, sentAt: 0 };
+  renderCollabUI();
+  showToast("ออกจากห้องแล้ว", "success");
+}
+
+/* ------------------------------------------------------------------ *
+ * 16. AI assistant (OpenRouter / OpenAI / Gemini compatible)
+ * ------------------------------------------------------------------ */
+const DEFAULT_AI_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+function aiSettings() {
+  const provider = $("selectAiProvider")?.value || "openrouter";
+  let endpoint = "";
+  if (provider === "openrouter") endpoint = "https://openrouter.ai/api/v1/chat/completions";
+  if (provider === "openai") endpoint = "https://api.openai.com/v1/chat/completions";
+  if (provider === "gemini") endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+  if (provider === "custom") endpoint = $("inputAiCustomEndpoint")?.value.trim() || "";
+  return {
+    provider,
+    endpoint,
+    key: $("inputOpenRouterApiKey")?.value.trim() || localStorage.getItem("hiroisho_ai_key") || "",
+    model: $("inputAiModelName")?.value.trim() || localStorage.getItem("hiroisho_ai_model") || DEFAULT_AI_MODEL
+  };
+}
+function loadAiSettings() {
+  const saved = readJSON("hiroisho_ai_config", null) || {};
+  if ($("selectAiProvider")) $("selectAiProvider").value = saved.provider || "openrouter";
+  if ($("inputAiCustomEndpoint")) $("inputAiCustomEndpoint").value = saved.endpoint || "";
+  if ($("inputAiModelName")) $("inputAiModelName").value = saved.model || DEFAULT_AI_MODEL;
+  if ($("inputOpenRouterApiKey")) $("inputOpenRouterApiKey").value = localStorage.getItem("hiroisho_ai_key") || "";
+  toggleAiCustomEndpoint();
+}
+function saveAiSettings() {
+  const s = aiSettings();
+  if (!s.key) { showToast("กรุณากรอก API Key", "warn"); return; }
+  if (s.provider === "custom" && !s.endpoint) { showToast("กรุณากรอก Endpoint", "warn"); return; }
+  localStorage.setItem("hiroisho_ai_key", s.key);
+  localStorage.setItem("hiroisho_ai_model", s.model);
+  writeJSON("hiroisho_ai_config", { provider: s.provider, endpoint: s.endpoint, model: s.model });
+  showToast("บันทึกการตั้งค่า AI แล้ว", "success");
+  $("aiApiSettingsPanel")?.classList.add("hidden");
+}
+function toggleAiCustomEndpoint() {
+  $("aiCustomEndpointGroup")?.classList.toggle("hidden", $("selectAiProvider")?.value !== "custom");
+}
+function aiBubble(text, who = "ai") {
+  const list = $("aiChatMessagesList");
+  if (!list) return null;
+  const div = document.createElement("div");
+  div.className = who === "user"
+    ? "p-2 rounded-xl bg-sky-950/70 border border-sky-500/40 text-sky-100 text-[11px] whitespace-pre-wrap"
+    : who === "error"
+      ? "p-2 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-[11px] whitespace-pre-wrap"
+      : "p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-[11px] whitespace-pre-wrap";
+  div.textContent = text;
+  list.appendChild(div);
+  list.scrollTop = list.scrollHeight;
+  return div;
+}
+function aiImageDataUrl(crop = null, maxWidth = 1600) {
+  const canvas = $("pdfRenderCanvas");
+  if (!canvas || !state.baseW) return "";
+  let source = canvas;
+  if (crop) {
+    const sx = clamp(Math.min(crop.x1, crop.x2), 0, 1) * canvas.width;
+    const sy = clamp(Math.min(crop.y1, crop.y2), 0, 1) * canvas.height;
+    const sw = Math.max(1, Math.abs(crop.x2 - crop.x1) * canvas.width);
+    const sh = Math.max(1, Math.abs(crop.y2 - crop.y1) * canvas.height);
+    const c = document.createElement("canvas");
+    c.width = Math.round(sw); c.height = Math.round(sh);
+    c.getContext("2d").drawImage(canvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    source = c;
+  }
+  let out = source;
+  if (source.width > maxWidth) {
+    const c = document.createElement("canvas");
+    c.width = maxWidth;
+    c.height = Math.round(source.height * maxWidth / source.width);
+    c.getContext("2d").drawImage(source, 0, 0, c.width, c.height);
+    out = c;
+  }
+  return out.toDataURL("image/jpeg", 0.8);
+}
+async function aiRequest(messages) {
+  const s = aiSettings();
+  if (!s.key) throw new Error("ยังไม่ได้ตั้งค่า API Key (กด ⚙️ API ด้านบน)");
+  if (!s.endpoint) throw new Error("ยังไม่ได้ตั้งค่า Endpoint");
+  const res = await fetch(s.endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${s.key}`,
+      "HTTP-Referer": location.origin,
+      "X-Title": "Hiroisho Pro"
+    },
+    body: JSON.stringify({ model: s.model, messages, temperature: 0.2 })
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try { const j = await res.json(); msg = j.error?.message || j.message || msg; } catch (_) {}
+    throw new Error(msg);
+  }
+  const json = await res.json();
+  const content = json.choices?.[0]?.message?.content;
+  if (Array.isArray(content)) return content.map(p => p.text || "").join("\n");
+  return String(content || "");
+}
+function parseJsonBlock(text) {
+  if (!text) return null;
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const raw = fenced ? fenced[1] : text;
+  const start = raw.search(/[[{]/);
+  if (start < 0) return null;
+  const open = raw[start];
+  const close = open === "{" ? "}" : "]";
+  const end = raw.lastIndexOf(close);
+  if (end <= start) return null;
+  try {
+    return JSON.parse(raw.slice(start, end + 1));
+  } catch (_) {
+    return null;
+  }
+}
+async function aiSendQa() {
+  if (state.aiState.busy) return;
+  const input = $("inputAiQaPrompt");
+  const prompt = input?.value.trim();
+  if (!prompt) return;
+  const s = aiSettings();
+  if (!s.key) {
+    aiBubble("กรุณาตั้งค่า API Key ก่อนใช้งาน AI (กดปุ่ม ⚙️ API ด้านบน)", "error");
+    $("aiApiSettingsPanel")?.classList.remove("hidden");
+    return;
+  }
+  input.value = "";
+  aiBubble(prompt, "user");
+  const content = [{ type: "text", text: prompt }];
+  if ($("chkAiAttachBlueprint")?.checked) {
+    const img = aiImageDataUrl();
+    if (img) content.push({ type: "image_url", image_url: { url: img } });
+  }
+  for (const att of state.ai.attachments) {
+    content.push({ type: "image_url", image_url: { url: att.dataUrl } });
+  }
+  const pending = aiBubble("กำลังคิด…");
+  state.aiState.busy = true;
+  try {
+    const answer = await aiRequest([
+      { role: "system", content: "You are a Japanese electrical drawing takeoff assistant. Answer in Thai unless asked otherwise. Be concise and practical." },
+      { role: "user", content }
+    ]);
+    pending?.remove();
+    aiBubble(answer || "(ไม่มีคำตอบ)");
+  } catch (e) {
+    pending?.remove();
+    aiBubble("AI ตอบไม่สำเร็จ: " + e.message, "error");
+  } finally {
+    state.aiState.busy = false;
+  }
+}
+async function aiCountTarget(crop, label) {
+  const aiId = $("selectAiTargetEquipment")?.value;
+  const cat = state.masterDb.catalog.find(c => c.id === aiId) || currentCatalogItem();
+  if (!cat) { showToast("เลือกอุปกรณ์เป้าหมายก่อน", "warn"); return; }
+  const img = aiImageDataUrl(crop);
+  if (!img) { showToast("ยังไม่มีแบบแปลนให้ AI อ่าน", "warn"); return; }
+  aiBubble(`กำลังนับ "${cat.name}" ${label}…`);
+  const prompt = [
+    "อ่านภาพแบบไฟฟ้านี้และนับอุปกรณ์เป้าหมาย",
+    `อุปกรณ์: ${cat.name}, หมวด: ${cat.category || "-"}, สเปค: ${[cat.spec1, cat.spec2, cat.spec3].filter(Boolean).join(" / ")}`,
+    "ตอบเป็น JSON เท่านั้น รูปแบบ: {\"items\":[{\"x\":0.12,\"y\":0.34,\"qty\":1}]}",
+    "x,y เป็นพิกัดกึ่งกลางของอุปกรณ์แต่ละชิ้นในภาพ อัตราส่วน 0..1 (ซ้ายบน=0,0)",
+    "ถ้าไม่พบอุปกรณ์ให้ตอบ {\"items\":[]}"
+  ].join("\n");
+  try {
+    const answer = await aiRequest([
+      { role: "system", content: "You are a precise electrical blueprint symbol counter. Return only JSON." },
+      { role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: img } }] }
+    ]);
+    const parsed = parseJsonBlock(answer);
+    const found = Array.isArray(parsed?.items) ? parsed.items : [];
+    if (!found.length) { aiBubble("AI ไม่พบอุปกรณ์ในพื้นที่นี้", "error"); return; }
+    const box = crop || { x1: 0, y1: 0, x2: 1, y2: 1 };
+    pushUndo();
+    const ids = [];
+    found.forEach(it => {
+      const nx = clamp(Number(it.x), 0, 1);
+      const ny = clamp(Number(it.y), 0, 1);
+      const pt = {
+        x: box.x1 + nx * (box.x2 - box.x1),
+        y: box.y1 + ny * (box.y2 - box.y1)
+      };
+      const item = newCountItem(pt, cat, clamp(Number(it.qty) || 1, 1, 99));
+      item.color = "#a855f7";
+      state.project.items.push(item);
+      ids.push(item.id);
+    });
+    state.ai.lastBatch = ids;
+    afterChange();
+    aiBubble(`นับได้ ${found.length} จุด (${found.reduce((s, i) => s + (Number(i.qty) || 1), 0)} ตัว)`, "ai");
+    showToast(`AI นับอุปกรณ์ ${found.length} จุด`, "success");
+  } catch (e) {
+    aiBubble("AI นับไม่สำเร็จ: " + e.message, "error");
+  }
+}
+async function aiScanLegend(crop) {
+  const img = aiImageDataUrl(crop);
+  if (!img) { showToast("ยังไม่มีแบบแปลน", "warn"); return; }
+  aiBubble("กำลังสแกนตาราง Legend…");
+  try {
+    const answer = await aiRequest([
+      { role: "system", content: "You read Japanese electrical drawing legends. Return only JSON." },
+      { role: "user", content: [
+        { type: "text", text: "อ่านตาราง 凡例/シンボル ในภาพ แล้วตอบ JSON: {\"items\":[{\"category\":\"\",\"name\":\"\",\"spec1\":\"\",\"spec2\":\"\",\"spec3\":\"\"}]} ใช้ชื่ออุปกรณ์ภาษาญี่ปุ่นหรือครึ่งความกว้างคาตาคานะตามที่เห็น" },
+        { type: "image_url", image_url: { url: img } }
+      ] }
+    ]);
+    const parsed = parseJsonBlock(answer);
+    const items = Array.isArray(parsed?.items) ? parsed.items : [];
+    if (!items.length) { aiBubble("ไม่พบรายการ Legend", "error"); return; }
+    state.ai.legend = items;
+    const box = $("aiLegendPreviewBox");
+    if (box) {
+      box.classList.remove("hidden");
+      $("aiLegendPreviewSummary").textContent = `พบ ${items.length} รายการ พร้อมบันทึก`;
+    }
+    aiBubble(`อ่าน Legend ได้ ${items.length} รายการ กด "บันทึกลงฐานข้อมูล" เพื่อเพิ่ม`, "ai");
+  } catch (e) {
+    aiBubble("สแกน Legend ไม่สำเร็จ: " + e.message, "error");
+  }
+}
+function saveScannedLegend() {
+  const items = state.ai.legend || [];
+  if (!items.length) return;
+  let added = 0;
+  for (const it of items) {
+    const name = String(it.name || "").trim();
+    if (!name) continue;
+    if (state.masterDb.catalog.some(c => c.name === name && c.category === (it.category || ""))) continue;
+    state.masterDb.catalog.push({
+      id: uid("cat"),
+      category: String(it.category || "").trim(),
+      name,
+      spec1: String(it.spec1 || "").trim(),
+      spec2: String(it.spec2 || "").trim(),
+      spec3: String(it.spec3 || "").trim(),
+      updatedAt: Date.now()
+    });
+    added++;
+  }
+  saveMasterDb();
+  refreshMasterDbUI();
+  showToast(`บันทึก Legend ${added} รายการลงฐานข้อมูล`, "success");
+  if (added) { $("aiLegendPreviewBox")?.classList.add("hidden"); state.ai.legend = null; }
+}
+function startAiRegion(mode) {
+  const s = aiSettings();
+  if (!s.key) {
+    aiBubble("กรุณาตั้งค่า API Key ก่อน", "error");
+    $("aiApiSettingsPanel")?.classList.remove("hidden");
+    return;
+  }
+  if (!state.baseW) { showToast("เปิดแบบแปลนก่อน", "warn"); return; }
+  state.ai.mode = mode;
+  setTool("select");
+  $("aiRegionBanner")?.classList.remove("hidden");
+  const text = $("aiRegionBannerText");
+  if (text) text.textContent = mode === "legend-region" ? "ลากกรอบครอบตาราง Legend" : "ลากกรอบพื้นที่ที่ต้องการให้ AI อ่าน";
+  $("btnConfirmPolyZone")?.classList.add("hidden");
+  $("btnUndoPolyPoint")?.classList.add("hidden");
+  $("btnRedrawAiRegion")?.classList.toggle("hidden", !state.ai.lastBox);
+  showToast("ลากกรอบบนแบบแปลน", "info");
+}
+function runAiRegionJob() {
+  const mode = state.ai.mode;
+  state.ai.mode = null;
+  $("aiRegionBanner")?.classList.add("hidden");
+  if (!state.ai.box) return;
+  if (mode === "legend-region") aiScanLegend(state.ai.box);
+  else if (mode === "wire-region") aiWireRegion(state.ai.box);
+  else aiCountTarget(state.ai.box, "ในโซน");
+}
+async function aiWireRegion(crop) {
+  const cfg = wirePreset();
+  const img = aiImageDataUrl(crop);
+  aiBubble("กำลังอ่านเส้นสายในโซน…");
+  try {
+    const answer = await aiRequest([
+      { role: "system", content: "You trace cable routes on electrical drawings. Return only JSON." },
+      { role: "user", content: [
+        { type: "text", text: "อ่านเส้นสายไฟ/ท่อในภาพ ตอบ JSON: {\"runs\":[{\"points\":[[0.1,0.2],[0.5,0.6]],\"label\":\"VVF 2.0-2C\"}]} โดย points เป็นพิกัด 0..1 ของภาพ" },
+        { type: "image_url", image_url: { url: img } }
+      ] }
+    ]);
+    const parsed = parseJsonBlock(answer);
+    const runs = Array.isArray(parsed?.runs) ? parsed.runs : [];
+    if (!runs.length) { aiBubble("AI ไม่พบเส้นสายในพื้นที่นี้", "error"); return; }
+    pushUndo();
+    for (const run of runs) {
+      const points = (run.points || []).map(p => ({
+        x: crop.x1 + clamp(Number(p[0]), 0, 1) * (crop.x2 - crop.x1),
+        y: crop.y1 + clamp(Number(p[1]), 0, 1) * (crop.y2 - crop.y1)
+      }));
+      if (points.length < 2) continue;
+      const item = newWireItem(points, cfg);
+      item.color = "#38bdf8";
+      state.project.items.push(item);
+    }
+    afterChange();
+    aiBubble(`เพิ่มเส้นสาย ${runs.length} เส้น (ตรวจสอบและปรับระยะได้)`, "ai");
+  } catch (e) {
+    aiBubble("AI อ่านสายไม่สำเร็จ: " + e.message, "error");
+  }
+}
+function aiUndoLastBatch() {
+  if (!state.ai.lastBatch.length) return;
+  pushUndo();
+  removeItemIds(state.ai.lastBatch);
+  state.ai.lastBatch = [];
+  afterChange();
+  showToast("ลบรายการที่ AI เพิ่มล่าสุดแล้ว", "success");
+}
+
+/* ------------------------------------------------------------------ *
+ * 17. Tool panels: wire preset, rack mode, favorites
+ * ------------------------------------------------------------------ */
+function readWireForm() {
+  return {
+    side: $("selectWireSideType")?.value || "一般",
+    circuit: $("inputWireCircuitName")?.value.trim() || "",
+    wireType: $("selectWireType")?.value || state.masterDb.wireTypes[0] || "",
+    wireSize: $("selectWireSize")?.value || state.masterDb.wireSizes[0] || "",
+    wireCount: clamp(Number($("inputWireCount")?.value) || 1, 1, 99),
+    conduitCount: clamp(Number($("inputConduitCount")?.value) || 0, 0, 99),
+    wiringMethod: $("selectWiringMethod")?.value || "ｺ",
+    conduitMethod: $("selectConduitMethod")?.value || "ｲ",
+    conduitType: $("selectConduitType")?.value || state.masterDb.conduitTypes[0] || "",
+    extras: []
+  };
+}
+function invalidateWirePreset() {
+  if (state.confirmedWirePreset) state.confirmedWirePreset = null;
+  renderWirePresetBox();
+}
+function confirmWirePreset() {
+  state.confirmedWirePreset = { ...readWireForm(), extras: [...(state.confirmedWirePreset?.extras || [])] };
+  renderWirePresetBox();
+  showToast("ตั้งชุดสายหลักแล้ว ลากเส้นได้เลย", "success");
+}
+function addExtraWire() {
+  const cfg = state.confirmedWirePreset || readWireForm();
+  const extra = {
+    wireType: $("selectWireType")?.value || cfg.wireType,
+    wireSize: $("selectWireSize")?.value || cfg.wireSize,
+    wireCount: clamp(Number($("inputWireCount")?.value) || 1, 1, 99)
+  };
+  if (!extra.wireType || !extra.wireSize) { showToast("เลือกชนิด/ขนาดสายก่อน", "warn"); return; }
+  if (!state.confirmedWirePreset) state.confirmedWirePreset = { ...cfg, extras: [] };
+  state.confirmedWirePreset.extras.push(extra);
+  renderWirePresetBox();
+  showToast("เพิ่มสายร่วมท่อแล้ว", "success");
+}
+function renderWirePresetBox() {
+  const box = $("confirmedWirePresetContent");
+  const list = $("extraWireBundleList");
+  if (!box || !list) return;
+  const cfg = state.confirmedWirePreset;
+  if (!cfg) {
+    box.innerHTML = `ยังไม่ได้กดยืนยันชุดสาย — เลือกสเปคด้านบนแล้วกด "✔ ตั้งเป็นสายหลัก" (ค่าที่ตั้งไว้จะคงอยู่ให้ลากต่อเนื่องได้จนกว่าจะกดล้างค่า)`;
+    box.className = "text-[10px] font-gothic text-slate-400 italic";
+    list.innerHTML = "";
+    return;
+  }
+  box.className = "text-[10px] font-gothic text-amber-200";
+  box.innerHTML = `${escapeHtml(cfg.side)} ${escapeHtml(cfg.circuit || "")} · ${escapeHtml(cfg.wireType)} ${escapeHtml(cfg.wireSize)} ×${cfg.wireCount} · ท่อ ${escapeHtml(cfg.conduitType || "-")} ×${cfg.conduitCount}`;
+  list.innerHTML = (cfg.extras || []).map((e, i) => `
+    <div class="flex items-center justify-between px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800">
+      <span>+ ${escapeHtml(e.wireType)} ${escapeHtml(e.wireSize)} ×${e.wireCount}</span>
+      <button type="button" class="text-rose-400" data-extra-del="${i}">✕</button>
+    </div>`).join("");
+  list.querySelectorAll("[data-extra-del]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      cfg.extras.splice(Number(btn.dataset.extraDel), 1);
+      renderWirePresetBox();
+    });
+  });
+}
+function updateConduitVisibility() {
+  const method = $("selectWiringMethod")?.value;
+  const hide = ["ｺ", "ﾗ", "ｻ", "ﾄﾞ", "RW"].includes(method);
+  $("conduitConfigRow")?.classList.toggle("hidden", hide);
+  if (hide) {
+    const cc = $("inputConduitCount");
+    if (cc && method === "ｺ") cc.value = "0";
+  }
+}
+function setRackMode(mode) {
+  state.rackMode = mode;
+  localStorage.setItem("hiroisho_rack_mode", mode);
+  const h = $("btnRackModeHoriz"), v = $("btnRackModeVert");
+  if (h) h.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${mode === "horizontal" ? "bg-orange-600 text-white" : "bg-slate-800 text-slate-300"}`;
+  if (v) v.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${mode === "vertical" ? "bg-orange-600 text-white" : "bg-slate-800 text-slate-300"}`;
+}
+function renderFavorites() {
+  const box = $("favoriteColorsContainer");
+  if (!box) return;
+  box.innerHTML = state.favoriteColors.map(c => `
+    <button type="button" class="w-6 h-6 rounded-full border-2 ${c === state.selectedColor ? "border-white scale-110" : "border-slate-600"}" style="background:${c}" data-color="${c}" title="${c}"></button>
+  `).join("");
+  box.querySelectorAll("[data-color]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.selectedColor = btn.dataset.color;
+      const item = selectedItem();
+      if (item) { item.color = state.selectedColor; item.updatedAt = Date.now(); afterChange(); }
+      renderFavorites();
+    });
+  });
+}
+function addFavoriteColor(color) {
+  if (!state.favoriteColors.includes(color)) state.favoriteColors.push(color);
+  writeJSON("hiroisho_fav_colors", state.favoriteColors);
+  state.selectedColor = color;
+  renderFavorites();
+}
+function syncInputModeUI() {
+  document.querySelectorAll(".input-mode-btn").forEach(b => {
+    const active = b.dataset.inputmode === state.inputMode;
+    b.className = `input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold ${active ? "bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-700"}`;
+  });
+}
+function togglePalm() {
+  state.palmRejection = !state.palmRejection;
+  localStorage.setItem("hiroisho_palm", state.palmRejection ? "1" : "0");
+  syncPalmButton();
+  if (state.palmRejection) showToast("กันฝ่ามือ: เปิด (ใช้ปากกาแตะจอได้เท่านั้น)", "success");
+  else showToast("กันฝ่ามือ: ปิด", "info");
+}
+function syncPalmButton() {
+  const b = $("btnPalmRejection");
+  if (!b) return;
+  const span = b.querySelector("span:last-child");
+  if (span) span.textContent = `กันฝ่ามือ: ${state.palmRejection ? "เปิด" : "ปิด"}`;
+  b.classList.toggle("bg-sky-600", state.palmRejection);
+  b.classList.toggle("text-white", state.palmRejection);
+}
+function setupHeaderMore() {
+  const slot = $("headerMoreSlot");
+  if (!slot) return;
+  slot.innerHTML = "";
+  const actions = [
+    ["folder-kanban", "โครงการ", () => { renderSavedProjects(); openModal("modalProjects"); }],
+    ["clipboard-list", "拾い書", () => openHiroisho()],
+    ["users", "แชร์ห้อง", () => { renderCollabUI(); openModal("modalCollab"); }],
+    ["ruler", "Ortho", () => toggleOrtho()],
+    ["hand", "กันฝ่ามือ", () => togglePalm()],
+    ["database", "ฐานข้อมูลอุปกรณ์", () => openModal("modalMasterCatalog")]
+  ];
+  for (const [icon, label, fn] of actions) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5";
+    b.innerHTML = `<i data-lucide="${icon}" class="w-3.5 h-3.5 text-amber-300"></i><span>${escapeHtml(label)}</span>`;
+    b.addEventListener("click", () => { $("headerMoreMenu")?.classList.add("hidden"); fn(); });
+    slot.appendChild(b);
+  }
+  $("btnHeaderMore")?.addEventListener("click", () => {
+    const menu = $("headerMoreMenu");
+    menu?.classList.toggle("hidden");
+  });
+}
+function openHiroisho() {
+  renderHiroishoFilters();
+  renderHiroishoTable();
+  openModal("modalHiroisho");
+}
+function renderAll() {
+  drawOverlay();
+  refreshPageItemsList();
+  updateInspector();
+  updateUndoButtons();
+  syncTagButtons();
+  rebuildPdfSelect();
+  syncScaleSelect();
+  refreshProjectUI();
+  renderWirePresetBox();
+  setRackMode(state.rackMode || "horizontal");
+}
+
+/* ------------------------------------------------------------------ *
+ * 18. Bind all UI
+ * ------------------------------------------------------------------ */
+function bindUI() {
+  // header
+  $("btnToggleLeftSidebar")?.addEventListener("click", () => $("leftSidebar")?.classList.toggle("hidden"));
+  $("btnToggleRightSidebar")?.addEventListener("click", () => {
+    const sb = $("rightSidebar");
+    if (!sb) return;
+    if (sb.classList.contains("hidden")) { sb.classList.remove("hidden"); sb.classList.add("flex"); }
+    else sb.classList.add("hidden");
+  });
+  $("btnOpenProjects")?.addEventListener("click", () => { renderSavedProjects(); openModal("modalProjects"); });
+  $("btnManageSystems")?.addEventListener("click", () => { renderManageSystems(); openModal("modalManageSystems"); });
+  $("selectActiveSystem")?.addEventListener("change", (e) => {
+    state.project.activeSystem = e.target.value;
+    schedulePersist();
+    refreshPageItemsList();
+    drawOverlay();
+  });
+  $("btnUndo")?.addEventListener("click", undo);
+  $("btnRedo")?.addEventListener("click", redo);
+  $("btnOrthoLock")?.addEventListener("click", toggleOrtho);
+  $("btnPalmRejection")?.addEventListener("click", togglePalm);
+  document.querySelectorAll(".input-mode-btn").forEach(b => {
+    b.addEventListener("click", () => {
+      state.inputMode = b.dataset.inputmode || "auto";
+      localStorage.setItem("hiroisho_input_mode", state.inputMode);
+      if (state.inputMode === "pen" && !state.palmRejection) {
+        state.palmRejection = true;
+        localStorage.setItem("hiroisho_palm", "1");
+        syncPalmButton();
+      }
+      syncInputModeUI();
+      renderPenHud();
+      if (state.inputMode === "pen") showToast("โหมดปากกา: แตะ=วางจุด · ปัด 1 นิ้ว=เลื่อนภาพ · 2 นิ้ว=ซูม", "info");
+    });
+  });
+  document.querySelectorAll(".tool-btn").forEach(b => {
+    b.addEventListener("click", () => setTool(b.dataset.tool));
+  });
+  $("btnOpenAiAssistant")?.addEventListener("click", () => {
+    const drawer = $("aiChatDrawer");
+    drawer?.classList.remove("hidden");
+    drawer?.classList.add("flex");
+    $("rightSidebar")?.classList.add("hidden");
+  });
+  $("btnOpenHiroisho")?.addEventListener("click", openHiroisho);
+  $("btnOpenCollab")?.addEventListener("click", async () => {
+    renderCollabUI();
+    openModal("modalCollab");
+    ensureFirebase().then(() => { if (state.rooms.id) syncRoomItems(); });
+  });
+  $("btnSaveProjectJson")?.addEventListener("click", saveProjectJson);
+  $("btnSaveGoogleDriveHeader")?.addEventListener("click", () => {
+    if (driveReady()) saveToDrive();
+    else openModal("modalProjects");
+  });
+  setupHeaderMore();
+
+  // PDF
+  for (const id of ["inputPdfFiles", "inputPdfFilesCenter"]) {
+    $(id)?.addEventListener("change", async (e) => {
+      await addPdfFiles(e.target.files);
+      e.target.value = "";
+    });
+  }
+  $("inputRevisionPdf")?.addEventListener("change", async (e) => {
+    await addPdfFiles(e.target.files, { revision: true });
+    e.target.value = "";
+  });
+  $("selectActivePdf")?.addEventListener("change", async (e) => {
+    state.project.activePdfId = e.target.value;
+    state.project.activePage = 1;
+    state.selectedId = null;
+    schedulePersist();
+    await renderPdfPage(true);
+    renderAll();
+  });
+  $("btnPrevPage")?.addEventListener("click", () => setPage(pageNumber() - 1));
+  $("btnNextPage")?.addEventListener("click", () => setPage(pageNumber() + 1));
+  $("pageInput")?.addEventListener("change", (e) => setPage(Number(e.target.value) || 1));
+  $("pageInput")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); setPage(Number(e.target.value) || 1); }
+  });
+  $("selectPageScale")?.addEventListener("change", (e) => {
+    if (e.target.value === "custom") {
+      state.pendingScale = { type: "custom" };
+      $("scaleModalTitle").textContent = "กำหนดมาตราส่วนหน้านี้ (1 : ?)";
+      $("scaleModalDesc").textContent = "พิมพ์ตัวเลขมาตราส่วน เช่น 100 สำหรับ 1:100";
+      $("scaleModalLabel").textContent = "ตัวเลขมาตราส่วน (1 : ?)";
+      $("scaleModalNumberInput").value = pageScale();
+      openModal("modalScaleInput");
+      $("scaleModalNumberInput").focus();
+    } else {
+      setScaleDenom(Number(e.target.value));
+    }
+  });
+  $("selectPdfRenderScale")?.addEventListener("change", async (e) => {
+    state.renderScale = Number(e.target.value) || 2;
+    localStorage.setItem("hiroisho_pdf_render_scale", String(state.renderScale));
+    await renderPdfPage(false);
+  });
+  $("btnCalibrate2Pt")?.addEventListener("click", () => {
+    if (!state.baseW) { showToast("เปิดแบบแปลนก่อน", "warn"); return; }
+    setTool("select");
+    state.calib = { points: [] };
+    showToast("คลิก 2 จุดบนแบบที่ทราบระยะจริง", "info");
+  });
+  $("btnCancelScaleModal")?.addEventListener("click", () => { closeModal("modalScaleInput"); state.pendingScale = null; syncScaleSelect(); });
+  $("btnConfirmScaleModal")?.addEventListener("click", confirmScaleModal);
+
+  // areas
+  $("btnOpenAreaSetup")?.addEventListener("click", () => openModal("modalAreaSetup"));
+  $("btnCloseAreaSetup")?.addEventListener("click", () => closeModal("modalAreaSetup"));
+  $("btnAddBuilding")?.addEventListener("click", () => { addAreaValue("buildings", $("inputNewBuilding").value); $("inputNewBuilding").value = ""; });
+  $("btnAddFloor")?.addEventListener("click", () => { addAreaValue("floors", $("inputNewFloor").value); $("inputNewFloor").value = ""; });
+  $("btnAddZone")?.addEventListener("click", () => { addAreaValue("zones", $("inputNewZone").value); $("inputNewZone").value = ""; });
+  $("selectSiteBuilding")?.addEventListener("change", (e) => { state.project.activeArea.building = e.target.value; schedulePersist(); });
+  $("selectSiteFloor")?.addEventListener("change", (e) => {
+    state.project.activeArea.floor = e.target.value;
+    rememberPageFloor(e.target.value);
+    schedulePersist();
+  });
+  $("selectSiteZone")?.addEventListener("change", (e) => { state.project.activeArea.zone = e.target.value; schedulePersist(); });
+  $("btnUseSuggestedFloor")?.addEventListener("click", (e) => {
+    const floor = e.currentTarget.dataset.floor;
+    if (!floor) return;
+    if (!state.project.areas.floors.includes(floor)) state.project.areas.floors.push(floor);
+    state.project.activeArea.floor = floor;
+    rememberPageFloor(floor);
+    refreshAreaSelects();
+    showToast(`ใช้ชั้น ${floor}`, "success");
+  });
+  $("btnForgetPageFloor")?.addEventListener("click", () => { rememberPageFloor(""); showToast("ลืมชั้นของหน้านี้แล้ว", "info"); });
+
+  // colors & tags
+  $("inputAddFavoriteColor")?.addEventListener("change", (e) => addFavoriteColor(e.target.value));
+  $("btnToggleTagCount")?.addEventListener("click", () => toggleTag("count"));
+  $("btnToggleTagWire")?.addEventListener("click", () => toggleTag("wire"));
+  $("btnToggleTagRack")?.addEventListener("click", () => toggleTag("rack"));
+
+  // count panel
+  $("btnOpenMasterCatalog")?.addEventListener("click", () => { renderMasterCatalogTable(); openModal("modalMasterCatalog"); });
+  $("selectCatalogCategoryFilter")?.addEventListener("change", refreshCatalogSelects);
+  $("inputCountPerClick")?.addEventListener("change", (e) => { state.countPerClick = clamp(Number(e.target.value) || 1, 1, 999); });
+  $("selectCountMarkerShape")?.addEventListener("change", (e) => {
+    state.countShape = e.target.value;
+    localStorage.setItem("hiroisho_marker_shape", state.countShape);
+    const item = selectedItem();
+    if (item?.type === "count") { item.shape = state.countShape; item.updatedAt = Date.now(); afterChange(); }
+  });
+
+  // inspector
+  $("btnDeleteSelectedItem")?.addEventListener("click", deleteSelected);
+  $("inputCountMarkerRotation")?.addEventListener("input", (e) => {
+    const item = selectedItem();
+    if (!item || item.type !== "count") return;
+    item.rotation = Number(e.target.value) || 0;
+    $("countMarkerRotationValue").textContent = `${item.rotation}°`;
+    $("countMarkerSummary").textContent = `${shapeLabel(item.shape)} • ${item.rotation}°`;
+    item.updatedAt = Date.now();
+    drawOverlay();
+    schedulePersist();
+  });
+  for (const id of ["editSelBuilding", "editSelFloor", "editSelZone", "editSelSystem"]) $(id)?.addEventListener("change", updateSelectedArea);
+
+  // wire panel
+  $("btnOpenWireMasterDb")?.addEventListener("click", () => { refreshMasterDbUI(); openModal("modalWireMasterDb"); ensureFirebase(); });
+  for (const id of ["selectWireType", "selectWireSize", "selectConduitType", "selectWiringMethod", "selectConduitMethod", "selectWireSideType", "inputWireCircuitName", "inputWireCount", "inputConduitCount"]) {
+    $(id)?.addEventListener("change", invalidateWirePreset);
+    $(id)?.addEventListener("input", invalidateWirePreset);
+  }
+  $("selectWiringMethod")?.addEventListener("change", updateConduitVisibility);
+  $("btnConfirmPrimaryWire")?.addEventListener("click", confirmWirePreset);
+  $("btnAddExtraWireToBundle")?.addEventListener("click", addExtraWire);
+  $("btnClearConfirmedWirePreset")?.addEventListener("click", () => { state.confirmedWirePreset = null; renderWirePresetBox(); showToast("ล้างชุดสายแล้ว", "info"); });
+  document.querySelectorAll("[data-quickadd]").forEach(btn => {
+    btn.addEventListener("click", () => openQuickAdd(btn.dataset.quickadd));
+  });
+
+  // rack panel
+  $("btnOpenRackMasterDb")?.addEventListener("click", () => { refreshMasterDbUI(); openModal("modalRackMasterDb"); ensureFirebase(); });
+  $("btnRackModeHoriz")?.addEventListener("click", () => setRackMode("horizontal"));
+  $("btnRackModeVert")?.addEventListener("click", () => setRackMode("vertical"));
+
+  // zoom
+  $("btnZoomIn")?.addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2));
+  $("btnZoomOut")?.addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 0.83));
+  $("btnZoomFit")?.addEventListener("click", fitToScreen);
+
+  // right sidebar
+  $("chkSelectAllPageItems")?.addEventListener("change", (e) => {
+    state.checkedItemIds = new Set(e.target.checked ? pageItems().map(i => i.id) : []);
+    refreshPageItemsList();
+  });
+  $("btnDeleteCheckedItems")?.addEventListener("click", () => {
+    const set = state.checkedItemIds || new Set();
+    if (!set.size) return;
+    if (!confirm(`ลบรายการที่ติ๊ก ${set.size} รายการ?`)) return;
+    pushUndo();
+    removeItemIds([...set]);
+    state.checkedItemIds = new Set();
+    state.selectedId = null;
+    afterChange();
+  });
+  $("btnDeleteAllPageItems")?.addEventListener("click", () => {
+    const items = pageItems();
+    if (!items.length) return;
+    if (!confirm(`ลบรายการทั้งหมดในหน้านี้ (${items.length} รายการ)?`)) return;
+    const ids = new Set(items.map(i => i.id));
+    pushUndo();
+    removeItemIds([...ids]);
+    state.selectedId = null;
+    afterChange();
+  });
+  $("btnApplyBulkAreaUpdate")?.addEventListener("click", () => {
+    const set = state.checkedItemIds || new Set();
+    if (!set.size) return;
+    const area = {
+      building: $("bulkEditBuilding").value,
+      floor: $("bulkEditFloor").value,
+      zone: $("bulkEditZone").value
+    };
+    const sys = $("bulkEditSystem")?.value || "";
+    pushUndo();
+    state.project.items.forEach(i => {
+      if (set.has(i.id)) {
+        i.area = { ...area };
+        if (sys) i.system = sys;
+        i.updatedAt = Date.now();
+      }
+    });
+    afterChange();
+    showToast(`ย้ายพื้นที่ ${set.size} รายการ${sys ? ` · ระบบ ${sys}` : " (คงระบบเดิม)"}`, "success");
+  });
+
+  // AI
+  $("btnCloseAiChatDrawer")?.addEventListener("click", () => $("aiChatDrawer")?.classList.add("hidden"));
+  $("btnToggleAiApiSettings")?.addEventListener("click", () => {
+    $("aiApiSettingsPanel")?.classList.toggle("hidden");
+    toggleAiCustomEndpoint();
+  });
+  $("selectAiProvider")?.addEventListener("change", toggleAiCustomEndpoint);
+  $("btnSaveOpenRouterConfig")?.addEventListener("click", saveAiSettings);
+  $("btnAiSendQa")?.addEventListener("click", aiSendQa);
+  $("inputAiQaPrompt")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); aiSendQa(); }
+  });
+  $("btnClearAiChat")?.addEventListener("click", () => {
+    const list = $("aiChatMessagesList");
+    if (list) list.innerHTML = `<div class="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">เริ่มบทสนทนาใหม่</div>`;
+    state.ai.attachments = []; renderAiAttachments();
+  });
+  $("btnAiStartRegionCount")?.addEventListener("click", () => startAiRegion("count-region"));
+  $("btnAiFullPageCount")?.addEventListener("click", () => aiCountTarget(null, "ทั้งหน้า"));
+  $("btnAiStartRegionWire")?.addEventListener("click", () => startAiRegion("wire-region"));
+  $("btnAiFullPageWire")?.addEventListener("click", () => aiWireRegion({ x1: 0, y1: 0, x2: 1, y2: 1 }));
+  $("btnAiStartRegionLegend")?.addEventListener("click", () => startAiRegion("legend-region"));
+  $("btnAiCountAllLegendZone")?.addEventListener("click", () => startAiRegion("legend-region"));
+  $("btnAiCountAllLegendFull")?.addEventListener("click", () => aiScanLegend(null));
+  $("btnAiRepeatLastZone")?.addEventListener("click", () => {
+    if (!state.ai.lastBox) { showToast("ยังไม่มีโซนที่เคยใช้", "warn"); return; }
+    state.ai.box = state.ai.lastBox;
+    aiCountTarget(state.ai.box, "ในโซนเดิม");
+  });
+  $("btnAiUndoLastBatch")?.addEventListener("click", aiUndoLastBatch);
+  $("btnAiSetLegendRef")?.addEventListener("click", () => {
+    const data = aiImageDataUrl();
+    if (!data) return;
+    state.ai.legendRef = data;
+    $("btnAiClearLegendRef")?.classList.remove("hidden");
+    const st = $("aiLegendRefStatus");
+    if (st) st.textContent = "📌 ภาพ Legend อ้างอิง: เลือกแล้ว";
+    showToast("จับภาพ Legend อ้างอิงแล้ว (ใช้ประกอบการนับ)", "success");
+  });
+  $("btnAiClearLegendRef")?.addEventListener("click", () => {
+    state.ai.legendRef = null;
+    $("btnAiClearLegendRef")?.classList.add("hidden");
+    const st = $("aiLegendRefStatus");
+    if (st) st.textContent = "📌 ภาพ Legend อ้างอิง: ยังไม่ได้เลือก";
+  });
+  $("btnAiSaveScannedLegend")?.addEventListener("click", saveScannedLegend);
+  $("btnAiSnapToChat")?.addEventListener("click", () => {
+    const data = aiImageDataUrl();
+    if (!data) { showToast("เปิดแบบแปลนก่อน", "warn"); return; }
+    state.ai.attachments.push({ name: `หน้า ${pageNumber()}`, dataUrl: data });
+    renderAiAttachments();
+  });
+  $("inputAiAttachFiles")?.addEventListener("change", async (e) => {
+    for (const file of e.target.files) {
+      if (!file.type.startsWith("image/")) { showToast("แนบได้เฉพาะรูปภาพ", "warn"); continue; }
+      const dataUrl = await new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(file); });
+      state.ai.attachments.push({ name: file.name, dataUrl });
+    }
+    e.target.value = "";
+    renderAiAttachments();
+  });
+  document.querySelectorAll(".ai-quick-prompt").forEach(btn => {
+    btn.addEventListener("click", () => {
+      $("inputAiQaPrompt").value = btn.dataset.aiprompt || "";
+      aiSendQa();
+    });
+  });
+  $("btnCancelAiRegion")?.addEventListener("click", () => { state.ai.mode = null; $("aiRegionBanner")?.classList.add("hidden"); });
+  $("btnRedrawAiRegion")?.addEventListener("click", () => { if (state.ai.mode) { state.aiZone = null; drawOverlay(); } });
+  $("btnConfirmPolyZone")?.addEventListener("click", runAiRegionJob);
+  $("btnUndoPolyPoint")?.addEventListener("click", () => { state.aiZone = null; drawOverlay(); });
+
+  // project modal
+  $("btnCloseProjectModal")?.addEventListener("click", () => closeModal("modalProjects"));
+  $("btnAddNewSystemTag")?.addEventListener("click", () => addSystemChip($("newSystemNameInput").value));
+  $("newSystemNameInput")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); addSystemChip($("newSystemNameInput").value); }
+  });
+  $("btnCreateProjectSubmit")?.addEventListener("click", createNewProject);
+  $("inputImportProjectJson")?.addEventListener("change", async (e) => {
+    if (e.target.files[0]) await importProjectFile(e.target.files[0]);
+    e.target.value = "";
+  });
+  $("btnStartupJoinRoom")?.addEventListener("click", () => joinRoomByCode($("startupJoinRoomCodeInput").value, $("startupJoinUserNameInput").value));
+  $("btnToggleGDriveConfig")?.addEventListener("click", () => $("gdriveConfigPanel")?.classList.toggle("hidden"));
+  $("btnConnectGoogleDrive")?.addEventListener("click", connectGoogleDrive);
+  $("btnSaveGDriveConfig")?.addEventListener("click", saveDriveConfig);
+  $("btnRefreshGDriveProjects")?.addEventListener("click", listDriveProjects);
+  $("btnSaveCurrentToGDrive")?.addEventListener("click", () => saveToDrive(false));
+  $("chkGDriveAutoSave")?.addEventListener("change", (e) => {
+    localStorage.setItem("gdrive_autosave", e.target.checked ? "1" : "0");
+    const st = $("gdriveAutoSaveStatus");
+    if (st) st.textContent = e.target.checked ? "เปิด: จะเซฟหลังแก้ไข ~25 วินาที" : "ปิด";
+    if (e.target.checked) scheduleGDriveAutoSave();
+  });
+
+  // systems modal
+  $("btnCloseManageSystems")?.addEventListener("click", () => closeModal("modalManageSystems"));
+  $("btnAddSystemLater")?.addEventListener("click", () => addSystem($("inputAddSystemLater").value, "inputAddSystemLater"));
+  $("inputAddSystemLater")?.addEventListener("keydown", (e) => { if (e.key === "Enter") addSystem(e.target.value, "inputAddSystemLater"); });
+
+  // master catalog
+  $("btnCloseMasterCatalog")?.addEventListener("click", () => closeModal("modalMasterCatalog"));
+  $("btnAddCatalogRow")?.addEventListener("click", saveCatalogRow);
+  $("btnCancelEditCatalogRow")?.addEventListener("click", resetCatalogForm);
+  $("inputImportCatalogCsv")?.addEventListener("change", async (e) => { if (e.target.files[0]) importCatalogCsv(e.target.files[0]); e.target.value = ""; });
+  $("btnExportCatalogCsv")?.addEventListener("click", exportCatalogCsv);
+
+  // wire master
+  $("btnCloseWireMasterDb")?.addEventListener("click", () => closeModal("modalWireMasterDb"));
+  $("inputImportWireDbCsv")?.addEventListener("change", async (e) => { if (e.target.files[0]) importWireCsv(e.target.files[0]); e.target.value = ""; });
+  $("btnExportWireDbCsv")?.addEventListener("click", exportWireCsv);
+  document.querySelectorAll("[data-addwiredb]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const field = btn.dataset.addwiredb;
+      const inputId = { wireTypes: "inputNewWireTypeDb", wireSizes: "inputNewWireSizeDb", conduitTypes: "inputNewConduitTypeDb" }[field];
+      saveDbValue(field, inputId);
+    });
+  });
+  document.querySelectorAll("[data-cancelwiredb]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      editingDb = null;
+      const field = btn.dataset.cancelwiredb;
+      const inputId = { wireTypes: "inputNewWireTypeDb", wireSizes: "inputNewWireSizeDb", conduitTypes: "inputNewConduitTypeDb" }[field];
+      $(inputId).value = "";
+    });
+  });
+
+  // rack master
+  $("btnCloseRackMasterDb")?.addEventListener("click", () => closeModal("modalRackMasterDb"));
+  $("inputImportRackDbCsv")?.addEventListener("change", async (e) => { if (e.target.files[0]) importRackCsv(e.target.files[0]); e.target.value = ""; });
+  $("btnExportRackDbCsv")?.addEventListener("click", exportRackCsv);
+  $("btnSaveRackSpecDb")?.addEventListener("click", () => saveDbValue("rackSpecs", "inputNewRackSpecDb"));
+  $("btnSaveRackFittingDb")?.addEventListener("click", () => saveDbValue("rackFittings", "inputNewRackFittingDb"));
+  $("btnCancelEditRackSpec")?.addEventListener("click", () => { editingDb = null; $("inputNewRackSpecDb").value = ""; });
+  $("btnCancelEditRackFitting")?.addEventListener("click", () => { editingDb = null; $("inputNewRackFittingDb").value = ""; });
+
+  // hiroisho
+  $("btnCloseHiroisho")?.addEventListener("click", () => closeModal("modalHiroisho"));
+  $("selectHiroishoSystemFilter")?.addEventListener("change", renderHiroishoTable);
+  $("selectHiroishoPageFilter")?.addEventListener("change", renderHiroishoTable);
+  $("btnExportExcelHiroisho")?.addEventListener("click", exportExcel);
+  $("btnExportNonFlattenPdf")?.addEventListener("click", exportOverlayPdf);
+
+  // collab
+  $("btnCloseCollab")?.addEventListener("click", () => closeModal("modalCollab"));
+  $("btnCreateHostRoom")?.addEventListener("click", createHostRoom);
+  $("btnJoinRoom")?.addEventListener("click", () => joinRoomByCode($("joinRoomCodeInput").value, $("collabUserNameInput").value));
+  $("btnCloseOrLeaveRoom")?.addEventListener("click", closeOrLeaveRoom);
+  $("btnCopyRoomCode")?.addEventListener("click", async () => {
+    if (!state.rooms.id) return;
+    try { await navigator.clipboard.writeText(state.rooms.id); showToast("คัดลอกรหัสห้องแล้ว", "success"); }
+    catch (_) { showToast("คัดลอกไม่สำเร็จ: " + state.rooms.id, "warn"); }
+  });
+  $("btnCopyRoomLink")?.addEventListener("click", async () => {
+    if (!state.rooms.id) return;
+    const link = `${location.origin}${location.pathname}?room=${state.rooms.id}`;
+    try { await navigator.clipboard.writeText(link); showToast("คัดลอกลิงก์ห้องแล้ว", "success"); }
+    catch (_) { showToast(link, "warn"); }
+  });
+  $("btnSaveFirebaseConfig")?.addEventListener("click", () => {
+    try {
+      const cfg = JSON.parse($("firebaseConfigTextarea").value);
+      localStorage.setItem("hiroisho_firebase_config", JSON.stringify(cfg));
+      state.firebase.db = null;
+      ensureFirebase().then(() => showToast("บันทึกและเชื่อมต่อ Firebase ใหม่แล้ว", "success"));
+    } catch (e) {
+      showToast("JSON ไม่ถูกต้อง: " + e.message, "error");
+    }
+  });
+
+  // quick add
+  $("btnCloseQuickAddModal")?.addEventListener("click", () => closeModal("modalQuickAddWireDb"));
+  $("btnCancelQuickAddModal")?.addEventListener("click", () => closeModal("modalQuickAddWireDb"));
+  $("btnConfirmQuickAddModal")?.addEventListener("click", confirmQuickAdd);
+  $("quickAddModalInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") confirmQuickAdd(); });
+
+  // password
+  $("btnClosePwdConfirm")?.addEventListener("click", () => closeModal("modalPasswordConfirm"));
+  $("btnCancelPwdConfirm")?.addEventListener("click", () => closeModal("modalPasswordConfirm"));
+  $("btnSubmitPwdConfirm")?.addEventListener("click", confirmPasswordDelete);
+
+  // floor warning (legacy buttons close the dialog)
+  for (const id of ["btnFloorWarnPick", "btnFloorWarnUseRemembered", "btnFloorWarnSave", "btnFloorWarnCancel"]) {
+    $(id)?.addEventListener("click", () => closeModal("modalFloorWarning"));
+  }
+
+  // wire floating bar
+  $("btnWireUndoPoint")?.addEventListener("click", () => {
+    if (state.draft?.points.length) { state.draft.points.pop(); drawOverlay(); }
+    if (state.draft && !state.draft.points.length) state.draft = null;
+  });
+  $("btnWireCancelAll")?.addEventListener("click", () => { state.draft = null; $("wireTouchFloatingBar")?.classList.add("hidden"); drawOverlay(); });
+  $("btnWireFinishHorizontal")?.addEventListener("click", finishDraft);
+  $("btnWireSwitchToRiserUp")?.addEventListener("click", () => { state.riserDir = "↑"; setTool("riser"); });
+  $("btnWireSwitchToRiserDown")?.addEventListener("click", () => { state.riserDir = "↓"; setTool("riser"); });
+  $("btnRiserDirUp")?.addEventListener("click", () => { state.riserDir = "↑"; });
+  $("btnRiserDirDown")?.addEventListener("click", () => { state.riserDir = "↓"; });
+  $("btnRiserCancel")?.addEventListener("click", () => { state.draft = null; setTool("select"); });
+  $("btnRiserCommit")?.addEventListener("click", () => {
+    if (state.draft?.points?.length) finishDraft();
+    else if (state.mouse) placeRiser(state.mouse);
+  });
+}
+function openQuickAdd(field) {
+  const map = {
+    wireTypes: { inputId: "inputNewWireTypeDb", selectId: "selectWireType", title: "เพิ่มชนิดสาย (電線種別)" },
+    wireSizes: { inputId: "inputNewWireSizeDb", selectId: "selectWireSize", title: "เพิ่มขนาดสาย (サイズ)" },
+    conduitTypes: { inputId: "inputNewConduitTypeDb", selectId: "selectConduitType", title: "เพิ่มชนิดท่อ (管種)" },
+    rackSpecs: { inputId: "inputNewRackSpecDb", selectId: "selectRackSpec", title: "เพิ่มชนิด/ขนาดราง" },
+    rackFittings: { inputId: "inputNewRackFittingDb", selectId: "selectRackFitting", title: "เพิ่มข้อต่อราง" }
+  };
+  const cfg = map[field];
+  if (!cfg) return;
+  state.quickAdd = { field, ...cfg };
+  $("quickAddModalTitle").textContent = cfg.title;
+  $("quickAddModalLabel").textContent = cfg.title;
+  $("quickAddModalInput").value = "";
+  openModal("modalQuickAddWireDb");
+  $("quickAddModalInput").focus();
+}
+function confirmQuickAdd() {
+  const qa = state.quickAdd;
+  if (!qa) return;
+  const value = $("quickAddModalInput").value.trim();
+  if (!value) return;
+  if (!state.masterDb[qa.field].includes(value)) {
+    state.masterDb[qa.field].push(value);
+    saveMasterDb();
+    refreshMasterDbUI();
+  }
+  setSelectValue($(qa.selectId), value);
+  closeModal("modalQuickAddWireDb");
+  showToast(`เพิ่ม "${value}" แล้ว`, "success");
+  state.quickAdd = null;
+}
+function confirmScaleModal() {
+  const value = Number($("scaleModalNumberInput").value);
+  if (!value || value <= 0) { showToast("กรุณากรอกตัวเลขมากกว่า 0", "warn"); return; }
+  const pending = state.pendingScale;
+  if (pending?.type === "calib") {
+    const pts = pending.points;
+    const distPts = Math.hypot((pts[0].x - pts[1].x) * state.baseW, (pts[0].y - pts[1].y) * state.baseH);
+    const paperMeters = distPts * MM_PER_PT / 1000;
+    const denom = Math.round(value / paperMeters);
+    if (!Number.isFinite(denom) || denom < 1) { showToast("คำนวณสเกลไม่สำเร็จ", "error"); return; }
+    setScaleDenom(denom);
+    showToast(`คำนวณสเกลได้ 1:${denom}`, "success");
+  } else {
+    setScaleDenom(Math.round(value));
+    showToast(`ตั้งมาตราส่วน 1:${Math.round(value)}`, "success");
+  }
+  closeModal("modalScaleInput");
+  state.pendingScale = null;
+}
+function addSystemChip(name) {
+  const v = String(name || "").trim();
+  if (!v) return;
+  const box = $("newProjectSystemsChips");
+  if (!box) return;
+  if (box.querySelector(`[data-chip="${CSS.escape(v)}"]`)) { showToast("มีระบบนี้แล้ว", "warn"); return; }
+  box.querySelector(".italic")?.remove();
+  const chip = document.createElement("span");
+  chip.className = "system-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold";
+  chip.dataset.chip = v;
+  chip.innerHTML = `${escapeHtml(v)} <button type="button" class="ml-1 text-emerald-400 hover:text-red-400">✕</button>`;
+  chip.querySelector("button").addEventListener("click", () => chip.remove());
+  box.appendChild(chip);
+  $("newSystemNameInput").value = "";
+}
+function createNewProject() {
+  const name = $("newProjectNameInput").value.trim();
+  if (!name) { showToast("กรุณาพิมพ์ชื่อโครงการ", "warn"); return; }
+  const systems = [...$("newProjectSystemsChips").querySelectorAll(".system-chip")].map(c => c.dataset.chip).filter(Boolean);
+  if (!systems.length) { showToast("กรุณาเพิ่มชื่อระบบงานอย่างน้อย 1 ระบบ", "warn"); return; }
+  const password = $("newProjectPasswordInput").value.trim();
+  const selected = currentPdf();
+  state.project = freshProject();
+  state.project.name = name;
+  state.project.password = password;
   state.project.systems = systems;
   state.project.activeSystem = systems[0];
   state.project.areas = { buildings: [], floors: [], zones: [] };
   state.project.activeArea = { building: "", floor: "", zone: "" };
-  state.project.pdfs = [];
-  state.project.activePdfId = null;
-  state.project.activePage = 1;
-  state.project.items = [];
-  state.project.updatedAt = Date.now();
-  
-  // Save to localStorage
-  localStorage.setItem("hiroisho_project", JSON.stringify(state.project));
-  
-  // Update project name in header
-  const headerProjectName = document.getElementById("headerProjectName");
-  if (headerProjectName) {
-    headerProjectName.textContent = projectName;
-  }
-  
-  // Refresh UI
+  state.pdfDocs.clear();
+  state.selectedId = null;
+  state.history.undo = []; state.history.redo = [];
+  state.fittedFor = null;
+  persistProject();
+  closeModal("modalProjects");
   refreshProjectUI();
-  
-  showToast(`สร้างโครงการ "${projectName}" สำเร็จ`, "success");
+  renderAll();
+  renderPdfPage(true);
+  showToast(`สร้างโครงการ "${name}" สำเร็จ`, "success");
 }
-
-// Refresh Project UI - update header and system selector
-function refreshProjectUI() {
-  const headerProjectName = document.getElementById("headerProjectName");
-  if (headerProjectName && state.project && state.project.name) {
-    headerProjectName.textContent = state.project.name;
-  }
-  
-  const select = document.getElementById("selectActiveSystem");
-  if (select && state.project && Array.isArray(state.project.systems)) {
-    select.innerHTML = "";
-    state.project.systems.forEach(sys => {
-      const opt = document.createElement("option");
-      opt.value = sys;
-      opt.textContent = sys;
-      if (sys === state.project.activeSystem) opt.selected = true;
-      select.appendChild(opt);
-    });
-  }
-}
-  
-  // Reset form
-  projectNameInput.value = "";
-  passwordInput.value = "";
-  systemsContainer.innerHTML = '<span class="text-[11px] text-slate-500 italic">พิมพ์ชื่อระบบงานด้านบนแล้วกด "+ เพิ่ม" (เพิ่มได้หลายระบบ)</span>';
-});
-
-// ==================== INPUT MODE UI ====================
-function syncInputModeUI() {
-  const savedMode = localStorage.getItem("hiroisho_input_mode") || "auto";
-  const modeButtons = document.querySelectorAll(".input-mode-btn");
-  modeButtons.forEach(b => {
-    const mode = b.getAttribute("data-inputmode");
-    if (mode === savedMode) {
-      b.className = b.className.replace("text-slate-300", "bg-sky-500 text-slate-950").replace("hover:bg-slate-700", "hover:bg-sky-400");
-    } else {
-      b.className = b.className.replace("bg-sky-500 text-slate-950", "text-slate-300 hover:bg-slate-700").replace("hover:bg-sky-400", "hover:bg-slate-700");
-    }
+function renderAiAttachments() {
+  const bar = $("aiChatAttachmentsBar");
+  if (!bar) return;
+  bar.classList.toggle("hidden", !state.ai.attachments.length);
+  bar.innerHTML = state.ai.attachments.map((a, i) => `
+    <div class="relative w-12 h-12 rounded border border-slate-700 overflow-hidden">
+      <img src="${a.dataUrl}" alt="" class="w-full h-full object-cover" />
+      <button type="button" class="absolute top-0 right-0 bg-slate-950/80 text-rose-300 text-[9px] px-1" data-att-del="${i}">✕</button>
+    </div>`).join("");
+  bar.querySelectorAll("[data-att-del]").forEach(btn => {
+    btn.addEventListener("click", () => { state.ai.attachments.splice(Number(btn.dataset.attDel), 1); renderAiAttachments(); });
   });
 }
 
-// ==================== PROJECT LOAD ====================
-function loadLocalProject() {
-  const saved = localStorage.getItem("hiroisho_project");
-  if (saved) {
-    try {
-      const parsed = JSON.parse(saved);
-      if (parsed && typeof parsed === "object") {
-        state.project = { ...state.project, ...parsed };
-      }
-    } catch (e) { /* ignore */ }
+/* ------------------------------------------------------------------ *
+ * 19. Calibration click handling + boot
+ * ------------------------------------------------------------------ */
+function handleCalibrationClick(pt) {
+  if (!state.calib) return false;
+  if (!insidePage(pt)) return true;
+  state.calib.points.push(pt);
+  if (state.calib.points.length === 1) {
+    showToast("เลือกจุดแรกแล้ว คลิกจุดที่สอง", "info");
+    drawOverlay();
+    return true;
   }
-  refreshProjectUI();
+  const pts = state.calib.points.slice(0, 2);
+  state.calib = null;
+  state.pendingScale = { type: "calib", points: pts };
+  const distPx = Math.hypot((pts[0].x - pts[1].x) * state.baseW, (pts[0].y - pts[1].y) * state.baseH);
+  const paper = distPx * MM_PER_PT / 1000;
+  $("scaleModalTitle").textContent = "ระยะจริงระหว่าง 2 จุด";
+  $("scaleModalDesc").textContent = `ระยะบนกระดาษ ≈ ${paper.toFixed(3)} m — กรอกระยะจริงเป็นเมตรเพื่อคำนวณสเกล`;
+  $("scaleModalLabel").textContent = "ระยะจริง (เมตร) เช่น 5.0";
+  $("scaleModalNumberInput").value = "";
+  openModal("modalScaleInput");
+  $("scaleModalNumberInput").focus();
+  drawOverlay();
+  return true;
+}
+function drawCalibration(ctx) {
+  if (!state.calib?.points?.length) return;
+  ctx.save();
+  for (const p of state.calib.points) {
+    const b = toBase(p.x, p.y);
+    ctx.beginPath(); ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#facc15"; ctx.fill();
+    ctx.strokeStyle = "#0f172a"; ctx.stroke();
+  }
+  if (state.calib.points.length > 1) {
+    const a = toBase(state.calib.points[0].x, state.calib.points[0].y);
+    const b = toBase(state.calib.points[1].x, state.calib.points[1].y);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = "#facc15"; ctx.setLineDash([5, 4]); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
 }
 
-// ==================== 15. INITIALIZATION ====================
-(async function boot() {
-  lucide.createIcons();
-  loadLocalMasterDb();
-  loadLocalProject();
-  if (isFirestoreSyncPaused()) scheduleFirestoreResume();
+async function boot() {
+  window.__hiroishoBooted = false;
+  if (window.pdfjsLib?.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  }
+  loadMasterDb();
+  loadCurrentProject();
+  state.rackMode = localStorage.getItem("hiroisho_rack_mode") || "horizontal";
+  state.checkedItemIds = new Set();
+  loadAiSettings();
+  loadDriveConfig();
+  bindUI();
+  bindCanvas();
+  bindKeyboard();
+  bindPenHud();
+  syncPalmButton();
+  syncTagButtons();
   syncInputModeUI();
-})();
-// ==================== SPECIFIC BUTTON HANDLERS ====================
-// Add specific handlers for common button patterns first
+  setTool("select");
+  renderFavorites();
+  refreshMasterDbUI();
+  refreshProjectUI();
+  setRackMode(state.rackMode);
+  updateConduitVisibility();
+  renderWirePresetBox();
+  rebuildPdfSelect();
+  await renderPdfPage(true);
+  renderAll();
+  updatePageFloorHint();
 
-// Close Modal Buttons - hide their parent modal
-document.querySelectorAll('[id^="btnClose"]').forEach(btn => {
-  if (!btn._hasHandler) {
-    const modalId = btn.id.replace('btnClose', 'modal');
-    const modal = document.getElementById(modalId);
-    if (modal) {
-      btn._hasHandler = true;
-      btn.addEventListener("click", () => {
-        modal.classList.add("hidden");
-        if (typeof updateCadCrosshairMode === 'function') updateCadCrosshairMode();
-      });
-    }
+  window.__hiroishoBooted = true;
+  window.__hiroishoState = state;
+  if (window.lucide?.createIcons) window.lucide.createIcons();
+
+  // default systems on fresh project modal
+  if (!$("newProjectSystemsChips").querySelector(".system-chip")) {
+    ["強電", "弱電"].forEach(addSystemChip);
   }
-});
+  $("firebaseConfigTextarea").value = JSON.stringify({
+    apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
+    authDomain: "hiroisho-collab.firebaseapp.com",
+    projectId: "hiroisho-collab",
+    storageBucket: "hiroisho-collab.firebasestorage.app",
+    messagingSenderId: "797549581309",
+    appId: "1:797549581309:web:d91807232df6aefe27bf94"
+  }, null, 2);
 
-// Toggle Sidebar Buttons
-const btnToggleLeftSidebar = document.getElementById("btnToggleLeftSidebar");
-if (btnToggleLeftSidebar && !btnToggleLeftSidebar._hasHandler) {
-  btnToggleLeftSidebar._hasHandler = true;
-  btnToggleLeftSidebar.addEventListener("click", () => {
-    const sidebar = document.querySelector('.left-sidebar, #leftSidebar, aside:first-of-type');
-    if (sidebar) sidebar.classList.toggle('hidden');
-  });
-}
-
-const btnToggleRightSidebar = document.getElementById("btnToggleRightSidebar");
-if (btnToggleRightSidebar && !btnToggleRightSidebar._hasHandler) {
-  btnToggleRightSidebar._hasHandler = true;
-  btnToggleRightSidebar.addEventListener("click", () => {
-    const sidebar = document.querySelector('.right-sidebar, #rightSidebar, aside:last-of-type');
-    if (sidebar) sidebar.classList.toggle('hidden');
-  });
-}
-
-// Header More Button - toggle mobile menu
-const btnHeaderMore = document.getElementById("btnHeaderMore");
-if (btnHeaderMore && !btnHeaderMore._hasHandler) {
-  btnHeaderMore._hasHandler = true;
-  btnHeaderMore.addEventListener("click", () => {
-    const menu = document.querySelector('.mobile-menu, #mobileMenu');
-    if (menu) menu.classList.toggle('hidden');
-  });
-}
-
-// Zoom Buttons
-const btnZoomIn = document.getElementById("btnZoomIn");
-if (btnZoomIn && !btnZoomIn._hasHandler) {
-  btnZoomIn._hasHandler = true;
-  btnZoomIn.addEventListener("click", () => {
-    showToast("ซูมเข้า", "success");
-  });
-}
-
-const btnZoomOut = document.getElementById("btnZoomOut");
-if (btnZoomOut && !btnZoomOut._hasHandler) {
-  btnZoomOut._hasHandler = true;
-  btnZoomOut.addEventListener("click", () => {
-    showToast("ซูมออก", "success");
-  });
-}
-
-const btnZoomFit = document.getElementById("btnZoomFit");
-if (btnZoomFit && !btnZoomFit._hasHandler) {
-  btnZoomFit._hasHandler = true;
-  btnZoomFit.addEventListener("click", () => {
-    showToast("พอดีหน้า", "success");
-  });
-}
-
-// Undo/Redo Buttons
-const btnUndo = document.getElementById("btnUndo");
-if (btnUndo && !btnUndo._hasHandler) {
-  btnUndo._hasHandler = true;
-  btnUndo.addEventListener("click", () => {
-    showToast("ย้อนกลับ", "success");
-  });
-}
-
-const btnRedo = document.getElementById("btnRedo");
-if (btnRedo && !btnRedo._hasHandler) {
-  btnRedo._hasHandler = true;
-  btnRedo.addEventListener("click", () => {
-    showToast("ทำซ้ำ", "success");
-  });
-}
-
-// Navigation Buttons
-const btnPrevPage = document.getElementById("btnPrevPage");
-if (btnPrevPage && !btnPrevPage._hasHandler) {
-  btnPrevPage._hasHandler = true;
-  btnPrevPage.addEventListener("click", () => {
-    showToast("หน้าก่อนหน้า", "success");
-  });
-}
-
-const btnNextPage = document.getElementById("btnNextPage");
-if (btnNextPage && !btnNextPage._hasHandler) {
-  btnNextPage._hasHandler = true;
-  btnNextPage.addEventListener("click", () => {
-    showToast("หน้าถัดไป", "success");
-  });
-}
-
-// Ortho Lock Button
-const btnOrthoLock = document.getElementById("btnOrthoLock");
-if (btnOrthoLock && !btnOrthoLock._hasHandler) {
-  btnOrthoLock._hasHandler = true;
-  btnOrthoLock.addEventListener("click", () => {
-    const span = btnOrthoLock.querySelector('span:last-child');
-    if (span) span.textContent = span.textContent.includes('ปิด') ? 'Ortho: เปิด' : 'Ortho: ปิด';
-  });
-}
-
-// Palm Rejection Button
-const btnPalmRejection = document.getElementById("btnPalmRejection");
-if (btnPalmRejection && !btnPalmRejection._hasHandler) {
-  btnPalmRejection._hasHandler = true;
-  btnPalmRejection.addEventListener("click", () => {
-    const span = btnPalmRejection.querySelector('span:last-child');
-    if (span) span.textContent = span.textContent.includes('ปิด') ? 'กันฝ่ามือ: เปิด' : 'กันฝ่ามือ: ปิด';
-  });
-}
-
-// Open Projects Button
-const btnOpenProjects = document.getElementById("btnOpenProjects");
-if (btnOpenProjects && !btnOpenProjects._hasHandler) {
-  btnOpenProjects._hasHandler = true;
-  btnOpenProjects.addEventListener("click", () => {
-    const modal = document.getElementById("modalProjects");
-    if (modal) modal.classList.remove("hidden");
-  });
-}
-
-// Save Project JSON Button
-const btnSaveProjectJson = document.getElementById("btnSaveProjectJson");
-if (btnSaveProjectJson && !btnSaveProjectJson._hasHandler) {
-  btnSaveProjectJson._hasHandler = true;
-  btnSaveProjectJson.addEventListener("click", () => {
-    showToast("บันทึกโปรเจกต์ (.hiroisho.json)", "success");
-  });
-}
-
-// Save Google Drive Header Button
-const btnSaveGoogleDriveHeader = document.getElementById("btnSaveGoogleDriveHeader");
-if (btnSaveGoogleDriveHeader && !btnSaveGoogleDriveHeader._hasHandler) {
-  btnSaveGoogleDriveHeader._hasHandler = true;
-  btnSaveGoogleDriveHeader.addEventListener("click", () => {
-    showToast("บันทึกโปรเจกต์ขึ้น Google Drive", "success");
-  });
-}
-
-// Open AI Assistant Button
-const btnOpenAiAssistant = document.getElementById("btnOpenAiAssistant");
-if (btnOpenAiAssistant && !btnOpenAiAssistant._hasHandler) {
-  btnOpenAiAssistant._hasHandler = true;
-  btnOpenAiAssistant.addEventListener("click", () => {
-    const drawer = document.getElementById("aiChatDrawer");
-    if (drawer) drawer.classList.remove("hidden");
-  });
-}
-
-// Open Hiroisho Button
-const btnOpenHiroisho = document.getElementById("btnOpenHiroisho");
-if (btnOpenHiroisho && !btnOpenHiroisho._hasHandler) {
-  btnOpenHiroisho._hasHandler = true;
-  btnOpenHiroisho.addEventListener("click", () => {
-    const modal = document.getElementById("modalHiroisho");
-    if (modal) modal.classList.remove("hidden");
-  });
-}
-
-// Open Master Catalog Button
-const btnOpenMasterCatalog = document.getElementById("btnOpenMasterCatalog");
-if (btnOpenMasterCatalog && !btnOpenMasterCatalog._hasHandler) {
-  btnOpenMasterCatalog._hasHandler = true;
-  btnOpenMasterCatalog.addEventListener("click", () => {
-    const modal = document.getElementById("modalMasterCatalog");
-    if (modal) modal.classList.remove("hidden");
-  });
-}
-
-// Open Area Setup Button
-const btnOpenAreaSetup = document.getElementById("btnOpenAreaSetup");
-if (btnOpenAreaSetup && !btnOpenAreaSetup._hasHandler) {
-  btnOpenAreaSetup._hasHandler = true;
-  btnOpenAreaSetup.addEventListener("click", () => {
-    const modal = document.getElementById("modalAreaSetup");
-    if (modal) modal.classList.remove("hidden");
-  });
-}
-
-// Open Wire Master Db Button
-const btnOpenWireMasterDb = document.getElementById("btnOpenWireMasterDb");
-if (btnOpenWireMasterDb && !btnOpenWireMasterDb._hasHandler) {
-  btnOpenWireMasterDb._hasHandler = true;
-  btnOpenWireMasterDb.addEventListener("click", () => {
-    const modal = document.getElementById("modalWireMasterDb");
-    if (modal) modal.classList.remove("hidden");
-  });
-}
-
-// Open Rack Master Db Button
-const btnOpenRackMasterDb = document.getElementById("btnOpenRackMasterDb");
-if (btnOpenRackMasterDb && !btnOpenRackMasterDb._hasHandler) {
-  btnOpenRackMasterDb._hasHandler = true;
-  btnOpenRackMasterDb.addEventListener("click", () => {
-    const modal = document.getElementById("modalRackMasterDb");
-    if (modal) modal.classList.remove("hidden");
-  });
-}
-
-// Toggle Tags Buttons
-["btnToggleTagCount", "btnToggleTagWire", "btnToggleTagRack"].forEach(id => {
-  const btn = document.getElementById(id);
-  if (btn && !btn._hasHandler) {
-    btn._hasHandler = true;
-    btn.addEventListener("click", () => {
-      btn.classList.toggle('active');
-      showToast(`สลับการแสดง ${id.replace('btnToggleTag', '')}`, "success");
-    });
+  // resume room from link
+  const room = new URLSearchParams(location.search).get("room");
+  if (room) {
+    $("startupJoinRoomCodeInput").value = room;
+    ensureFirebase().then(() => joinRoomByCode(room, ""));
   }
+}
+boot().catch(err => {
+  window.__hiroishoError = String(err && err.stack || err);
+  console.error(err);
+  showToast("เริ่มระบบไม่สำเร็จ: " + err.message, "error");
 });
-
-// ==================== GENERIC BUTTON HANDLERS ====================
-// Ensure every remaining button on the page responds to clicks
-(function attachMissingButtonHandlers() {
-  const buttonIds = [
-    "btnAddBuilding", "btnAddCatalogRow", "btnAddExtraWireToBundle", "btnAddFloor",
-    "btnAddSystemLater", "btnAddZone", "btnAiClearLegendRef", "btnAiCountAllLegendFull",
-    "btnAiCountAllLegendZone", "btnAiFullPageCount", "btnAiFullPageWire", "btnAiRepeatLastZone",
-    "btnAiSaveScannedLegend", "btnAiSendQa", "btnAiSetLegendRef", "btnAiSnapToChat",
-    "btnAiStartRegionCount", "btnAiStartRegionLegend", "btnAiStartRegionWire", "btnAiUndoLastBatch",
-    "btnApplyBulkAreaUpdate", "btnCalibrate2Pt", "btnCancelAiRegion", "btnCancelEditCatalogRow",
-    "btnCancelEditRackFitting", "btnCancelEditRackSpec", "btnCancelPwdConfirm",
-    "btnCancelQuickAddModal", "btnCancelScaleModal", "btnClearAiChat", "btnClearConfirmedWirePreset",
-    "btnCloseAiChatDrawer", "btnCloseAreaSetup", "btnCloseHiroisho", "btnCloseManageSystems",
-    "btnCloseMasterCatalog", "btnCloseProjectModal", "btnClosePwdConfirm", "btnCloseQuickAddModal",
-    "btnCloseWireMasterDb", "btnConfirmPolyZone", "btnConfirmPrimaryWire", "btnConfirmQuickAddModal",
-    "btnConfirmScaleModal", "btnDeleteAllPageItems", "btnDeleteCheckedItems", "btnDeleteSelectedItem",
-    "btnExportCatalogCsv", "btnExportExcelHiroisho", "btnExportNonFlattenPdf", "btnExportRackDbCsv",
-    "btnExportWireDbCsv", "btnFloorWarnCancel", "btnFloorWarnPick", "btnFloorWarnSave",
-    "btnFloorWarnUseRemembered", "btnForgetPageFloor", "btnHeaderMore", "btnNextPage",
-    "btnOpenAiAssistant", "btnOpenAreaSetup", "btnOpenHiroisho", "btnOpenMasterCatalog",
-    "btnOpenProjects", "btnOpenWireMasterDb", "btnOrthoLock", "btnPalmRejection", "btnPrevPage",
-    "btnRackModeHoriz", "btnRackModeVert", "btnRedo", "btnRedrawAiRegion", "btnRiserCancel",
-    "btnRiserCommit", "btnRiserDirDown", "btnRiserDirUp", "btnSaveGoogleDriveHeader",
-    "btnSaveOpenRouterConfig", "btnSaveProjectJson", "btnSaveRackFittingDb", "btnSaveRackSpecDb",
-    "btnSubmitPwdConfirm", "btnToggleAiApiSettings", "btnToggleLeftSidebar", "btnToggleRightSidebar",
-    "btnToggleTagCount", "btnToggleTagRack", "btnToggleTagWire", "btnUndo", "btnUndoPolyPoint",
-    "btnUseSuggestedFloor", "btnWireCancelAll", "btnWireFinishHorizontal", "btnWireSwitchToRiserDown",
-    "btnWireSwitchToRiserUp", "btnWireUndoPoint", "btnZoomFit", "btnZoomIn", "btnZoomOut"
-  ];
-
-  buttonIds.forEach(id => {
-    const btn = document.getElementById(id);
-    if (btn && !btn._hasHandler) {
-      btn._hasHandler = true;
-      btn.addEventListener("click", () => {
-        showToast(`ฟีเจอร์ ${id} ยังไม่พร้อมใช้งาน`, "error");
-      });
-    }
-  });
-})();
+window.addEventListener("error", (e) => { window.__hiroishoLastError = e.message + " @ " + e.filename + ":" + e.lineno; });
