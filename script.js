@@ -192,6 +192,13 @@ function freshProject() {
   };
 }
 
+// Pen weights a draughtsman actually picks, mapped to screen pixels at 100%.
+// The default is 0.5, the everyday pen for a floor plan.
+const DEFAULT_PEN = 0.5;
+const PEN_SIZE_PX = 18;              // pixels per 1.0 pen at 100%
+const PEN_TO_PX = {
+  0.1: 2, 0.3: 5, 0.5: 9, 0.7: 13, 1.0: PEN_SIZE_PX
+};
 const state = {
   tool: "select",
   selectedId: null,
@@ -207,11 +214,16 @@ const state = {
   selectedAnnotId: null,
   annotDraft: null,
   annotDrag: null,
+  // Live move/resize/rotate gesture, and the inline text editor box.
+  annotEdit: null,
+  annotInline: null,
   showWireTags: readJSON("hiroisho_tag_visibility", {}).wire ?? true,
   showRackTags: readJSON("hiroisho_tag_visibility", {}).rack ?? true,
   countShape: localStorage.getItem("hiroisho_marker_shape") || "circle",
-  markerSize: Number(localStorage.getItem("hiroisho_marker_size")) || 9,
-  tagSize: Number(localStorage.getItem("hiroisho_tag_size")) || 10,
+  // Pen sizes are the drawing-office way of saying "how heavy is this line".
+  // A stored pixel size still wins, so an existing setup keeps its look.
+  markerSize: Number(localStorage.getItem("hiroisho_marker_size")) || PEN_TO_PX[DEFAULT_PEN] || 9,
+  tagSize: Number(localStorage.getItem("hiroisho_tag_size")) || PEN_TO_PX[DEFAULT_PEN] || 10,
   countPerClick: 1,
   inputMode: localStorage.getItem("hiroisho_input_mode") || "auto",
   lastPointerType: "mouse",
@@ -1670,7 +1682,61 @@ function pointCurveDistance(p, p1, c, p2, samples = 24) {
 function isStrokeAnnotation(a) {
   return a.type === "line" || a.type === "arrow" || a.type === "curve" || a.type === "freehand";
 }
+/* ------------------------------------------------------------------ *
+ * Editing geometry (E1)
+ *
+ * A rotated annotation stores `rotation` in degrees and turns around the
+ * centre of its box. Everything that asks "did the user click this?" must
+ * therefore undo the rotation first, or clicks drift as soon as the shape
+ * is turned even slightly.
+ * ------------------------------------------------------------------ */
+const ANNOT_ROTATABLE = new Set(["rect", "ellipse", "stamp", "text"]);
+function annotRotation(a) {
+  return Number(a?.rotation) || 0;
+}
+function isAnnotRotatable(a) {
+  return !!a && ANNOT_ROTATABLE.has(a.type) && !isStrokeAnnotation(a);
+}
+// Centre of an annotation in normalised coordinates.
+function annotationCenter(a) {
+  if (isStrokeAnnotation(a)) {
+    const pts = a.type === "freehand" ? (a.points || []) : [a.p1, a.p2];
+    if (!pts.length) return { x: 0, y: 0 };
+    let sx = 0, sy = 0;
+    for (const p of pts) { sx += p.x; sy += p.y; }
+    return { x: sx / pts.length, y: sy / pts.length };
+  }
+  if (a.type === "text") {
+    const box = annotationBox(a);
+    return { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
+  }
+  return { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+}
+// Rotate a normalised point around a centre, by -rotation to go back to the
+// annotation's own local frame. Y is scaled by the page ratio so a visual 30°
+// is a visual 30° even on a sheet that is not square in normalised units.
+function rotatePointAbout(pt, center, deg) {
+  if (!deg) return { x: pt.x, y: pt.y };
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const W = Math.max(1, state.baseW || 1), H = Math.max(1, state.baseH || 1);
+  // work in page pixels so the rotation is isotropic
+  const dx = (pt.x - center.x) * W, dy = (pt.y - center.y) * H;
+  return {
+    x: center.x + (dx * cos - dy * sin) / W,
+    y: center.y + (dx * sin + dy * cos) / H
+  };
+}
+function annotToLocal(a, pt) {
+  return rotatePointAbout(pt, annotationCenter(a), -annotRotation(a));
+}
+function annotToWorld(a, pt) {
+  return rotatePointAbout(pt, annotationCenter(a), annotRotation(a));
+}
 function annotationHit(a, pt) {
+  // Undo the rotation before any distance maths, otherwise a turned rect
+  // only answers clicks along its unrotated edge.
+  if (annotRotation(a)) pt = annotToLocal(a, pt);
   const tol = annotToleranceNorm();
   if (a.type === "line" || a.type === "arrow") {
     return pointSegmentDistance(pt, a.p1, a.p2) <= Math.max(tol, (a.strokeWidth || 2) / 2 / Math.max(1, state.baseW));
@@ -1766,9 +1832,32 @@ function pointSegmentDistance(p, a, b) {
 }
 // Draw one annotation. Everything goes through toBase() so the same code
 // works on one screen today and a 4K sheet tomorrow.
+// Dash patterns chosen in screen pixels, so "dashed" looks the same at every
+// zoom instead of growing into long bars.
+function applyDash(ctx, a) {
+  const w = Math.max(1, a.strokeWidth || 2);
+  if (a.dash === "dashed") ctx.setLineDash([w * 3.5, w * 2.5]);
+  else if (a.dash === "dotted") { ctx.setLineDash([Math.max(0.8, w * 0.6), w * 2]); ctx.lineCap = "round"; }
+  else ctx.setLineDash([]);
+}
+function annotFontString(a, sizePx) {
+  const weight = a.bold ? "700" : "400";
+  const style = a.italic ? "italic" : "normal";
+  return `${style} ${weight} ${sizePx}px ${a.fontFamily || "'Noto Sans Thai', Inter, sans-serif"}`;
+}
 function drawAnnotation(ctx, a) {
   const color = a.color || "#ef4444";
   ctx.save();
+  // Rotate around the box centre. Only box-shaped marks carry a rotation, so
+  // strokes keep their exact path and need no extra maths here.
+  const rot = annotRotation(a);
+  if (rot && isAnnotRotatable(a)) {
+    const c = annotationCenter(a);
+    const cc = toBase(c.x, c.y);
+    ctx.translate(cc.x, cc.y);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.translate(-cc.x, -cc.y);
+  }
   // keep the line weight constant on screen, not scaled with the page
   const pxPerPage = Math.max(1, state.baseW || 1);
   const lw = (a.strokeWidth || 2) * (pxPerPage / Math.max(1, state.baseW || 1));
@@ -1781,19 +1870,25 @@ function drawAnnotation(ctx, a) {
 
   if (a.type === "line") {
     const p1 = toBase(a.p1.x, a.p1.y), p2 = toBase(a.p2.x, a.p2.y);
+    applyDash(ctx, a);
     ctx.beginPath();
     ctx.moveTo(p1.x, p1.y);
     ctx.lineTo(p2.x, p2.y);
     ctx.stroke();
+    ctx.setLineDash([]);
   } else if (a.type === "arrow") {
+    applyDash(ctx, a);
     drawArrow(ctx, a);
+    ctx.setLineDash([]);
   } else if (a.type === "curve") {
     const p1 = toBase(a.p1.x, a.p1.y), p2 = toBase(a.p2.x, a.p2.y);
     const c = toBase((a.c || a.p1).x, (a.c || a.p1).y);
+    applyDash(ctx, a);
     ctx.beginPath();
     ctx.moveTo(p1.x, p1.y);
     ctx.quadraticCurveTo(c.x, c.y, p2.x, p2.y);
     ctx.stroke();
+    ctx.setLineDash([]);
   } else if (a.type === "freehand") {
     drawFreehand(ctx, a);
   } else if (MARKUP_TYPES.has(a.type)) {
@@ -1804,19 +1899,35 @@ function drawAnnotation(ctx, a) {
     const p = toBase(a.x, a.y), pb = toBase(a.x + a.w, a.y + a.h);
     const x = Math.min(p.x, pb.x), y = Math.min(p.y, pb.y);
     const w = Math.abs(pb.x - p.x), h = Math.abs(pb.y - p.y);
-    if (a.fill) { ctx.globalAlpha = (a.opacity ?? 1) * 0.22; ctx.fillRect(x, y, w, h); ctx.globalAlpha = a.opacity ?? 1; }
+    if (a.fill) {
+      ctx.globalAlpha = (a.opacity ?? 1) * (a.fillOpacity ?? 0.22);
+      ctx.fillStyle = a.fillColor || a.fill;
+      ctx.fillRect(x, y, w, h);
+      ctx.globalAlpha = a.opacity ?? 1;
+      ctx.fillStyle = color;
+    }
+    applyDash(ctx, a);
     ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
   } else if (a.type === "ellipse") {
     const p = toBase(a.x, a.y), pb = toBase(a.x + a.w, a.y + a.h);
     const cx = (p.x + pb.x) / 2, cy = (p.y + pb.y) / 2;
     const rx = Math.abs(pb.x - p.x) / 2, ry = Math.abs(pb.y - p.y) / 2;
     ctx.beginPath();
     ctx.ellipse(cx, cy, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, Math.PI * 2);
-    if (a.fill) { ctx.globalAlpha = (a.opacity ?? 1) * 0.22; ctx.fill(); ctx.globalAlpha = a.opacity ?? 1; }
+    if (a.fill) {
+      ctx.save();
+      ctx.globalAlpha = (a.opacity ?? 1) * (a.fillOpacity ?? 0.22);
+      ctx.fillStyle = a.fillColor || a.fill;
+      ctx.fill();
+      ctx.restore();
+    }
+    applyDash(ctx, a);
     ctx.stroke();
+    ctx.setLineDash([]);
   } else if (a.type === "text") {
     const p = toBase(a.x, a.y);
-    ctx.font = `${a.fontSize || 14}px ${a.fontFamily || "'Noto Sans Thai', Inter, sans-serif"}`;
+    ctx.font = annotFontString(a, a.fontSize || 14);
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
     // a light backing so the words stay readable on top of dense linework
@@ -1831,20 +1942,78 @@ function drawAnnotation(ctx, a) {
       ctx.fillStyle = color;
       ctx.globalAlpha = a.opacity ?? 1;
     }
-    lines.forEach((ln, i) => ctx.fillText(ln, p.x, p.y + i * lh));
+    lines.forEach((ln, i) => {
+      const ly = p.y + i * lh;
+      ctx.fillText(ln, p.x, ly);
+      if (a.underlineText) {
+        const lw = ctx.measureText(ln).width;
+        ctx.beginPath();
+        ctx.moveTo(p.x, ly + (a.fontSize || 14) * 1.02);
+        ctx.lineTo(p.x + lw, ly + (a.fontSize || 14) * 1.02);
+        ctx.lineWidth = Math.max(1, (a.fontSize || 14) * 0.07);
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+    });
   }
 
-  // selection ring, drawn in the highlight colour used by the marker layer
-  if (a.id === state.selectedAnnotId) {
-    const box = annotationBox(a);
-    const q = toBase(box.x0, box.y0), q2 = toBase(box.x1, box.y1);
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = "#facc15";
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([4, 3]);
-    ctx.strokeRect(Math.min(q.x, q2.x) - 3, Math.min(q.y, q2.y) - 3,
-                   Math.abs(q2.x - q.x) + 6, Math.abs(q2.y - q.y) + 6);
-    ctx.setLineDash([]);
+  ctx.restore();
+}
+// Selection frame plus handles, drawn last so nothing can cover them. Handles
+// are sized in screen pixels: 32px on any zoom level.
+function drawSelectionFrame(ctx, a) {
+  if (!a) return;
+  const box = annotationBox(a);
+  const q = toBase(box.x0, box.y0), q2 = toBase(box.x1, box.y1);
+  const x = Math.min(q.x, q2.x) - 3, y = Math.min(q.y, q2.y) - 3;
+  const w = Math.abs(q2.x - q.x) + 6, h = Math.abs(q2.y - q.y) + 6;
+  const rot = annotRotation(a) && isAnnotRotatable(a) ? annotRotation(a) : 0;
+  ctx.save();
+  if (rot) {
+    const c = annotationCenter(a), cc = toBase(c.x, c.y);
+    ctx.translate(cc.x, cc.y);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.translate(-cc.x, -cc.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = "#facc15";
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([4, 3]);
+  ctx.strokeRect(x, y, w, h);
+  ctx.setLineDash([]);
+  ctx.restore();
+  if (!annotHasHandles(a)) return;
+  const half = HANDLE_SIZE_PX / 2;
+  ctx.save();
+  ctx.globalAlpha = 1;
+  for (const hdl of annotationHandles(a)) {
+    if (hdl.kind === "rotate") {
+      // stem from the knob down towards the top edge
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(hdl.x, hdl.y + half);
+      ctx.lineTo(hdl.x, hdl.y + half + 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(hdl.x, hdl.y, half * 0.55, 0, Math.PI * 2);
+      ctx.fillStyle = "#0ea5e9";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "#0ea5e9";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      const s = HANDLE_SIZE_PX * 0.5;
+      ctx.beginPath();
+      ctx.rect(hdl.x - s / 2, hdl.y - s / 2, s, s);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -2190,9 +2359,110 @@ function starHeartPath(ctx, shape, x, y, w, h) {
     ctx.closePath();
   }
 }
-function drawAnnotations(ctx, reg) {
-  const list = annotationsForPage();
+/* ------------------------------------------------------------------ *
+ * Handles (E1)
+ *
+ * Handles are drawn in screen pixels so they stay 32px whatever the zoom:
+ * on a tablet at 300% a page-sized handle would be impossible to grab.
+ * ------------------------------------------------------------------ */
+const HANDLE_SIZE_PX = 32;      
+const HANDLE_HIT_PX = 20;       // generous grab radius, half of the visual size
+const ROTATE_OFFSET_PX = 34;    // the rotation knob sits above the top edge
+// The eight box handles, in the annotation's own local frame.
+const CORNER_HANDLES = [
+  { id: "nw", fx: 0, fy: 0 }, { id: "n", fx: 0.5, fy: 0 },
+  { id: "ne", fx: 1, fy: 0 }, { id: "e", fx: 1, fy: 0.5 },
+  { id: "se", fx: 1, fy: 1 }, { id: "s", fx: 0.5, fy: 1 },
+  { id: "sw", fx: 0, fy: 1 }, { id: "w", fx: 0, fy: 0.5 }
+];
+// Map a client point to the page-pixel space the overlay draws in.
+//
+// The overlay canvas only covers the visible window (state.viewRegion) and is
+// stretched to that window's size, so a straight rect-based division is wrong:
+// the browser applies `rs` scale plus the region origin when it paints. Undo
+// exactly that here so handle hit testing and handle drawing agree.
+function screenToPagePx(clientX, clientY) {
+  const canvas = $("overlayRenderCanvas");
+  if (!canvas) return { x: 0, y: 0 };
+  const r = canvas.getBoundingClientRect();
+  const reg = state.viewRegion;
+  if (!reg || !r.width) return { x: 0, y: 0 };
+  // css px per page px inside the region
+  const sx = r.width / Math.max(1, reg.w);
+  const sy = r.height / Math.max(1, reg.h);
+  return {
+    x: reg.x0 + (clientX - r.left) / sx,
+    y: reg.y0 + (clientY - r.top) / sy
+  };
+}
+function pxToNormX(px) { return px / Math.max(1, state.baseW || 1) / Math.max(1, state.zoom || 1); }
+function pxToNormY(px) { return px / Math.max(1, state.baseH || 1) / Math.max(1, state.zoom || 1); }
+function annotHasHandles(a) {
+  return !!a && (isAnnotRotatable(a) || a.type === "highlight" ||
+                 a.type === "underline" || a.type === "strike" ||
+                 a.type === "line" || a.type === "arrow");
+}
+// Screen-space rectangles for every handle of the given annotation: the eight
+// box handles (or two endpoint handles for a line) plus the rotation knob.
+function annotationHandles(a) {
+  if (!a) return [];
+  const out = [];
+  const W = Math.max(1, state.baseW || 1), H = Math.max(1, state.baseH || 1);
+  const rot = annotRotation(a);
+  if (a.type === "line" || a.type === "arrow") {
+    for (const [id, p] of [["p1", a.p1], ["p2", a.p2]]) {
+      if (!p) continue;
+      out.push({ id, kind: "endpoint", x: p.x * W, y: p.y * H,
+                 cx: p.x, cy: p.y, rotated: false });
+    }
+    return out;
+  }
+  const box = annotationBox(a);
+  const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+  const push = (id, kind, lx, ly) => {
+    const w = rotatePointAbout({ x: lx, y: ly }, { x: cx, y: cy }, rot);
+    out.push({ id, kind, x: w.x * W, y: w.y * H, cx: w.x, cy: w.y, rotated: true });
+  };
+  for (const h of CORNER_HANDLES) {
+    push(h.id, "corner", box.x0 + (box.x1 - box.x0) * h.fx, box.y0 + (box.y1 - box.y0) * h.fy);
+  }
+  if (isAnnotRotatable(a)) {
+    // rotation knob: above the top edge, offset in screen pixels
+    const localN = { x: cx, y: box.y0 - pxToNormY(ROTATE_OFFSET_PX) };
+    const w = rotatePointAbout(localN, { x: cx, y: cy }, rot);
+    out.push({ id: "rotate", kind: "rotate", x: w.x * W, y: w.y * H, cx: w.x, cy: w.y, rotated: true });
+  }
+  return out;
+}
+// Screen-space hit test of the handles. Called before annotation hit testing,
+// so a handle wins over the shape it belongs to and over anything beneath.
+function handleAtScreenPoint(screenX, screenY) {
+  const sel = selectedAnnotation();
+  if (!sel) return null;
+  if (!annotHasHandles(sel)) return null;
+  // rotate first: it is drawn above everything and is the easiest to miss
+  const handles = annotationHandles(sel);
+  const ordered = [...handles.filter(h => h.kind === "rotate"),
+                   ...handles.filter(h => h.kind !== "rotate")];
+  const R = HANDLE_HIT_PX;
+  for (const h of ordered) {
+    if (Math.abs(screenX - h.x) <= R && Math.abs(screenY - h.y) <= R) return h;
+  }
+  return null;
+}
+function selectedAnnotation() {
+  if (!state.selectedAnnotId) return null;
+  return (state.project.annotations || []).find(a => a.id === state.selectedAnnotId) || null;
+}
+function drawAnnotations(ctx, reg, opts = {}) {
+  const list = opts.page != null
+    ? state.project.annotations.filter(a => a.pdfId === state.project.activePdfId && Number(a.page) === Number(opts.page))
+    : annotationsForPage();
   if (!list.length) return;
+  if (opts.cull === false) {
+    for (const a of list) drawAnnotation(ctx, a);
+    return;
+  }
   for (const a of list) {
     // Same culling as the marker layer: only touch what is on screen.
     const box = annotationBox(a);
@@ -2264,14 +2534,18 @@ async function loadPageComments(pdfId, page) {
     console.warn("อ่าน comment ของ PDF ไม่สำเร็จ", err);
   }
 }
-function drawComments(ctx, reg) {
+function drawComments(ctx, reg, opts = {}) {
   if (state.showPdfComments === false) return;
-  const list = commentsFor(state.project.activePdfId, pageNumber());
+  const list = opts.pdfId
+    ? commentsFor(opts.pdfId, opts.page)
+    : commentsFor(state.project.activePdfId, pageNumber());
   if (!list.length || !state.baseW || !state.baseH) return;
   for (const c of list) {
     const p = toBase(c.x, c.y);
-    if (p.x < reg.x0 - 40 || p.x > reg.x0 + reg.w + 40) continue;
-    if (p.y < reg.y0 - 40 || p.y > reg.y0 + reg.h + 40) continue;
+    if (opts.cull !== false) {
+      if (p.x < reg.x0 - 40 || p.x > reg.x0 + reg.w + 40) continue;
+      if (p.y < reg.y0 - 40 || p.y > reg.y0 + reg.h + 40) continue;
+    }
     // The annotation's own highlight/free text is already in the PDF bitmap;
     // what is missing is the readable text, so draw the marker plus a label.
     const r = 9;
@@ -2292,7 +2566,7 @@ function drawComments(ctx, reg) {
     const text = label.length > 46 ? label.slice(0, 45) + "…" : label;
     // Draw a small paper-white tag so the remark stays readable on top of a
     // busy drawing, instead of red text that disappears into the linework.
-    const size = clamp(Number(state.tagSize) || 10, 6, 20);
+    const size = tagSizePx();
     ctx.font = `400 ${size}px 'Noto Sans JP', Inter, 'Noto Sans Thai', sans-serif`;
     const tw = ctx.measureText(text).width;
     const padX = 5, tagH = size + 6;
@@ -2312,14 +2586,80 @@ function drawComments(ctx, reg) {
     ctx.textAlign = "left";
   }
 }
+// Marker size floors are deliberately low: on a dense floor plan the default
+// looked bulky, and users wanted to shrink points well below it. Picking stays
+// easy because the click radius is separate (see hitTest), so a tiny dot is
+// still grabbable without being drawn large.
+function penScale() {
+  // Line weight follows the same setting as the marker, so one control makes
+  // the whole drawing lighter or heavier instead of three unrelated sliders.
+  const r = clamp(Number(state.markerSize) || PEN_TO_PX[DEFAULT_PEN], MARKER_MIN_PX, MARKER_MAX_PX);
+  return r / PEN_TO_PX[DEFAULT_PEN];
+}
+function nearestPen(px) {
+  const n = Number(px) || PEN_TO_PX[DEFAULT_PEN];
+  let best = DEFAULT_PEN, bestD = Infinity;
+  for (const k of Object.keys(PEN_TO_PX)) {
+    const d = Math.abs(PEN_TO_PX[k] - n);
+    if (d < bestD) { bestD = d; best = Number(k); }
+  }
+  return best;
+}
+function applyPenSize(pen) {
+  const px = PEN_TO_PX[pen] || PEN_TO_PX[DEFAULT_PEN];
+  state.markerSize = clamp(px, MARKER_MIN_PX, MARKER_MAX_PX);
+  state.tagSize = clamp(px, TAG_MIN_PX, TAG_MAX_PX);
+  localStorage.setItem("hiroisho_marker_size", String(state.markerSize));
+  localStorage.setItem("hiroisho_tag_size", String(state.tagSize));
+  if ($("inputMarkerSize")) $("inputMarkerSize").value = String(state.markerSize);
+  if ($("inputTagSize")) $("inputTagSize").value = String(state.tagSize);
+  drawOverlay();
+  afterChange();
+}
+function strokeWidthFor(item) {
+  // 0.9px was the old fixed wire weight at the default size; keeping it as the
+  // unit means the default look is unchanged and only the slider moves it.
+  const base = item && item.type === "rack" ? 2 : 0.9;
+  return clamp(base * penScale(), 0.25, 12);
+}
+const MARKER_MIN_PX = 1, MARKER_MAX_PX = 40;
+const TAG_MIN_PX = 4, TAG_MAX_PX = 48;
+const ENDPOINT_MIN_PX = 0.8, ENDPOINT_MAX_PX = 12;
+function markerRadius(item) {
+  // A per-item size wins, so one small point can sit among normal ones.
+  const own = Number(item && item.markerSize);
+  const base = Number.isFinite(own) && own > 0 ? own : Number(state.markerSize) || 9;
+  return clamp(base, MARKER_MIN_PX, MARKER_MAX_PX);
+}
+// Wire and rack endpoints follow the marker size instead of a fixed 2.4px dot,
+// which ignored the slider completely.
+function endpointRadius(item) {
+  return clamp(markerRadius(item) * 0.3, ENDPOINT_MIN_PX, ENDPOINT_MAX_PX);
+}
+function tagSizePx() {
+  return clamp(Number(state.tagSize) || 10, TAG_MIN_PX, TAG_MAX_PX);
+}
 function shapePath(ctx, x, y, r, shape, rotation = 0) {
   ctx.beginPath();
   const rot = (rotation || 0) * Math.PI / 180;
   switch (shape) {
+    // Boxes used to ignore rotation: a turned square came out looking exactly
+    // like an unturned one, so the rotation slider looked broken. Draw them
+    // through a rotated frame so the stored angle actually shows.
     case "square":
-      ctx.rect(x - r, y - r, r * 2, r * 2); break;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.rect(-r, -r, r * 2, r * 2);
+      ctx.restore();
+      break;
     case "rect":
-      ctx.rect(x - r * 1.35, y - r * 0.8, r * 2.7, r * 1.6); break;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.rect(-r * 1.35, -r * 0.8, r * 2.7, r * 1.6);
+      ctx.restore();
+      break;
     case "triangle": {
       for (let i = 0; i < 3; i++) {
         const a = rot - Math.PI / 2 + i * (Math.PI * 2 / 3);
@@ -2358,24 +2698,43 @@ function shapePath(ctx, x, y, r, shape, rotation = 0) {
 // Tag label: red text, thin (like a 0.5 pen), no border and no background.
 // Drawn centered horizontally, sitting just above the anchor point.
 const labelWidthCache = new Map();
+// Where a tag sits and how wide it is, in page pixels.
+// Hit testing used to guess a small box around the anchor, so clicking the
+// visible text missed as soon as the tag was wider than that guess (long
+// Japanese labels, or a user-raised tag size). Both drawing and picking now
+// ask this one function, so what you see is what you can grab.
+function tagMetrics(ctx, cx, cy, text) {
+  const size = tagSizePx();
+  const out = { x: cx, y: cy, w: 0, h: size, size, baseline: "bottom" };
+  if (!text) return out;
+  const key = `${size}|${text}`;
+  let w = labelWidthCache.get(key);
+  if (w === undefined) {
+    const prevFont = ctx.font;
+    ctx.font = tagFont(size);
+    w = ctx.measureText(text).width;
+    ctx.font = prevFont;
+    if (labelWidthCache.size > 500) labelWidthCache.clear();
+    labelWidthCache.set(key, w);
+  }
+  out.w = w;
+  return out;
+}
+function tagFont(size) {
+  // Japanese font first, so half-width katakana (e.g. ﾄﾞ) keeps its dakuten attached.
+  return `400 ${size}px 'Noto Sans JP', Inter, 'Noto Sans Thai', sans-serif`;
+}
 function labelBox(ctx, cx, cy, text) {
   if (!text) return 0;
-  const size = clamp(Number(state.tagSize) || 10, 6, 48);
+  const size = tagSizePx();
   ctx.save();
   // Japanese font first, so half-width katakana (e.g. ﾄﾞ) keeps its dakuten attached.
-  ctx.font = `400 ${size}px 'Noto Sans JP', Inter, 'Noto Sans Thai', sans-serif`;
+  ctx.font = tagFont(size);
   ctx.fillStyle = "#ef4444";
   ctx.textAlign = "center";
   ctx.textBaseline = "bottom";
   ctx.fillText(text, cx, cy);
-  // Text measuring is slow; the same tag text repeats on every frame.
-  const key = `${size}|${text}`;
-  let w = labelWidthCache.get(key);
-  if (w === undefined) {
-    w = ctx.measureText(text).width;
-    if (labelWidthCache.size > 500) labelWidthCache.clear();
-    labelWidthCache.set(key, w);
-  }
+  const w = tagMetrics(ctx, cx, cy, text).w;
   ctx.restore();
   return w;
 }
@@ -2441,6 +2800,81 @@ function itemInRegion(item, reg) {
   }
   return maxX >= left && minX <= right && maxY >= top && minY <= bottom;
 }
+// One counted marker: shape, tag and, when it is the selection, the ring and
+// rotate knob. Shared with the PDF export through drawPageLayers.
+function drawMarkerItem(ctx, item, showSelection) {
+  const selected = showSelection && item.id === state.selectedId;
+  if (item.type === "count" && state.showCountTags !== false) {
+    const p = toBase(item.x, item.y);
+    const r = markerRadius(item);
+    const color = item.color || "#ef4444";
+    ctx.beginPath();
+    ctx.fillStyle = hexA(color, 0.42);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    shapePath(ctx, p.x, p.y, r, item.shape || "circle", item.rotation || 0);
+    ctx.fill(); ctx.stroke();
+    // The quantity is carried by the tag above the point only. Repeating it
+    // inside the shape made the mark "x3" and hard to read on a dense plan.
+    if (selected) {
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y - 24, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#facc15";
+      ctx.fill();
+    }
+    const tag = countTagAnchor(item);
+    labelBox(ctx, tag.cx, tag.cy, tag.text);
+  }
+  // Hiding a tag must hide the label, not the line itself. These guards used
+  // to skip the whole polyline, so turning tags off made every wire vanish
+  // from the sheet.
+  if (item.type === "wire") drawPoly(ctx, item.points, item.color || "#ef4444", item);
+  if (item.type === "rack") drawPoly(ctx, item.points, item.color || "#ef4444", item);
+  if (item.type === "riser" && state.showWireTags !== false) {
+    const p = toBase(item.x, item.y);
+    const color = item.color || "#ef4444";
+    const rr = markerRadius(item);
+    const rot = ((Number(item.rotation) || 0) * Math.PI) / 180;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+    ctx.fillStyle = hexA(color, 0.35);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.fill(); ctx.stroke();
+    // The arrow turns with the marker, so a vertical run can point along the
+    // conduit instead of always straight up.
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(rot);
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 11px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(item.dir === "↓" ? "↓" : "↑", 0, 0);
+    ctx.restore();
+    ctx.textAlign = "left";
+    if (selected) {
+      ctx.strokeStyle = "#facc15";
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 13, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      // Rotate knob, same place as the count marker so hands learn one spot.
+      ctx.beginPath();
+      ctx.arc(p.x, p.y - 24, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#facc15";
+      ctx.fill();
+    }
+    const tag = riserTagAnchor(item);
+    labelBox(ctx, tag.cx, tag.cy, tag.text);
+  }
+}
 function drawOverlayNow() {
   const canvas = $("overlayRenderCanvas");
   if (!canvas) return;
@@ -2476,68 +2910,7 @@ function drawOverlayNow() {
     // Skip items that fall outside the rendered window: on a busy sheet most
     // items are off screen, and drawing them costs time every pointer move.
     if (!itemInRegion(item, reg)) continue;
-    if (item.type === "count" && state.showCountTags !== false) {
-      const p = toBase(item.x, item.y);
-      const r = clamp(Number(state.markerSize) || 9, 4, 40);
-      const color = item.color || "#ef4444";
-      ctx.beginPath();
-      ctx.fillStyle = hexA(color, 0.42);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.8;
-      shapePath(ctx, p.x, p.y, r, item.shape || "circle", item.rotation || 0);
-      ctx.fill(); ctx.stroke();
-      if ((item.qty || 1) > 1) {
-        ctx.fillStyle = "#fff";
-        ctx.font = "700 9px Inter, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(`x${item.qty}`, p.x, p.y + 0.5);
-        ctx.textAlign = "left";
-      }
-      if (item.id === state.selectedId) {
-        ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = "#facc15";
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y - 24, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = "#facc15";
-        ctx.fill();
-      }
-      const tag = (item.qty || 1) > 1 ? `×${item.qty}` : "";
-      labelBox(ctx, p.x, p.y - r - 3, tag);
-    }
-    if (item.type === "wire" && state.showWireTags !== false) {
-      drawPoly(ctx, item.points, item.color || "#ef4444", item);
-    }
-    if (item.type === "rack" && state.showRackTags !== false) {
-      drawPoly(ctx, item.points, item.color || "#ef4444", item);
-    }
-    if (item.type === "riser" && state.showWireTags !== false) {
-      const p = toBase(item.x, item.y);
-      const color = item.color || "#ef4444";
-      const rr = clamp(Number(state.markerSize) || 9, 4, 40);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
-      ctx.fillStyle = hexA(color, 0.35);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.6;
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#fff";
-      ctx.font = "700 11px Inter, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(item.dir === "↓" ? "↓" : "↑", p.x, p.y + 0.5);
-      ctx.textAlign = "left";
-      if (item.id === state.selectedId) {
-        ctx.strokeStyle = "#facc15";
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.arc(p.x, p.y, 13, 0, Math.PI * 2); ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      labelBox(ctx, p.x, p.y - rr - 3, wireMethodLabel(item));
-    }
+    drawMarkerItem(ctx, item, true);
   }
 
   drawDraft(ctx);
@@ -2548,6 +2921,8 @@ function drawOverlayNow() {
   // to see it, while a marker under a note is still clickable elsewhere.
   drawAnnotations(ctx, reg);
   if (state.annotDraft) drawAnnotation(ctx, state.annotDraft);
+  // Selection frame and handles go last: nothing may cover them.
+  if (state.selectedAnnotId) drawSelectionFrame(ctx, selectedAnnotation());
   // PDF remarks last, so a review comment is never hidden under a marker tag.
   drawComments(ctx, reg);
   ctx.restore();
@@ -2561,7 +2936,7 @@ function drawPoly(ctx, points, color, item) {
   if (!points || points.length < 2) return;
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.lineWidth = item.type === "rack" ? 2 : 0.9;
+  ctx.lineWidth = strokeWidthFor(item);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   // All horizontal wires use a continuous (solid) line, whatever the wiring method.
@@ -2573,10 +2948,11 @@ function drawPoly(ctx, points, color, item) {
   });
   ctx.stroke();
   ctx.setLineDash([]);
+  const er = endpointRadius(item);
   for (const pt of points) {
     const p = toBase(pt.x, pt.y);
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, er, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
   }
@@ -2593,9 +2969,11 @@ function drawPoly(ctx, points, color, item) {
     ctx.setLineDash([]);
   }
   ctx.restore();
-  const p = polyMidBase(points);
-  const tag = item.type === "wire" ? wireMethodLabel(item) : rackLabel(item);
-  labelBox(ctx, p.x, p.y - 6, tag);
+  const tagVisible = item.type === "wire" ? state.showWireTags !== false : state.showRackTags !== false;
+  if (tagVisible) {
+    const tag = polyTagAnchor(item);
+    labelBox(ctx, tag.cx, tag.cy, tag.text);
+  }
 }
 // Point at half of the polyline length (base PDF units), so the tag sits
 // centered on the line instead of at its last point.
@@ -2930,23 +3308,80 @@ function distToSegmentPx(p, a, b) {
 function nearBasePx(pt, bx, by, tolPx) {
   return Math.hypot(pt.x * state.baseW - bx, pt.y * state.baseH - by) < tolPx;
 }
+// Where each tag is drawn, in page pixels. Drawing and picking share this so a
+// tag you can see is a tag you can grab, at any tag size.
+function countTagAnchor(item) {
+  const r = markerRadius(item);
+  const text = (item.qty || 1) > 1 ? `×${item.qty}` : "";
+  return { cx: item.x * state.baseW, cy: item.y * state.baseH - r - 3, text };
+}
+function riserTagAnchor(item) {
+  const r = markerRadius(item);
+  return { cx: item.x * state.baseW, cy: item.y * state.baseH - r - 3, text: wireMethodLabel(item) };
+}
+function polyTagAnchor(item) {
+  const mid = polyMidBase(item.points);
+  return {
+    cx: mid.x, cy: mid.y - 6,
+    text: item.type === "wire" ? wireMethodLabel(item) : rackLabel(item)
+  };
+}
+function tagAnchorFor(item) {
+  if (item.type === "count") return countTagAnchor(item);
+  if (item.type === "riser") return riserTagAnchor(item);
+  if (item.points && item.points.length) return polyTagAnchor(item);
+  return null;
+}
+// True when the point is on the tag text itself, measured from the same font
+// the renderer uses, with a few pixels of slack for a fingertip.
+function pointInTag(item, pt, ctx) {
+  if (item.type === "count" && state.showCountTags === false) return false;
+  if ((item.type === "wire" || item.type === "rack") && state.showWireTags === false) return false;
+  if (item.type === "rack" && state.showRackTags === false) return false;
+  if (item.type === "riser" && state.showWireTags === false) return false;
+  const anchor = tagAnchorFor(item);
+  if (!anchor || !anchor.text) return false;
+  const m = tagMetrics(ctx, anchor.cx, anchor.cy, anchor.text);
+  if (!m.w) return false;
+  const slack = 6;
+  const px = pt.x * state.baseW, py = pt.y * state.baseH;
+  const left = anchor.cx - m.w / 2 - slack, right = anchor.cx + m.w / 2 + slack;
+  // The label is drawn with its baseline at cy, so it occupies the pixels
+  // above that line.
+  const bottom = anchor.cy + slack, top = anchor.cy - m.size - slack;
+  return px >= left && px <= right && py >= top && py <= bottom;
+}
+// One measuring context, reused: creating a canvas per pointer move would be
+// far more expensive than the measureText call itself.
+let hitCtx = null;
+function hitCanvasCtx() {
+  if (!hitCtx) {
+    const c = document.createElement("canvas");
+    hitCtx = c.getContext("2d");
+  }
+  return hitCtx;
+}
 function hitTest(pt) {
   const items = pageItems();
   let best = null, bestDist = Infinity;
+  const mctx = hitCanvasCtx();
+  // A handle that is showing always wins: it sits on top of every other item.
+  const sel = items.find(i => i.id === state.selectedId);
+  if (sel && (sel.type === "count" || sel.type === "riser")) {
+    const handleY = sel.y - 24 / state.baseH;
+    const hd = Math.hypot((sel.x - pt.x) * state.baseW, (handleY - pt.y) * state.baseH);
+    if (hd < 12) return { item: sel, dist: 0, part: "handle", vertex: -1 };
+  }
   for (const item of items) {
     if (item.type === "count" || item.type === "riser") {
       const d = Math.hypot((item.x - pt.x) * state.baseW, (item.y - pt.y) * state.baseH);
-      if (d < 14 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
-      // คลิกที่ป้ายข้อความเหนือจุดก็นับเป็นการเลือก (ป้ายอยู่เหนือหมุด/วงกลม)
-      const tagH = clamp(Number(state.markerSize) || 9, 4, 40) + 8;
-      if (nearBasePx(pt, item.x * state.baseW, item.y * state.baseH - tagH, 18) && d < bestDist) {
-        best = { item, dist: d, vertex: -1 };
-        bestDist = Math.min(d, 18);
-      }
-      if (item.type === "count" && item.id === state.selectedId) {
-        const handleY = item.y - 24 / state.baseH;
-        const hd = Math.hypot((item.x - pt.x) * state.baseW, (handleY - pt.y) * state.baseH);
-        if (hd < 10) return { item, dist: 0, part: "handle", vertex: -1 };
+      // Picking radius stays comfortable even when the dot is drawn at 1px, so
+      // a shrunk marker is still easy to tap on a tablet.
+      const pick = Math.max(14, markerRadius(item) + 6);
+      if (d < pick && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
+      if (pointInTag(item, pt, mctx) && 6 < bestDist) {
+        best = { item, dist: 6, vertex: -1 };
+        bestDist = 6;
       }
     } else if (item.points && item.points.length >= 2) {
       for (let i = 0; i < item.points.length; i++) {
@@ -2958,11 +3393,9 @@ function hitTest(pt) {
         const d = distToSegmentPx(pt, item.points[i - 1], item.points[i]);
         if (d < 8 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
       }
-      // คลิกที่ป้ายกลางเส้น (ข้อความเหนือเส้น) ก็เลือกเส้นนั้นได้
-      const mid = polyMidBase(item.points);
-      if (nearBasePx(pt, mid.x, mid.y - 10, 18) && !best) {
-        best = { item, dist: 10, vertex: -1 };
-        bestDist = 10;
+      if (pointInTag(item, pt, mctx) && 6 < bestDist) {
+        best = { item, dist: 6, vertex: -1 };
+        bestDist = 6;
       }
     }
   }
@@ -2992,9 +3425,11 @@ function updateDrag(pt) {
     const cx = d.origin.x, cy = d.origin.y;
     item.rotation = Math.round((Math.atan2(pt.y - cy, pt.x - cx) * 180 / Math.PI + 90 + 360) % 360);
     if (item.id === state.selectedId) {
-      $("inputCountMarkerRotation").value = item.rotation;
-      $("countMarkerRotationValue").textContent = `${item.rotation}°`;
-      $("countMarkerSummary").textContent = `${shapeLabel(item.shape)} • ${item.rotation}°`;
+      if ($("inputCountMarkerRotation")) $("inputCountMarkerRotation").value = item.rotation;
+      if ($("countMarkerRotationValue")) $("countMarkerRotationValue").textContent = `${item.rotation}°`;
+      if ($("countMarkerSummary")) $("countMarkerSummary").textContent = `${shapeLabel(item.shape)} • ${item.rotation}°`;
+      if ($("inputRiserRotation")) $("inputRiserRotation").value = item.rotation;
+      if ($("riserRotationValue")) $("riserRotationValue").textContent = `${item.rotation}°`;
     }
   } else if (d.part === "vertex" && d.vertex >= 0 && item.points) {
     item.points[d.vertex] = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
@@ -3242,6 +3677,118 @@ function syncAnnotSettingsInputs() {
   chk("inputPressure", s.pressure);
   chk("inputStampDate", s.stampDate);
 }
+// Push the selected annotation's values into the panel, so the panel always
+// shows what is selected rather than what will be drawn next.
+function syncAnnotPanelToSelection() {
+  const sel = selectedAnnotation();
+  const badge = $("annotSelectionBadge");
+  const fields = $("annotSelectedFields");
+  const styleFields = $("annotStyleFields");
+  if (!sel) {
+    if (badge) { badge.textContent = "ยังไม่ได้เลือก — ค่านี้ใช้กับชิ้นใหม่"; badge.className = "text-[10px] text-slate-500"; }
+    if (fields) fields.classList.add("hidden");
+    if (styleFields) styleFields.classList.remove("hidden");
+    syncAnnotSettingsInputs();
+    return;
+  }
+  if (badge) {
+    const names = { text: "ข้อความ", line: "เส้น", arrow: "ลูกศร", curve: "เส้นโค้ง", rect: "สี่เหลี่ยม",
+      ellipse: "วงกลม", freehand: "วาดมือ", highlight: "ไฮไลต์", underline: "ขีดเส้นใต้",
+      strike: "ขีดฆ่า", stamp: "ตราประทับ" };
+    badge.textContent = `กำลังแก้: ${names[sel.type] || sel.type}`;
+    badge.className = "text-[10px] text-amber-300 font-semibold";
+  }
+  if (fields) fields.classList.remove("hidden");
+  if (styleFields) styleFields.classList.add("hidden");
+  const t = sel.type;
+  const isText = t === "text" || t === "stamp";
+  const isStroke = t === "line" || t === "arrow" || t === "curve";
+  const isShape = t === "rect" || t === "ellipse";
+  const show = (id, on) => { const el = $(id); if (el) el.closest("label")?.classList.toggle("hidden", !on); };
+  show("inputAnnotFontSize", isText);
+  show("selectAnnotFont", isText);
+  show("inputAnnotWidth", !isText);
+  show("selectAnnotDash", isStroke || isShape);
+  show("inputAnnotFill", isShape);
+  show("inputAnnotFillOpacity", isShape);
+  show("inputAnnotOpacity", t === "freehand" || MARKUP_TYPES.has(t) || t === "stamp");
+  const setVal = (id, v) => { const el = $(id); if (el && v !== undefined && v !== null) el.value = v; };
+  const setChk = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
+  setVal("inputAnnotColor", sel.color);
+  setVal("inputAnnotOpacity", Math.round((sel.opacity ?? 1) * 100));
+  setVal("inputAnnotWidth", sel.strokeWidth);
+  setVal("inputAnnotFontSize", sel.fontSize);
+  setVal("selectAnnotFont", sel.fontFamily);
+  setVal("selectAnnotDash", sel.dash || "solid");
+  setVal("inputAnnotFill", sel.fill || "#facc15");
+  setVal("inputAnnotFillOpacity", Math.round((sel.fillOpacity ?? 0.22) * 100));
+  setVal("inputAnnotRotation", Math.round(annotRotation(sel)));
+  setChk("inputAnnotBold", sel.bold);
+  setChk("inputAnnotItalic", sel.italic);
+  setChk("inputAnnotUnderlineText", sel.underlineText);
+  setChk("inputArrowStart", sel.arrowStart);
+  setChk("inputArrowEnd", sel.arrowEnd !== false);
+  const rotLabel = $("annotRotValue");
+  if (rotLabel) rotLabel.textContent = `${Math.round(annotRotation(sel))}°`;
+  const rotField = $("inputAnnotRotation");
+  if (rotField) rotField.closest("label")?.classList.toggle("hidden", !isAnnotRotatable(sel));
+}
+// Inline text editor (E2). A floating input sits exactly where the words are,
+// so editing feels like editing the page rather than filling a form.
+function openInlineEditor(a) {
+  if (!a) return;
+  closeInlineEditor(true);
+  const ws = $("canvasWorkspace");
+  if (!ws) return;
+  pushUndo();
+  const box = annotationBox(a);
+  const p = toBase(box.x0, box.y0);
+  const pad = 6;
+  const size = Math.max(12, (a.fontSize || 14) * (state.zoom || 1));
+  const input = document.createElement("textarea");
+  input.value = a.type === "stamp" ? (a.stampDateText || "") : (a.text || "");
+  input.className = "annot-inline-edit";
+  input.style.cssText = `position:absolute;left:${p.x + pad}px;top:${p.y + pad}px;`
+    + `width:${Math.max(120, Math.abs(box.x1 - box.x0) * state.baseW)}px;`
+    + `height:${Math.max(28, Math.abs(box.y1 - box.y0) * state.baseH)}px;`
+    + `font-size:${size}px;z-index:60;`;
+  ws.appendChild(input);
+  const commit = () => {
+    const val = input.value;
+    if (a.type === "stamp") a.stampDateText = val;
+    else a.text = val;
+    a.updatedAt = Date.now();
+    state.annotInline = null;
+    if (input.parentNode) input.parentNode.removeChild(input);
+    afterChange();
+    drawOverlay();
+    refreshAnnotList();
+    syncAnnotPanelToSelection();
+  };
+  const cancel = () => {
+    state.annotInline = null;
+    if (input.parentNode) input.parentNode.removeChild(input);
+    state.history.undo.pop();
+    updateUndoButtons();
+    drawOverlay();
+  };
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); cancel(); }
+    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); }
+  });
+  input.addEventListener("blur", () => { if (state.annotInline) commit(); });
+  state.annotInline = { id: a.id, el: input };
+  input.focus();
+  input.select();
+}
+function closeInlineEditor(keepStep) {
+  const cur = state.annotInline;
+  state.annotInline = null;
+  if (!cur) return;
+  if (cur.el?.parentNode) cur.el.parentNode.removeChild(cur.el);
+  if (keepStep) { state.history.undo.pop(); updateUndoButtons(); }
+}
 function syncAnnotToolButtons() {
   document.querySelectorAll("[data-annot-tool]").forEach(b => {
     const active = b.dataset.annotTool === state.tool;
@@ -3256,6 +3803,7 @@ function syncAnnotToolButtons() {
   $("annotPenOpts")?.classList.toggle("hidden", !(t === "freehand" || t === "eraser"));
   $("annotMarkupOpts")?.classList.toggle("hidden", !MARKUP_TYPES.has(t));
   $("annotStampOpts")?.classList.toggle("hidden", !(t === "stamp"));
+  syncAnnotPanelToSelection();
   syncAnnotListPanel();
 }
 // The per-page list of markup (US-12): click a row to select and jump to it.
@@ -3306,6 +3854,190 @@ async function placeTextAnnotation(norm) {
 }
 // Start a drag for line/rect/ellipse. The undo step is pushed here, when the
 // gesture begins, so a drag that is cancelled never leaves a dead step.
+/* ------------------------------------------------------------------ *
+ * Move / resize / rotate (E1 + E3)
+ *
+ * One gesture = one undo step. pushUndo() runs when the gesture starts so an
+ * Esc in the middle never leaves a dead step in the stack, and pointerup only
+ * commits the values it already applied.
+ * ------------------------------------------------------------------ */
+// Snapshot of the fields a transform can change, used to restore on Esc.
+function annotTransformSnapshot(a) {
+  return {
+    x: a.x, y: a.y, w: a.w, h: a.h, rotation: annotRotation(a),
+    p1: a.p1 ? { ...a.p1 } : undefined,
+    p2: a.p2 ? { ...a.p2 } : undefined,
+    c: a.c ? { ...a.c } : undefined,
+    points: Array.isArray(a.points) ? a.points.map(p => ({ ...p })) : undefined,
+    fontSize: a.fontSize
+  };
+}
+function annotTransformRestore(a, snap) {
+  for (const k of ["x", "y", "w", "h", "fontSize"]) {
+    if (snap[k] !== undefined) a[k] = snap[k];
+  }
+  // rotation always lands on a number, so an undone turn reads back as 0
+  a.rotation = Number(snap.rotation) || 0;
+  if (snap.p1) a.p1 = { ...snap.p1 };
+  if (snap.p2) a.p2 = { ...snap.p2 };
+  if (snap.c) a.c = { ...snap.c };
+  if (snap.points) a.points = snap.points.map(p => ({ ...p }));
+}
+function beginAnnotMove(a, norm, handle) {
+  pushUndo();
+  state.annotEdit = {
+    kind: "move", handle: handle || null, id: a.id,
+    start: { ...norm }, snap: annotTransformSnapshot(a), moved: false
+  };
+  state.selectedAnnotId = a.id;
+}
+function updateAnnotMove(norm) {
+  const ed = state.annotEdit;
+  if (!ed || ed.kind !== "move") return;
+  const a = selectedAnnotation();
+  if (!a) return;
+  const dx = norm.x - ed.start.x, dy = norm.y - ed.start.y;
+  if (Math.abs(dx) * state.baseW + Math.abs(dy) * state.baseH > 0.2) ed.moved = true;
+  annotTransformRestore(a, ed.snap);
+  if (isStrokeAnnotation(a)) {
+    if (a.type === "freehand") {
+      a.points = ed.snap.points.map(p => ({ ...p, x: p.x + dx, y: p.y + dy }));
+    } else {
+      a.p1 = { x: ed.snap.p1.x + dx, y: ed.snap.p1.y + dy };
+      a.p2 = { x: ed.snap.p2.x + dx, y: ed.snap.p2.y + dy };
+      if (a.c) a.c = { x: ed.snap.c.x + dx, y: ed.snap.c.y + dy };
+    }
+  } else {
+    a.x = ed.snap.x + dx;
+    a.y = ed.snap.y + dy;
+  }
+  a.updatedAt = Date.now();
+  drawOverlay();
+}
+function beginAnnotResize(a, norm, handle) {
+  pushUndo();
+  state.annotEdit = {
+    kind: "resize", handle: handle.id, id: a.id,
+    start: { ...norm }, snap: annotTransformSnapshot(a), moved: false,
+    center: annotationCenter(a)
+  };
+  state.selectedAnnotId = a.id;
+}
+function updateAnnotResize(norm) {
+  const ed = state.annotEdit;
+  if (!ed || ed.kind !== "resize") return;
+  const a = selectedAnnotation();
+  if (!a) return;
+  ed.moved = true;
+  annotTransformRestore(a, ed.snap);
+  // Work in the annotation's own frame so a rotated box resizes along its own
+  // edges instead of the screen axes.
+  const local = annotRotation(a) && isAnnotRotatable(a) ? annotToLocal(a, norm) : norm;
+  const minW = pxToNormX(8), minH = pxToNormY(8);
+  if (a.type === "line" || a.type === "arrow") {
+    // Line endpoints move independently, so either end can be re-aimed.
+    if (ed.handle === "p1") a.p1 = { ...local };
+    else a.p2 = { ...local };
+    return;
+  }
+  if (a.type === "text") {
+    // Text scales by font size, never by stretching the glyphs.
+    const grew = Math.abs(local.x - ed.start.x) + Math.abs(local.y - ed.start.y);
+    const dir = ed.handle.includes("w") || ed.handle.includes("n") ? -1 : 1;
+    const next = clamp((ed.snap.fontSize || 14) * (1 + dir * grew * 6), 6, 96);
+    a.fontSize = Math.round(next);
+    return;
+  }
+  const s = ed.snap;
+  let x0 = s.x, y0 = s.y, x1 = s.x + s.w, y1 = s.y + s.h;
+  const h = ed.handle;
+  if (h.includes("w")) x0 = local.x;
+  if (h.includes("e")) x1 = local.x;
+  if (h.includes("n")) y0 = local.y;
+  if (h.includes("s")) y1 = local.y;
+  // A minimum keeps a shape from collapsing to a line that can never be
+  // grabbed again.
+  const w = Math.max(Math.abs(x1 - x0), minW);
+  const hh = Math.max(Math.abs(y1 - y0), minH);
+  a.x = Math.min(x0, x1);
+  a.y = Math.min(y0, y1);
+  a.w = w;
+  a.h = hh;
+  a.updatedAt = Date.now();
+  drawOverlay();
+}
+// Angle of a normalised point around a centre, measured in page pixels so a
+// quarter turn on screen is always 90° whatever the page proportions.
+function annotAngleAt(norm, center) {
+  const W = Math.max(1, state.baseW || 1), H = Math.max(1, state.baseH || 1);
+  return Math.atan2((norm.y - center.y) * H, (norm.x - center.x) * W);
+}
+function beginAnnotRotate(a, norm) {
+  pushUndo();
+  const c = annotationCenter(a);
+  state.annotEdit = {
+    kind: "rotate", id: a.id,
+    center: c,
+    startAngle: annotAngleAt(norm, c),
+    snapRotation: annotRotation(a), moved: false
+  };
+  state.selectedAnnotId = a.id;
+}
+function updateAnnotRotate(norm, altKey) {
+  const ed = state.annotEdit;
+  if (!ed || ed.kind !== "rotate") return;
+  const a = selectedAnnotation();
+  if (!a) return;
+  ed.moved = true;
+  const ang = annotAngleAt(norm, ed.center);
+  let deg = ed.snapRotation + ((ang - ed.startAngle) * 180) / Math.PI;
+  // Shift snaps to 15° steps: the usual way to straighten a stamp by eye.
+  if (altKey) deg = Math.round(deg / 15) * 15;
+  deg = ((deg + 180) % 360 + 360) % 360 - 180;
+  a.rotation = Math.round(deg * 10) / 10;
+  a.updatedAt = Date.now();
+  drawOverlay();
+}
+function nudgeAnnotation(a, dx, dy) {
+  if (isStrokeAnnotation(a)) {
+    if (a.type === "freehand") {
+      a.points = (a.points || []).map(p => ({ ...p, x: p.x + dx, y: p.y + dy }));
+    } else {
+      a.p1 = { x: a.p1.x + dx, y: a.p1.y + dy };
+      a.p2 = { x: a.p2.x + dx, y: a.p2.y + dy };
+      if (a.c) a.c = { x: a.c.x + dx, y: a.c.y + dy };
+    }
+  } else {
+    a.x += dx;
+    a.y += dy;
+  }
+  a.updatedAt = Date.now();
+  return a;
+}
+function endAnnotEdit(cancelled) {
+  const ed = state.annotEdit;
+  state.annotEdit = null;
+  if (!ed) return false;
+  const a = selectedAnnotation();
+  if (cancelled) {
+    if (a) annotTransformRestore(a, ed.snap);
+    // drop the undo step we pushed at the start of the gesture
+    state.history.undo.pop();
+    updateUndoButtons();
+    drawOverlay();
+    return true;
+  }
+  if (!ed.moved) {
+    // A click that never moved: keep the selection but leave no undo step.
+    state.history.undo.pop();
+    updateUndoButtons();
+    return false;
+  }
+  if (a) a.updatedAt = Date.now();
+  afterChange();
+  drawOverlay();
+  return true;
+}
 function beginAnnotDrag(norm, pressure) {
   const type = annotType();
   if (!type || type === "eraser") return;
@@ -3574,18 +4306,43 @@ function bindCanvas() {
     const snapped = snapPoint(pt, e);
     if (state.tool === "select") {
       const hit = hitTest(pt);
-      // Markup is checked first: it sits above the markers, so a click on a note
-      // placed over a marker must select the note, not the marker underneath.
       const normSel = normPointFromEvent(pt);
+      // Hit order: rotate handle, then corner handle, then the topmost
+      // annotation, then a marker. Handles come first or they would sit under
+      // their own shape and never be grabbable.
+      // Handle geometry is in page pixels; convert the click the same way the
+      // renderer does, through zoom rather than through the canvas' CSS size.
+      const pagePx = screenToPagePx(e.clientX, e.clientY);
+      const hdl = handleAtScreenPoint(pagePx.x, pagePx.y);
+      if (hdl && normSel) {
+        const sel = selectedAnnotation();
+        if (sel) {
+          if (hdl.kind === "rotate") beginAnnotRotate(sel, normSel);
+          else if (hdl.kind === "endpoint") beginAnnotResize(sel, normSel, hdl);
+          else beginAnnotResize(sel, normSel, hdl);
+          if (state.annotEdit) {
+            safeCapture(canvas, e.pointerId);
+            canvas.style.cursor = hdl.kind === "rotate" ? "grabbing" : "nwse-resize";
+          }
+          drawOverlay();
+          return;
+        }
+      }
       const annHit = normSel ? findAnnotationAt(normSel) : null;
       if (annHit) {
-        state.selectedAnnotId = annHit.id;
         state.selectedId = null;
         updateInspector();
+        // Select, then start a move in the same press: one gesture to drag.
+        beginAnnotMove(annHit, normSel, null);
+        syncAnnotPanelToSelection();
+        refreshAnnotList();
+        safeCapture(canvas, e.pointerId);
+        canvas.style.cursor = "move";
         drawOverlay();
         return;
       }
       state.selectedAnnotId = null;
+      state.annotEdit = null;
       if (hit) {
         selectItem(hit.item.id);
         startDrag(hit, pt);
@@ -3654,6 +4411,16 @@ function bindCanvas() {
     const raw = eventPoint(e);
     const pt = snapPoint(raw, e);
     state.mouse = pt;
+    // An edit gesture (move / resize / rotate) owns the pointer until release.
+    if (state.annotEdit) {
+      const norm = normPointFromEvent(raw);
+      if (norm) {
+        if (state.annotEdit.kind === "move") updateAnnotMove(norm);
+        else if (state.annotEdit.kind === "resize") updateAnnotResize(norm);
+        else if (state.annotEdit.kind === "rotate") updateAnnotRotate(norm, e.shiftKey);
+      }
+      return;
+    }
     // A shape drag in progress owns the pointer until it is released.
     if (state.annotDrag) {
       const norm = normPointFromEvent(raw);
@@ -3704,6 +4471,12 @@ function bindCanvas() {
     }
     state.pointers.delete(e.pointerId);
     if (state.pointers.size < 2) { state.pinch = null; state.pinchMoved = false; }
+    // Finish a move/resize/rotate before the marker/pen paths can claim it.
+    if (state.annotEdit) {
+      endAnnotEdit(e.type !== "pointerup");
+      canvas.style.cursor = "";
+      return;
+    }
     // Finish an annotation drag before the marker/pen paths below can claim it.
     if (state.annotDrag) {
       const norm = normPointFromEvent(eventPoint(e));
@@ -3759,6 +4532,19 @@ function bindCanvas() {
   canvas.addEventListener("dblclick", (e) => {
     e.preventDefault();
     if (state.draft) finishDraft();
+    // Double-click a text or stamp opens the inline editor right where the
+    // words sit, instead of asking for the value in a separate dialog.
+    if (state.tool !== "select") return;
+    const raw = eventPoint(e);
+    const norm = normPointFromEvent(raw);
+    if (!norm) return;
+    const hit = findAnnotationAt(norm);
+    if (!hit) return;
+    if (hit.type !== "text" && hit.type !== "stamp") return;
+    state.selectedAnnotId = hit.id;
+    state.selectedId = null;
+    drawOverlay();
+    openInlineEditor(hit);
   });
   // ---- ปากกาลอยเหนือจอ (Apple Pencil 2 / M-Pencil): ปัดขึ้น-ลงเพื่อซูม ----
   ["pointerenter", "pointermove", "pointerdown"].forEach(type => {
@@ -3859,6 +4645,10 @@ function bindKeyboard() {
       state.draft = null; state.calib = null; state.aiZone = null;
       // cancel a shape that is still being dragged
       if (state.annotDrag) { state.annotDrag = null; state.annotDraft = null; }
+      // cancel an in-flight move/resize/rotate, restoring the starting values
+      if (state.annotEdit) endAnnotEdit(true);
+      // Esc also clears a finished selection
+      else if (state.selectedAnnotId) { state.selectedAnnotId = null; syncAnnotPanelToSelection(); drawOverlay(); }
       if (state.ai.mode) { state.ai.mode = null; closeAiBar(); }
       drawOverlay();
     }
@@ -3872,6 +4662,25 @@ function bindKeyboard() {
       syncTagButtons(); persistTagVisibility(); drawOverlay();
     }
     if (lower === "o") toggleOrtho();
+    // Nudge the selected annotation with the arrow keys: one screen pixel per
+    // press, ten with Shift. The undo step is pushed once per key press.
+    if (/^Arrow/.test(key) && state.selectedAnnotId && state.tool === "select") {
+      const a = selectedAnnotation();
+      if (a) {
+        e.preventDefault();
+        pushUndo();
+        const stepX = pxToNormX(e.shiftKey ? 10 : 1);
+        const stepY = pxToNormY(e.shiftKey ? 10 : 1);
+        const dx = key === "ArrowLeft" ? -stepX : key === "ArrowRight" ? stepX : 0;
+        const dy = key === "ArrowUp" ? -stepY : key === "ArrowDown" ? stepY : 0;
+        nudgeAnnotation(a, dx, dy);
+        afterChange();
+        drawOverlay();
+        syncAnnotPanelToSelection();
+      }
+      return;
+    }
+    if (lower === "v" && !state.annotEdit) setTool("select");
     if (key === "PageUp") { e.preventDefault(); setPage(pageNumber() - 1); }
     if (key === "PageDown") { e.preventDefault(); setPage(pageNumber() + 1); }
     // ปากกา/คีย์บอร์ด: ถอยจุดล่าสุด, ปัดจอด้วย Space, ซูมหยาบ
@@ -4043,6 +4852,22 @@ function updateInspector() {
       $("inputCountMarkerRotation").value = item.rotation || 0;
       $("countMarkerRotationValue").textContent = `${item.rotation || 0}°`;
       $("countMarkerSummary").textContent = `${shapeLabel(item.shape)} • ${item.rotation || 0}°`;
+    }
+  }
+  const riserEditor = $("riserEditor");
+  if (riserEditor) {
+    riserEditor.classList.toggle("hidden", item.type !== "riser");
+    if (item.type === "riser") {
+      $("inputRiserRotation").value = item.rotation || 0;
+      $("riserRotationValue").textContent = `${item.rotation || 0}°`;
+    }
+  }
+  const sizeEditor = $("selectedMarkerSizeEditor");
+  if (sizeEditor) {
+    sizeEditor.classList.toggle("hidden", !["count", "riser"].includes(item.type));
+    if (["count", "riser"].includes(item.type)) {
+      $("inputSelectedMarkerSize").value = String(markerRadius(item));
+      $("selectedMarkerSizeValue").textContent = `${markerRadius(item)}px`;
     }
   }
   const areaEditor = $("selectedItemAreaEditor");
@@ -4315,7 +5140,11 @@ async function buildMarkedPdfFiles() {
     const maxN = Math.min(pages.length, pdf.pageCount || pages.length);
     const markedPages = [];
     for (let n = 1; n <= maxN; n++) {
-      if (state.project.items.some(i => i.pdfId === pdf.id && Number(i.page) === n)) markedPages.push(n);
+      // A page counts as marked when it carries a marker, an annotation or a
+      // review comment: any layer the export now draws.
+      const hasMarker = state.project.items.some(i => i.pdfId === pdf.id && Number(i.page) === n);
+      const hasAnnot = state.project.annotations.some(a => a.pdfId === pdf.id && Number(a.page) === n);
+      if (hasMarker || hasAnnot) markedPages.push(n);
     }
     if (!markedPages.length) continue;
     const pdfjsDoc = await getPdfDoc(pdf);
@@ -4331,7 +5160,10 @@ async function buildMarkedPdfFiles() {
       canvas.width = Math.round(vp.width * overlayScale);
       canvas.height = Math.round(vp.height * overlayScale);
       const ctx = canvas.getContext("2d");
-      drawItemsToContext(ctx, items, vp.width, vp.height, overlayScale);
+      // Comments load lazily for the page on screen; the export needs its own
+      // page loaded or the callouts would be missing from the sheet.
+      await loadPageComments(pdf.id, n);
+      drawItemsToContext(ctx, items, vp.width, vp.height, overlayScale, { pdfId: pdf.id, page: n });
       const png = await new Promise(res => canvas.toBlob(res, "image/png"));
       const pngBytes = new Uint8Array(await png.arrayBuffer());
       const img = await outDoc.embedPng(pngBytes);
@@ -4362,59 +5194,52 @@ async function exportOverlayPdf() {
     showToast("Export PDF ไม่สำเร็จ: " + e.message, "error");
   }
 }
-function drawItemsToContext(ctx, items, w, h, scale) {
+// One renderer for both the screen and the exported PDF.
+//
+// These used to be two separate drawing routines: drawOverlayNow for the
+// screen and drawItemsToContext for the PDF. The export copy drifted, and in
+// the end it only drew markers, so annotations and review comments were
+// missing from every exported sheet. Both paths now call this function, so a
+// change here shows up in the PDF automatically.
+//
+// ctx       target 2d context
+// reg       visible page region in page pixels
+// opts.scale raster scale of the target (export uses 2-3x)
+// opts.includeComments draw PDF review remarks
+function drawPageLayers(ctx, reg, opts = {}) {
+  const includeComments = opts.includeComments !== false;
+  ctx.save();
+  ctx.textBaseline = "middle";
+  const items = opts.items || pageItems();
+  for (const item of items) {
+    if (opts.cull !== false && !itemInRegion(item, reg)) continue;
+    drawMarkerItem(ctx, item, opts.showSelection === true);
+  }
+  ctx.restore();
+  // Markup goes above the counted markers, exactly as on screen.
+  drawAnnotations(ctx, reg, { cull: opts.cull !== false, page: opts.page });
+  if (includeComments) {
+    drawComments(ctx, reg, { cull: opts.cull !== false, pdfId: opts.pdfId, page: opts.page });
+  }
+}
+function drawItemsToContext(ctx, items, w, h, scale, pageOpts = {}) {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const oldW = state.baseW, oldH = state.baseH;
+  const oldW = state.baseW, oldH = state.baseH, oldPdf = state.project.activePdfId;
   state.baseW = w; state.baseH = h;
-  const r = clamp(Number(state.markerSize) || 9, 4, 40);
-  for (const item of items) {
-    if (item.type === "count" && state.showCountTags !== false) {
-      const p = toBase(item.x, item.y);
-      ctx.beginPath();
-      ctx.fillStyle = hexA(item.color || "#ef4444", 0.42);
-      ctx.strokeStyle = item.color || "#ef4444";
-      ctx.lineWidth = 1.8;
-      shapePath(ctx, p.x, p.y, r, item.shape || "circle", item.rotation || 0);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#fff";
-      ctx.font = "700 9px Inter, sans-serif";
-      ctx.textAlign = "center";
-      if ((item.qty || 1) > 1) ctx.fillText(`x${item.qty}`, p.x, p.y + 0.5);
-      ctx.textAlign = "left";
-      labelBox(ctx, p.x, p.y - r - 3, (item.qty || 1) > 1 ? `×${item.qty}` : "");
-    } else if (item.points) {
-      ctx.save();
-      ctx.strokeStyle = item.color || "#ef4444";
-      ctx.lineWidth = item.type === "rack" ? 2 : 0.9;
-      ctx.beginPath();
-      item.points.forEach((pt, i) => {
-        const p = toBase(pt.x, pt.y);
-        i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
-      });
-      ctx.stroke();
-      ctx.restore();
-      const mid = item.points[Math.floor(item.points.length / 2)];
-      const m = toBase(mid.x, mid.y);
-      labelBox(ctx, m.x, m.y - 6, item.type === "wire" ? wireMethodLabel(item) : rackLabel(item));
-    } else if (item.type === "riser") {
-      const p = toBase(item.x, item.y);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = hexA(item.color || "#ef4444", 0.35);
-      ctx.strokeStyle = item.color || "#ef4444";
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#fff";
-      ctx.font = "700 11px Inter, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(item.dir === "↓" ? "↓" : "↑", p.x, p.y + 0.5);
-      ctx.textAlign = "left";
-      labelBox(ctx, p.x, p.y - r - 3, wireMethodLabel(item));
-    }
+  try {
+    // With baseW/baseH set to the page size, a full-page region drawn at the
+    // page grid is exactly the on-screen result, just at higher resolution.
+    const reg = { x0: 0, y0: 0, w, h, s: 1, sharp: true };
+    drawPageLayers(ctx, reg, {
+      items, cull: false, showSelection: false, includeComments: true,
+      pdfId: pageOpts.pdfId, page: pageOpts.page
+    });
+  } finally {
+    state.baseW = oldW; state.baseH = oldH;
+    state.project.activePdfId = oldPdf;
   }
-  state.baseW = oldW; state.baseH = oldH;
 }
-
 /* ------------------------------------------------------------------ *
  * 13. Project files (.hiroisho.json)
  * ------------------------------------------------------------------ */
@@ -5686,23 +6511,96 @@ function bindUI() {
     b.addEventListener("click", () => setTool(b.dataset.annotTool));
   });
   syncAnnotSettingsInputs();
-  const applyAnnotStyle = (patch) => {
-    state.annotStyle = { ...annotStyle(), ...patch };
-    writeJSON("hiroisho_annot_style", state.annotStyle);
+  // Two-way binding: with nothing selected every control edits the style for
+  // the next shape; with a selection it edits that shape and creates one undo
+  // step per gesture, not one per pixel of slider travel.
+  const applyAnnotStyle = (patch, target) => {
+    const sel = target || selectedAnnotation();
+    if (sel) {
+      for (const k of Object.keys(patch)) sel[k] = patch[k];
+      sel.updatedAt = Date.now();
+      afterChange();
+      drawOverlay();
+      refreshAnnotList();
+    } else {
+      state.annotStyle = { ...annotStyle(), ...patch };
+      writeJSON("hiroisho_annot_style", state.annotStyle);
+    }
   };
-  $("inputAnnotColor")?.addEventListener("input", (e) => {
-    applyAnnotStyle({ color: e.target.value });
-    // recolour the annotation the user just selected, so the picker does
-    // something visible instead of only affecting the next stroke
-    const sel = (state.project.annotations || []).find(a => a.id === state.selectedAnnotId);
-    if (sel) { pushUndo(); sel.color = e.target.value; sel.updatedAt = Date.now(); afterChange(); drawOverlay(); }
+  // A single undo step per continuous slider drag. The step is pushed on the
+  // first input of the gesture and not again until pointerup/blur.
+  let styleGestureOpen = false;
+  const styleGestureStart = () => {
+    if (!selectedAnnotation()) return;
+    if (styleGestureOpen) return;
+    styleGestureOpen = true;
+    pushUndo();
+  };
+  const styleGestureEnd = () => { styleGestureOpen = false; };
+  const bindStyleControl = (id, event, read, cycle = false) => {
+    const el = $(id);
+    if (!el) return;
+    // discrete controls push their own step; ranges and colour pickers use the
+    // gesture guard so dragging produces exactly one undo entry
+    if (cycle) {
+      el.addEventListener(event, (e) => {
+        const sel = selectedAnnotation();
+        if (sel) pushUndo();
+        applyAnnotStyle(read(e), sel);
+      });
+    } else {
+      el.addEventListener("pointerdown", styleGestureStart);
+      el.addEventListener("focus", styleGestureStart);
+      el.addEventListener(event, (e) => {
+        styleGestureStart();
+        applyAnnotStyle(read(e));
+      });
+      el.addEventListener("pointerup", styleGestureEnd);
+      el.addEventListener("change", styleGestureEnd);
+      el.addEventListener("blur", styleGestureEnd);
+    }
+  };
+  bindStyleControl("inputAnnotColor", "input", (e) => ({ color: e.target.value }));
+  bindStyleControl("inputAnnotOpacity", "input", (e) => ({ opacity: clamp(Number(e.target.value) / 100, 0.1, 1) }));
+  bindStyleControl("inputAnnotWidth", "input", (e) => ({ strokeWidth: Number(e.target.value) }));
+  bindStyleControl("inputAnnotFontSize", "input", (e) => ({ fontSize: Number(e.target.value) }));
+  bindStyleControl("selectAnnotFont", "change", (e) => ({ fontFamily: e.target.value }), true);
+  bindStyleControl("inputArrowStart", "change", (e) => ({ arrowStart: e.target.checked }), true);
+  bindStyleControl("inputArrowEnd", "change", (e) => ({ arrowEnd: e.target.checked }), true);
+  bindStyleControl("selectAnnotDash", "change", (e) => ({ dash: e.target.value }), true);
+  bindStyleControl("inputAnnotFill", "input", (e) => ({ fill: e.target.value, fillColor: e.target.value }));
+  bindStyleControl("inputAnnotFillOpacity", "input", (e) => ({ fillOpacity: clamp(Number(e.target.value) / 100, 0.02, 1) }));
+  $("inputAnnotBold")?.addEventListener("change", (e) => {
+    const sel = selectedAnnotation();
+    if (sel) pushUndo();
+    applyAnnotStyle({ bold: e.target.checked }, sel);
   });
-  $("inputAnnotOpacity")?.addEventListener("input", (e) => applyAnnotStyle({ opacity: clamp(Number(e.target.value) / 100, 0.1, 1) }));
-  $("inputAnnotWidth")?.addEventListener("input", (e) => applyAnnotStyle({ strokeWidth: Number(e.target.value) }));
-  $("inputAnnotFontSize")?.addEventListener("input", (e) => applyAnnotStyle({ fontSize: Number(e.target.value) }));
-  $("selectAnnotFont")?.addEventListener("change", (e) => applyAnnotStyle({ fontFamily: e.target.value }));
-  $("inputArrowStart")?.addEventListener("change", (e) => applyAnnotStyle({ arrowStart: e.target.checked }));
-  $("inputArrowEnd")?.addEventListener("change", (e) => applyAnnotStyle({ arrowEnd: e.target.checked }));
+  $("inputAnnotItalic")?.addEventListener("change", (e) => {
+    const sel = selectedAnnotation();
+    if (sel) pushUndo();
+    applyAnnotStyle({ italic: e.target.checked }, sel);
+  });
+  $("inputAnnotUnderlineText")?.addEventListener("change", (e) => {
+    const sel = selectedAnnotation();
+    if (sel) pushUndo();
+    applyAnnotStyle({ underlineText: e.target.checked }, sel);
+  });
+  $("inputAnnotRotation")?.addEventListener("input", (e) => {
+    const sel = selectedAnnotation();
+    if (!sel) return;
+    styleGestureStart();
+    sel.rotation = Number(e.target.value);
+    sel.updatedAt = Date.now();
+    afterChange();
+    drawOverlay();
+  });
+  $("inputAnnotRotation")?.addEventListener("pointerdown", styleGestureStart);
+  $("inputAnnotRotation")?.addEventListener("pointerup", styleGestureEnd);
+  $("btnAnnotDelete")?.addEventListener("click", () => {
+    if (!state.selectedAnnotId) { showToast("ยังไม่ได้เลือกหมายเหตุ", "info"); return; }
+    if (removeAnnotation(state.selectedAnnotId)) showToast("ลบหมายเหตุแล้ว", "success");
+    syncAnnotPanelToSelection();
+  });
   $("inputPressure")?.addEventListener("change", (e) => applyAnnotStyle({ pressure: e.target.checked }));
   $("inputStampDate")?.addEventListener("change", (e) => applyAnnotStyle({ stampDate: e.target.checked }));
   // Choosing a stamp kind also sets its colour, so the choice reads at a glance.
@@ -5885,15 +6783,33 @@ function bindUI() {
   $("btnToggleTagRack")?.addEventListener("click", () => toggleTag("rack"));
   if ($("inputMarkerSize")) $("inputMarkerSize").value = String(state.markerSize || 9);
   if ($("inputTagSize")) $("inputTagSize").value = String(state.tagSize || 10);
+  if ($("selectPenSize")) $("selectPenSize").value = String(nearestPen(state.markerSize || 9));
   $("inputMarkerSize")?.addEventListener("input", (e) => {
-    state.markerSize = clamp(Number(e.target.value) || 9, 4, 40);
+    state.markerSize = clamp(Number(e.target.value) || 9, MARKER_MIN_PX, MARKER_MAX_PX);
     localStorage.setItem("hiroisho_marker_size", String(state.markerSize));
     drawOverlay();
   });
   $("inputTagSize")?.addEventListener("input", (e) => {
-    state.tagSize = clamp(Number(e.target.value) || 10, 6, 48);
+    state.tagSize = clamp(Number(e.target.value) || 10, TAG_MIN_PX, TAG_MAX_PX);
     localStorage.setItem("hiroisho_tag_size", String(state.tagSize));
     drawOverlay();
+  });
+  // One pen choice moves the marker, the tag text and the line weight together,
+  // which is how a draughtsman thinks about line weight. The detail sliders stay
+  // for fine tuning.
+  $("selectPenSize")?.addEventListener("change", (e) => {
+    applyPenSize(Number(e.target.value));
+  });
+  // Each selected point can carry its own size, so a dense area can be small
+  // while the rest stays readable.
+  $("inputSelectedMarkerSize")?.addEventListener("input", (e) => {
+    const item = selectedItem();
+    if (!item || !["count", "riser"].includes(item.type)) return;
+    item.markerSize = clamp(Number(e.target.value) || markerRadius(item), MARKER_MIN_PX, MARKER_MAX_PX);
+    $("selectedMarkerSizeValue").textContent = `${item.markerSize}px`;
+    item.updatedAt = Date.now();
+    drawOverlay();
+    afterChange();
   });
 
   // count panel
@@ -5909,6 +6825,15 @@ function bindUI() {
 
   // inspector
   $("btnDeleteSelectedItem")?.addEventListener("click", deleteSelected);
+  $("inputRiserRotation")?.addEventListener("input", (e) => {
+    const item = selectedItem();
+    if (!item || item.type !== "riser") return;
+    item.rotation = Number(e.target.value) || 0;
+    $("riserRotationValue").textContent = `${item.rotation}°`;
+    item.updatedAt = Date.now();
+    drawOverlay();
+    afterChange();
+  });
   $("inputCountMarkerRotation")?.addEventListener("input", (e) => {
     const item = selectedItem();
     if (!item || item.type !== "count") return;
@@ -6415,9 +7340,16 @@ async function boot() {
     annot: { addAnnotation, removeAnnotation, makeAnnotation, annotationsForPage,
              findAnnotationAt, drawAnnotations, setTool, isAnnotTool,
              eraseAnnotationAt, simplifyPath, stampDateText, freehandLengthPx,
+             annotationHandles, handleAtScreenPoint, selectedAnnotation, annotationHit,
+             beginAnnotMove, updateAnnotMove, beginAnnotResize, updateAnnotResize,
+             beginAnnotRotate, updateAnnotRotate, endAnnotEdit, nudgeAnnotation,
+             openInlineEditor, syncAnnotPanelToSelection, annotToLocal, annotToWorld,
              buildAnnotationsExport, validateAnnotationsFile, applyAnnotationsImport,
              downloadAnnotations, readAnnotationsFile, renderAnnotList },
     undo, redo, pushUndo, applySnapshot, snapshotItems, persistProject,
+    setTool,
+    buildMarkedPdfFiles, drawItemsToContext, drawPageLayers,
+    applyPenSize, strokeWidthFor, penScale,
     togglePdfComments() {
       state.showPdfComments = state.showPdfComments === false;
       writeJSON("hiroisho_pdf_comments", state.showPdfComments);

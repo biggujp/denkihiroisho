@@ -301,11 +301,20 @@
           <button type="button" id="btnToggleTagRack" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กราง CR/RW (คีย์ลัด: R)">ราง CR/RW</button>
         </div>
         <div class="grid grid-cols-2 gap-2 pt-1">
-          <label class="block text-[10px] text-slate-400">ขนาดจุดนับ
-            <input type="range" id="inputMarkerSize" min="4" max="40" step="1" value="9" class="w-full accent-amber-500" />
+          <label class="block text-[10px] text-slate-400">ขนาดหัวปากกา (เส้น/จุด/แท็ก)
+            <select id="selectPenSize" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+              <option value="0.1">0.1 (บางมาก)</option>
+              <option value="0.3">0.3 (บาง)</option>
+              <option value="0.5" selected>0.5 (มาตรฐาน)</option>
+              <option value="0.7">0.7 (หนา)</option>
+              <option value="1.0">1.0 (หนามาก)</option>
+            </select>
+          </label>
+          <label class="block text-[10px] text-slate-400">ขนาดจุดนับ/จุดสายไฟ
+            <input type="range" id="inputMarkerSize" min="1" max="40" step="0.5" value="9" class="w-full accent-amber-500" />
           </label>
           <label class="block text-[10px] text-slate-400">ขนาดแท็ก
-            <input type="range" id="inputTagSize" min="6" max="48" step="1" value="10" class="w-full accent-rose-500" />
+            <input type="range" id="inputTagSize" min="4" max="48" step="0.5" value="10" class="w-full accent-rose-500" />
           </label>
         </div>
       </div>
@@ -314,10 +323,18 @@
       <div id="panelAnnotSettings" class="hidden p-2.5 border-b border-slate-800 space-y-2">
         <div class="flex items-center justify-between">
           <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="pen-line" class="w-4 h-4"></i> ตั้งค่าหมายเหตุ</span>
-          <button id="btnClearPageAnnots" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุทั้งหมดในหน้านี้">
-            ลบทั้งหน้า
-          </button>
+          <div class="flex items-center gap-1">
+            <button id="btnAnnotDelete" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุที่เลือก (Delete)">
+              ลบที่เลือก
+            </button>
+            <button id="btnClearPageAnnots" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุทั้งหมดในหน้านี้">
+              ลบทั้งหน้า
+            </button>
+          </div>
         </div>
+        <div id="annotSelectionBadge" class="text-[10px] text-slate-500">ยังไม่ได้เลือก — ค่านี้ใช้กับชิ้นใหม่</div>
+        <div id="annotSelectedFields" class="hidden space-y-2"></div>
+        <div id="annotStyleFields" class="space-y-2">
         <div class="grid grid-cols-2 gap-2">
           <label class="block text-[10px] text-slate-400">สี
             <input type="color" id="inputAnnotColor" value="#ef4444" class="w-full h-7 rounded bg-slate-900 border border-slate-700" />
@@ -339,6 +356,32 @@
             <option value="'Noto Sans JP', Inter, sans-serif">Noto Sans JP</option>
           </select>
         </label>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block text-[10px] text-slate-400">รูปแบบเส้น
+            <select id="selectAnnotDash" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+              <option value="solid">ทึบ</option>
+              <option value="dashed">เส้นประ</option>
+              <option value="dotted">จุด</option>
+            </select>
+          </label>
+          <label class="block text-[10px] text-slate-400">สีพื้นใน
+            <input type="color" id="inputAnnotFill" value="#facc15" class="w-full h-7 rounded bg-slate-900 border border-slate-700" />
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block text-[10px] text-slate-400">ความทึบของสีพื้น
+            <input type="range" id="inputAnnotFillOpacity" min="2" max="100" step="1" value="22" class="w-full accent-amber-500" />
+          </label>
+          <label class="block text-[10px] text-slate-400">หมุน <span id="annotRotValue" class="text-slate-500">0°</span>
+            <input type="range" id="inputAnnotRotation" min="-180" max="180" step="1" value="0" class="w-full accent-sky-500" />
+          </label>
+        </div>
+        <div class="flex items-center gap-3 text-[11px] text-slate-300">
+          <label class="flex items-center gap-1"><input type="checkbox" id="inputAnnotBold" class="accent-amber-500" /><b>B</b></label>
+          <label class="flex items-center gap-1"><input type="checkbox" id="inputAnnotItalic" class="accent-amber-500" /><i>I</i></label>
+          <label class="flex items-center gap-1"><input type="checkbox" id="inputAnnotUnderlineText" class="accent-amber-500" /><u>U</u></label>
+        </div>
+        </div>
 
         <!-- Arrow head options (US-08) -->
         <div id="annotArrowOpts" class="hidden grid grid-cols-2 gap-2">
@@ -625,6 +668,21 @@
           </div>
           <input type="range" id="inputCountMarkerRotation" min="0" max="359" step="1" value="0" class="w-full accent-amber-400" />
           <div class="text-[9.5px] text-slate-400">หรือลากจุดหมุนสีเหลืองเหนือจุดนับบนแบบ</div>
+        </div>
+        <div id="riserEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-bold text-amber-200">หมุนจุดแนวดิ่ง (๐-๓๕๙°):</span>
+            <span id="riserRotationValue" class="text-[10px] font-mono text-amber-300">0°</span>
+          </div>
+          <input type="range" id="inputRiserRotation" min="0" max="359" step="1" value="0" class="w-full accent-amber-400" />
+          <div class="text-[9.5px] text-slate-400">หรือลากจุดหมุนสีเหลืองเหนือจุดแนวดิ่งบนแบบ</div>
+        </div>
+        <div id="selectedMarkerSizeEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-bold text-amber-200">ขนาดของจุดนี้:</span>
+            <span id="selectedMarkerSizeValue" class="text-[10px] font-mono text-amber-300">9px</span>
+          </div>
+          <input type="range" id="inputSelectedMarkerSize" min="1" max="40" step="0.5" value="9" class="w-full accent-amber-400" />
         </div>
         <div id="selectedItemAreaEditor" class="pt-1.5 border-t border-amber-500/25 space-y-1">
           <div class="text-[10px] font-bold text-emerald-300">แก้ไข ระบบ / อาคาร / ชั้น / พื้นที่ ของรายการนี้:</div>
