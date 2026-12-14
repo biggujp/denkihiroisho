@@ -1033,6 +1033,12 @@ async function renderPdfPage(refit = false) {
   rebuildPdfSelect();
   syncScaleSelect();
   updatePageFloorHint();
+  // pdf.js forbids two renders on the same canvas. Cancel the old render first,
+  // otherwise the page stays blank and Chrome stalls.
+  if (state.pdfRenderTask) {
+    try { state.pdfRenderTask.cancel(); } catch (_) {}
+    state.pdfRenderTask = null;
+  }
   try {
     await loadPdfFromIdbIfNeeded(pdf);
     const doc = await getPdfDoc(pdf);
@@ -1059,7 +1065,16 @@ async function renderPdfPage(refit = false) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, w, h);
-    await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: rs }) }).promise;
+    const task = page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: rs }) });
+    state.pdfRenderTask = task;
+    try {
+      await task.promise;
+    } catch (err) {
+      // A newer render took over this canvas: leave the drawing to it.
+      if (err?.name === "RenderingCancelledException") { state.pdfRenderTask = null; return; }
+      throw err;
+    }
+    state.pdfRenderTask = null;
     prompt?.classList.add("hidden");
     layer?.classList.remove("hidden");
     const key = `${pdf.id}:${state.project.activePage}`;
@@ -1073,6 +1088,7 @@ async function renderPdfPage(refit = false) {
     refreshPageItemsList();
     updateInspector();
   } catch (e) {
+    state.pdfRenderTask = null;
     console.error(e);
     showToast(`แสดงแบบแปลนไม่สำเร็จ: ${e.message}`, "error");
   }
@@ -1088,7 +1104,16 @@ function fitToScreen() {
   state.panY = (ws.clientHeight - state.baseH * state.zoom) / 2;
   applyTransform();
 }
+// Apply pan/zoom once per animation frame (pan fires a pointermove per pixel).
+let transformTimer = 0;
 function applyTransform() {
+  if (transformTimer) return;
+  transformTimer = setTimeout(() => {
+    transformTimer = 0;
+    applyTransformNow();
+  }, 16);
+}
+function applyTransformNow() {
   const layer = $("canvasTransformLayer");
   if (layer) {
     layer.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
@@ -1209,6 +1234,7 @@ function shapePath(ctx, x, y, r, shape, rotation = 0) {
 }
 // Tag label: red text, thin (like a 0.5 pen), no border and no background.
 // Drawn centered horizontally, sitting just above the anchor point.
+const labelWidthCache = new Map();
 function labelBox(ctx, cx, cy, text) {
   if (!text) return 0;
   const size = clamp(Number(state.tagSize) || 10, 6, 48);
@@ -1219,7 +1245,14 @@ function labelBox(ctx, cx, cy, text) {
   ctx.textAlign = "center";
   ctx.textBaseline = "bottom";
   ctx.fillText(text, cx, cy);
-  const w = ctx.measureText(text).width;
+  // Text measuring is slow; the same tag text repeats on every frame.
+  const key = `${size}|${text}`;
+  let w = labelWidthCache.get(key);
+  if (w === undefined) {
+    w = ctx.measureText(text).width;
+    if (labelWidthCache.size > 500) labelWidthCache.clear();
+    labelWidthCache.set(key, w);
+  }
   ctx.restore();
   return w;
 }
@@ -1249,7 +1282,19 @@ function rackLabel(item) {
   const fit = code && item.fittingQty ? `「${code}x${item.fittingQty}」` : "";
   return `水平${formatMeters(item.meters)}${fit}`;
 }
+// Draw at most once per animation frame: pointermove can fire many times per
+// frame, and a full redraw for each event makes the page stutter.
+let overlayTimer = 0;
 function drawOverlay() {
+  if (overlayTimer) return;
+  // ~60 fps. A timer is used instead of requestAnimationFrame because a
+  // background tab pauses rAF, which would block every later redraw.
+  overlayTimer = setTimeout(() => {
+    overlayTimer = 0;
+    drawOverlayNow();
+  }, 16);
+}
+function drawOverlayNow() {
   const canvas = $("overlayRenderCanvas");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
@@ -2161,7 +2206,8 @@ function bindCanvas() {
       return;
     }
     if (state.drag) updateDrag(pt);
-    else if (state.draft) drawOverlay();
+    else if (state.draft) { drawOverlay(); }
+
     else if (penModeActive() && (isPenPointer(e) || e.pointerType === "mouse")) drawOverlay();
     if (state.aiZone) {
       state.aiZone.x2 = pt.x;
@@ -2451,8 +2497,13 @@ function updateInspector() {
   const box = $("selectedItemInspector");
   if (!box) return;
   const item = selectedItem();
-  if (!item) { box.classList.add("hidden"); return; }
+  if (!item) { box.classList.add("hidden"); box.__sig = ""; return; }
   box.classList.remove("hidden");
+  // During a drag this runs on every pointermove. Rebuild the panel only when
+  // the selected item really changed.
+  const sig = JSON.stringify(item);
+  if (box.__sig === sig) return;
+  box.__sig = sig;
   const details = $("selectedItemDetails");
   if (details) {
     if (item.type === "count") {

@@ -6,6 +6,13 @@ body {
   font-family: "ＭＳ ゴシック", "MS Gothic", "Osaka-Mono", monospace;
 }
 
+/* Keep pan/zoom on the GPU so large PDF pages do not repaint on every move. */
+#canvasTransformLayer {
+  will-change: transform;
+  backface-visibility: hidden;
+  transform-style: flat;
+}
+
 #canvasWorkspace {
   touch-action: none;
   user-select: none;
