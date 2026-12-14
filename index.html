@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261214k" />
+  <link rel="stylesheet" href="style.css?v=20261214perf" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#020617" />
 </head>
@@ -197,12 +197,10 @@
 
         <div class="flex items-center justify-between gap-1">
           <span class="text-[11px] text-slate-400" title="ความละเอียดของภาพแบบบนจอ">ความคมชัดแบบ</span>
-          <select id="selectPdfRenderScale" class="bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-sky-300 font-bold" title="2x = ค่ามาตรฐานเดิม · เพิ่มเป็น 3x/4x เพื่อให้เส้นและตัวหนังสือคมขึ้น">
-            <option value="1">1x ต้นฉบับ</option>
-            <option value="1.5">1.5x</option>
-            <option value="2" selected>2x มาตรฐาน</option>
-            <option value="3">3x คมชัด</option>
-            <option value="4">4x คมชัดสูง</option>
+          <select id="selectPdfRenderScale" class="bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-sky-300 font-bold" title="1x = วาดเท่าพิกเซลจอ (ลื่นที่สุด) · 2x = วาดละเอียดเป็นสองเท่า (คมขึ้นแต่กินแรงเครื่อง)">
+            <option value="1">1x ลื่นสุด</option>
+            <option value="1.5" selected>1.5x สมดุล</option>
+            <option value="2">2x คมชัดสูง</option>
           </select>
         </div>
       </div>
@@ -515,7 +513,7 @@
       </div>
 
       <!-- Transform Layer for PDF + Overlay Canvas -->
-      <div id="canvasTransformLayer" class="hidden absolute top-0 left-0 origin-top-left shadow-2xl">
+      <div id="canvasTransformLayer" class="hidden absolute top-0 left-0 origin-top-left">
         <canvas id="pdfRenderCanvas" class="block bg-white"></canvas>
         <canvas id="overlayRenderCanvas" class="absolute top-0 left-0 pointer-events-none"></canvas>
       </div>
@@ -1493,6 +1491,6 @@
   <div id="toastNotification" class="hidden fixed top-14 right-4 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-white shadow-2xl"></div>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261214q"></script>
+  <script type="module" src="script.js?v=20261214perf1"></script>
 </body>
 </html>

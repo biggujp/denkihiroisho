@@ -215,7 +215,11 @@ const state = {
   baseW: 0,
   baseH: 0,
   fittedFor: null,
-  renderScale: Number(localStorage.getItem("hiroisho_pdf_render_scale")) || 2,
+  // 1 = exactly screen pixels (fastest), 2 = supersampled (crisper, heavier)
+  renderScale: clamp(Number(localStorage.getItem("hiroisho_pdf_render_scale")) || 1.5, 1, 2),
+  // Which slice of the sheet is currently rasterised, see viewRegion().
+  viewRegion: null,
+  pdfRenderTask: null,
 
   project: freshProject(),
   pdfDocs: new Map(),
@@ -1037,34 +1041,266 @@ async function addPdfFiles(fileList, { revision = false } = {}) {
   await renderPdfPage(true);
   renderAll();
 }
-// A canvas of tens of millions of pixels makes Chrome re-raster for seconds,
-// which shows up as "Page Unresponsive". Keep both canvases under this budget.
-const MAX_CANVAS_PIXELS = 20e6;
-// The overlay is redrawn on every pointer move, so it must stay small: a
-// 3000x4000+ canvas costs about a second to paint after each change.
-const MAX_OVERLAY_PIXELS = 8e6;
-function scaleForPixels(w, h, rs, maxPx) {
-  if (!w || !h) return rs;
-  const px = w * h * rs * rs;
-  if (px <= maxPx) return rs;
-  return Math.max(0.4, Math.sqrt(maxPx / (w * h)));
+/* ------------------------------------------------------------------ *
+ * View-window rendering
+ *
+ * Earlier builds rasterised the whole PDF page (and the whole overlay)
+ * into one giant canvas and let CSS scale it. An A1 drawing at 2x is
+ * 40-60 million pixels, so Chrome had to re-raster that giant bitmap on
+ * every pan and zoom step: the page froze for a second or more and
+ * showed "Page Unresponsive".
+ *
+ * Now only the part of the page that is on screen is rasterised, at
+ * roughly one screen worth of pixels. Panning just translates a small
+ * layer, zooming stays smooth, and the drawing is re-rendered crisply
+ * for the new view whenever the user stops moving. The overlay canvas
+ * uses the same window, so its fill cost is one screen too instead of
+ * the whole sheet.
+ * ------------------------------------------------------------------ */
+const MAX_CANVAS_PIXELS = 9e6;   // hard budget for one canvas
+const MAX_CANVAS_DIM = 4096;     // keeps every canvas GPU/texture friendly
+const VIEW_PAD = 0.35;           // extra page area rendered around the view
+// Rendering detail is capped at what the screen can actually show: past that
+// the extra pixels are invisible but still cost real time to draw. A retina
+// screen plus the 2x quality setting already reaches this ceiling.
+const MAX_DETAIL = 2.5;
+const MIN_DETAIL = 1;      // never cheaper than 1:1 page pixels
+// First pass shown as soon as possible: roughly one screen of pixels, so a
+// large sheet opens in a fraction of the time. A sharp pass follows once the
+// user stops moving.
+const COARSE_PIXELS = 2.2e6;
+const COARSE_DIM = 2048;
+// A window that is already sharper than this (device pixels per page pixel)
+// does not need re-drawing when the user zooms out or pans a little.
+const DETAIL_SLACK = 0.15;
+const MIN_REGION_PX = 4;         // ignore slivers when the page is almost off view
+
+let viewBuf = null;              // reusable offscreen canvas for the PDF page
+let viewRenderTimer = 0;
+let viewRendering = false;
+let viewRenderAgain = false;
+
+function renderQuality() {
+  return clamp(Number(state.renderScale) || 1.5, 1, 2);
 }
-function effectiveRenderScale(w, h) {
-  return scaleForPixels(w, h, clamp(Number(state.renderScale) || 2, 1, 4), MAX_CANVAS_PIXELS);
+function deviceScale() {
+  return clamp(window.devicePixelRatio || 1, 1, 2.5);
 }
-function overlayRenderScale(w, h) {
-  return scaleForPixels(w, h, effectiveRenderScale(w, h), MAX_OVERLAY_PIXELS);
+// Visible part of the page, in PDF page pixels, padded a little so small
+// pans do not need a new render.
+function viewRegion() {
+  const ws = $("canvasWorkspace");
+  const W = state.baseW, H = state.baseH;
+  const z = state.zoom || 1;
+  if (!ws || !W || !H) return null;
+  const vw = Math.max(1, ws.clientWidth) / z;
+  const vh = Math.max(1, ws.clientHeight) / z;
+  const x0 = -state.panX / z, y0 = -state.panY / z;
+  const px = vw * VIEW_PAD, py = vh * VIEW_PAD;
+  const rx0 = clamp(x0 - px, 0, W);
+  const ry0 = clamp(y0 - py, 0, H);
+  const rx1 = clamp(x0 + vw + px, 0, W);
+  const ry1 = clamp(y0 + vh + py, 0, H);
+  if (rx1 - rx0 < MIN_REGION_PX || ry1 - ry0 < MIN_REGION_PX) return null;
+  return { x0: rx0, y0: ry0, w: rx1 - rx0, h: ry1 - ry0 };
+}
+// Device pixels per page pixel for the current zoom, capped so one canvas
+// never grows past the budget.
+function regionScale(reg) {
+  // Page pixels -> device pixels for this zoom, never finer than MAX_DETAIL.
+  // This is what keeps zooming in cheap: at 400% the window covers a small
+  // slice of the sheet and is drawn at screen sharpness, not at 400%.
+  // Never go below 1:1 either. Drawing a whole A1 sheet at 41% and letting
+  // CSS blow it back up thickens every thin line, which made the zoomed-out
+  // view look bolder than the drawing really is.
+  let s = clamp((state.zoom || 1) * deviceScale() * renderQuality(), MIN_DETAIL, MAX_DETAIL);
+  const dim = Math.max(reg.w, reg.h) * s;
+  if (dim > MAX_CANVAS_DIM) s *= MAX_CANVAS_DIM / dim;
+  const px = reg.w * reg.h * s * s;
+  if (px > MAX_CANVAS_PIXELS) s *= Math.sqrt(MAX_CANVAS_PIXELS / px);
+  return Math.max(0.02, s);
+}
+function viewRect() {
+  const ws = $("canvasWorkspace");
+  const z = state.zoom || 1;
+  if (!ws) return null;
+  const x0 = -state.panX / z, y0 = -state.panY / z;
+  return { x0, y0, x1: x0 + ws.clientWidth / z, y1: y0 + ws.clientHeight / z };
+}
+// True when the bitmap we already have still covers the whole viewport at
+// the right resolution: then panning needs no re-render at all.
+function viewCovered(reg, s) {
+  const cur = state.viewRegion;
+  const v = viewRect();
+  if (!cur || !v) return false;
+  // A window that is sharper than needed still looks fine (Chrome scales the
+  // bitmap down), so zooming out reuses it instead of re-rendering. A window
+  // that is softer than the pass being drawn must not satisfy it, otherwise
+  // the sharp pass would be skipped as "already covered".
+  if (cur.s < s * (1 - DETAIL_SLACK)) return false;
+  if (cur.s > s * (1 + DETAIL_SLACK) * 4) return false;
+  if (s > cur.s * 1.02 && !cur.sharp) return false;
+  // Compare against the page, not the raw viewport: when the sheet is smaller
+  // than the workspace, the viewport extends past the page edges into empty
+  // space that no render can ever cover. Clamping both to the page bounds is
+  // what stops an endless re-render loop at fit zoom.
+  const W = state.baseW, H = state.baseH;
+  const vx0 = Math.max(v.x0, 0), vy0 = Math.max(v.y0, 0);
+  const vx1 = Math.min(v.x1, W), vy1 = Math.min(v.y1, H);
+  if (vx1 <= vx0 || vy1 <= vy0) return true;   // only empty margin in view
+  return vx0 >= cur.x0 - 1 && vy0 >= cur.y0 - 1 &&
+    vx1 <= cur.x0 + cur.w + 1 && vy1 <= cur.y0 + cur.h + 1;
+}
+function syncLayerBox() {
+  const layer = $("canvasTransformLayer");
+  if (!layer || !state.baseW) return;
+  layer.style.width = `${state.baseW}px`;
+  layer.style.height = `${state.baseH}px`;
+  layer.style.background = "#ffffff";
+}
+function interactionActive() {
+  return state.pointers.size > 0 || Boolean(state.drag) || Boolean(state.touchPan) ||
+    Boolean(state.penZoomDrag);
+}
+function scheduleViewRender(delay) {
+  // Always push the render back: while the user is still moving, each pan or
+  // zoom step cancels the pending render, so the page is only re-drawn once
+  // the movement settles instead of mid-gesture (which is what stuttered).
+  cancelViewRenderTimer();
+  const wait = Number.isFinite(delay) ? delay : (interactionActive() ? 260 : 90);
+  viewRenderTimer = setTimeout(() => {
+    viewRenderTimer = 0;
+    if (viewRendering) { viewRenderAgain = true; return; }
+    renderViewNow();
+  }, wait);
+}
+function cancelViewRenderTimer() {
+  if (viewRenderTimer) { clearTimeout(viewRenderTimer); viewRenderTimer = 0; }
+}
+async function renderViewNow() {
+  if (viewRendering) {
+    // A render is running for an older view. Drop it and let the loop below
+    // draw the current one instead of queueing a second full pass.
+    viewRenderAgain = true;
+    if (state.pdfRenderTask) {
+      try { state.pdfRenderTask.cancel(); state.pdfRenderTask = null; } catch (_) {}
+    }
+    return;
+  }
+  viewRendering = true;
+  try {
+    let guard = 0;
+    do {
+      viewRenderAgain = false;
+      await renderViewOnce();
+    } while (viewRenderAgain && ++guard < 4);
+  } catch (e) {
+    if (e?.name !== "RenderingCancelledException") console.error(e);
+  } finally {
+    viewRendering = false;
+  }
+}
+function coarseScale(reg, fine) {
+  let s = fine;
+  const px = reg.w * reg.h * s * s;
+  if (px > COARSE_PIXELS) s *= Math.sqrt(COARSE_PIXELS / px);
+  const dim = Math.max(reg.w, reg.h) * s;
+  if (dim > COARSE_DIM) s *= COARSE_DIM / dim;
+  return Math.max(0.05, Math.min(fine, s));
+}
+// Which pass the next render should draw: "coarse" for a quick first look,
+// "sharp" for the final quality.
+let viewWantsSharp = false;
+async function renderViewOnce() {
+  const pdf = currentPdf();
+  const layer = $("canvasTransformLayer");
+  const pdfCanvas = $("pdfRenderCanvas");
+  if (!pdf || !layer || !pdfCanvas || !state.baseW) return;
+  const doc = await getPdfDoc(pdf);
+  if (!doc) return;
+  const page = await doc.getPage(pageNumber());
+  const vp = page.getViewport({ scale: 1 });
+  state.baseW = vp.width;
+  state.baseH = vp.height;
+  syncLayerBox();
+  const reg = viewRegion();
+  if (!reg) return;
+  const fine = regionScale(reg);
+  const wantSharp = viewWantsSharp;
+  const s = wantSharp ? fine : coarseScale(reg, fine);
+  // If what is on screen already covers this view at full quality, there is
+  // nothing to do whatever pass this call would have drawn. Without this the
+  // follow-up render after the sharp pass fell back to the coarse pass and the
+  // drawing alternated soft/sharp forever.
+  if (state.viewRegion?.sharp && viewCovered(reg, fine)) return;
+  if (viewCovered(reg, s)) return;
+  const bw = Math.max(1, Math.round(reg.w * s));
+  const bh = Math.max(1, Math.round(reg.h * s));
+  if (!viewBuf) viewBuf = document.createElement("canvas");
+  if (viewBuf.width < bw) viewBuf.width = bw;
+  if (viewBuf.height < bh) viewBuf.height = bh;
+  const bctx = viewBuf.getContext("2d");
+  bctx.setTransform(1, 0, 0, 1, 0, 0);
+  bctx.clearRect(0, 0, viewBuf.width, viewBuf.height);
+  bctx.fillStyle = "#ffffff";
+  bctx.fillRect(0, 0, bw, bh);
+  const task = page.render({
+    canvasContext: bctx,
+    viewport: page.getViewport({ scale: s }),
+    transform: [1, 0, 0, 1, -reg.x0 * s, -reg.y0 * s]
+  });
+  state.pdfRenderTask = task;
+  try {
+    await task.promise;
+  } catch (err) {
+    state.pdfRenderTask = null;
+    if (err?.name === "RenderingCancelledException") { viewRenderAgain = true; return; }
+    throw err;
+  }
+  state.pdfRenderTask = null;
+  // Adopt the finished bitmap in one step so the user never sees a blank
+  // page flash while Chrome copies it in.
+  if (pdfCanvas.width !== bw) pdfCanvas.width = bw;
+  if (pdfCanvas.height !== bh) pdfCanvas.height = bh;
+  pdfCanvas.style.position = "absolute";
+  pdfCanvas.style.left = `${reg.x0}px`;
+  pdfCanvas.style.top = `${reg.y0}px`;
+  pdfCanvas.style.width = `${reg.w}px`;
+  pdfCanvas.style.height = `${reg.h}px`;
+  const ctx = pdfCanvas.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, bw, bh);
+  ctx.drawImage(viewBuf, 0, 0, bw, bh, 0, 0, bw, bh);
+  state.viewRegion = { ...reg, s, sharp: s >= fine * 0.999 };
+  drawOverlayNow();
+  // The coarse pass is on screen: queue the sharp one straight away. Doing it
+  // in a separate pass keeps the first paint fast without a blurry end state.
+  // Only a page change or an explicit reset clears the sharp flag; a later
+  // render for the same view must not fall back to the coarse pass, which
+  // made the drawing alternate between soft and sharp.
+  if (!state.viewRegion.sharp) {
+    viewWantsSharp = true;
+    scheduleViewRender(140);
+  } else {
+    // Sharp pass done. Back to coarse-first for whatever view comes next.
+    viewWantsSharp = false;
+  }
+  // Nothing more to draw for this exact view: drop stale requests so the
+  // render loop cannot keep restarting itself.
+  if (state.viewRegion.sharp && viewCovered(reg, fine)) viewRenderAgain = false;
 }
 async function renderPdfPage(refit = false) {
+  // A different page or a refit starts again from the coarse pass so the
+  // drawing appears quickly.
+  viewWantsSharp = false;
   const pdf = currentPdf();
   const prompt = $("emptyPdfPrompt");
   const layer = $("canvasTransformLayer");
-  const pdfCanvas = $("pdfRenderCanvas");
-  const overlay = $("overlayRenderCanvas");
   if (!pdf) {
     prompt?.classList.remove("hidden");
     layer?.classList.add("hidden");
     state.baseW = 0; state.baseH = 0;
+    state.viewRegion = null;
     state.project.activePage = 1;
     rebuildPdfSelect();
     drawOverlay();
@@ -1080,6 +1316,7 @@ async function renderPdfPage(refit = false) {
     try { state.pdfRenderTask.cancel(); } catch (_) {}
     state.pdfRenderTask = null;
   }
+  cancelViewRenderTimer();
   try {
     await loadPdfFromIdbIfNeeded(pdf);
     const doc = await getPdfDoc(pdf);
@@ -1093,41 +1330,20 @@ async function renderPdfPage(refit = false) {
     const vp = page.getViewport({ scale: 1 });
     state.baseW = vp.width;
     state.baseH = vp.height;
-    const rs = effectiveRenderScale(vp.width, vp.height);
-    const w = Math.max(1, Math.round(vp.width * rs));
-    const h = Math.max(1, Math.round(vp.height * rs));
-    pdfCanvas.width = w; pdfCanvas.height = h;
-    pdfCanvas.style.width = `${vp.width}px`;
-    pdfCanvas.style.height = `${vp.height}px`;
-    const os = overlayRenderScale(vp.width, vp.height);
-    overlay.width = Math.max(1, Math.round(vp.width * os));
-    overlay.height = Math.max(1, Math.round(vp.height * os));
-    overlay.style.width = `${vp.width}px`;
-    overlay.style.height = `${vp.height}px`;
-    const ctx = pdfCanvas.getContext("2d");
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, w, h);
-    const task = page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: rs }) });
-    state.pdfRenderTask = task;
-    try {
-      await task.promise;
-    } catch (err) {
-      // A newer render took over this canvas: leave the drawing to it.
-      if (err?.name === "RenderingCancelledException") { state.pdfRenderTask = null; return; }
-      throw err;
-    }
-    state.pdfRenderTask = null;
+    state.viewRegion = null;
+    syncLayerBox();
     prompt?.classList.add("hidden");
     layer?.classList.remove("hidden");
+    layer?.classList.add("absolute");
     const key = `${pdf.id}:${state.project.activePage}`;
     if (refit || state.fittedFor !== key) {
       fitToScreen();
       state.fittedFor = key;
     } else {
-      applyTransform();
+      applyTransformNow();
     }
     drawOverlay();
+    await renderViewNow();
     refreshPageItemsList();
     updateInspector();
   } catch (e) {
@@ -1164,6 +1380,8 @@ function applyTransformNow() {
   }
   const zl = $("zoomLevelText");
   if (zl) zl.textContent = `${Math.round(state.zoom * 100)}%`;
+  // New view: repaint the PDF and the overlay for it once the user pauses.
+  scheduleViewRender();
 }
 function zoomAt(clientX, clientY, factor) {
   const ws = $("canvasWorkspace");
@@ -1337,18 +1555,54 @@ function drawOverlay() {
     drawOverlayNow();
   }, 16);
 }
+// Bounding-box test in page pixels, with room for the marker and its tag.
+function itemInRegion(item, reg) {
+  if (!reg) return true;
+  const pad = 56;
+  const right = reg.x0 + reg.w + pad, bottom = reg.y0 + reg.h + pad;
+  const left = reg.x0 - pad, top = reg.y0 - pad;
+  if (item.type === "count" || item.type === "riser") {
+    const x = (Number(item.x) || 0) * state.baseW;
+    const y = (Number(item.y) || 0) * state.baseH;
+    return x >= left && x <= right && y >= top && y <= bottom;
+  }
+  const pts = item.points || [];
+  if (!pts.length) return false;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    const x = (Number(p.x) || 0) * state.baseW;
+    const y = (Number(p.y) || 0) * state.baseH;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return maxX >= left && minX <= right && maxY >= top && minY <= bottom;
+}
 function drawOverlayNow() {
   const canvas = $("overlayRenderCanvas");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
-  if (!state.baseW || !state.baseH) {
+  const reg = state.viewRegion;
+  if (!state.baseW || !state.baseH || !reg) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     return;
   }
-  const rs = overlayRenderScale(state.baseW, state.baseH);
-  ctx.setTransform(rs, 0, 0, rs, 0, 0);
-  ctx.clearRect(0, 0, state.baseW, state.baseH);
+  // The overlay lives on the same page window as the PDF bitmap, so a
+  // pointer-move repaint touches one screen of pixels, not the whole sheet.
+  const rs = reg.s || regionScale(reg);
+  const bw = Math.max(1, Math.round(reg.w * rs));
+  const bh = Math.max(1, Math.round(reg.h * rs));
+  if (canvas.width !== bw) canvas.width = bw;
+  if (canvas.height !== bh) canvas.height = bh;
+  canvas.style.position = "absolute";
+  canvas.style.left = `${reg.x0}px`;
+  canvas.style.top = `${reg.y0}px`;
+  canvas.style.width = `${reg.w}px`;
+  canvas.style.height = `${reg.h}px`;
+  ctx.setTransform(rs, 0, 0, rs, -reg.x0 * rs, -reg.y0 * rs);
+  ctx.clearRect(reg.x0, reg.y0, reg.w, reg.h);
   ctx.save();
   ctx.textBaseline = "middle";
 
@@ -1357,6 +1611,9 @@ function drawOverlayNow() {
   const items = pageItems(pdfId, page);
 
   for (const item of items) {
+    // Skip items that fall outside the rendered window: on a busy sheet most
+    // items are off screen, and drawing them costs time every pointer move.
+    if (!itemInRegion(item, reg)) continue;
     if (item.type === "count" && state.showCountTags !== false) {
       const p = toBase(item.x, item.y);
       const r = clamp(Number(state.markerSize) || 9, 4, 40);
@@ -3632,9 +3889,29 @@ function aiBubble(text, who = "ai") {
   list.scrollTop = list.scrollHeight;
   return div;
 }
-function aiImageDataUrl(crop = null, maxWidth = 1600) {
-  const canvas = $("pdfRenderCanvas");
-  if (!canvas || !state.baseW) return "";
+// AI helpers need the whole page, not just the on-screen window, so draw a
+// fresh copy of the page straight from pdf.js at a sane size.
+async function capturePageBitmap(maxWidth = 1600) {
+  const pdf = currentPdf();
+  if (!pdf) return null;
+  const doc = await getPdfDoc(pdf);
+  if (!doc) return null;
+  const page = await doc.getPage(pageNumber());
+  const vp = page.getViewport({ scale: 1 });
+  const scale = clamp(maxWidth / Math.max(1, vp.width), 0.3, 3);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(vp.width * scale));
+  canvas.height = Math.max(1, Math.round(vp.height * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const task = page.render({ canvasContext: ctx, viewport: page.getViewport({ scale }) });
+  await task.promise;
+  return canvas;
+}
+async function aiImageDataUrl(crop = null, maxWidth = 1600) {
+  const canvas = await capturePageBitmap(maxWidth);
+  if (!canvas) return "";
   let source = canvas;
   if (crop) {
     const sx = clamp(Math.min(crop.x1, crop.x2), 0, 1) * canvas.width;
@@ -3711,7 +3988,7 @@ async function aiSendQa() {
   aiBubble(prompt, "user");
   const content = [{ type: "text", text: prompt }];
   if ($("chkAiAttachBlueprint")?.checked) {
-    const img = aiImageDataUrl();
+    const img = await aiImageDataUrl();
     if (img) content.push({ type: "image_url", image_url: { url: img } });
   }
   for (const att of state.ai.attachments) {
@@ -3737,7 +4014,7 @@ async function aiCountTarget(crop, label) {
   const aiId = $("selectAiTargetEquipment")?.value;
   const cat = state.masterDb.catalog.find(c => c.id === aiId) || currentCatalogItem();
   if (!cat) { showToast("เลือกอุปกรณ์เป้าหมายก่อน", "warn"); return; }
-  const img = aiImageDataUrl(crop);
+  const img = await aiImageDataUrl(crop);
   if (!img) { showToast("ยังไม่มีแบบแปลนให้ AI อ่าน", "warn"); return; }
   aiBubble(`กำลังนับ "${cat.name}" ${label}…`);
   const prompt = [
@@ -3779,7 +4056,7 @@ async function aiCountTarget(crop, label) {
   }
 }
 async function aiScanLegend(crop) {
-  const img = aiImageDataUrl(crop);
+  const img = await aiImageDataUrl(crop);
   if (!img) { showToast("ยังไม่มีแบบแปลน", "warn"); return; }
   aiBubble("กำลังสแกนตาราง Legend…");
   try {
@@ -3857,7 +4134,7 @@ function runAiRegionJob() {
 }
 async function aiWireRegion(crop) {
   const cfg = wirePreset();
-  const img = aiImageDataUrl(crop);
+  const img = await aiImageDataUrl(crop);
   aiBubble("กำลังอ่านเส้นสายในโซน…");
   try {
     const answer = await aiRequest([
@@ -4172,9 +4449,10 @@ function bindUI() {
     }
   });
   $("selectPdfRenderScale")?.addEventListener("change", async (e) => {
-    state.renderScale = Number(e.target.value) || 2;
+    state.renderScale = clamp(Number(e.target.value) || 1.5, 1, 2);
     localStorage.setItem("hiroisho_pdf_render_scale", String(state.renderScale));
-    await renderPdfPage(false);
+    state.viewRegion = null;
+    await renderViewNow();
   });
   $("btnCalibrate2Pt")?.addEventListener("click", () => {
     if (!state.baseW) { showToast("เปิดแบบแปลนก่อน", "warn"); return; }
@@ -4353,8 +4631,8 @@ function bindUI() {
     aiCountTarget(state.ai.box, "ในโซนเดิม");
   });
   $("btnAiUndoLastBatch")?.addEventListener("click", aiUndoLastBatch);
-  $("btnAiSetLegendRef")?.addEventListener("click", () => {
-    const data = aiImageDataUrl();
+  $("btnAiSetLegendRef")?.addEventListener("click", async () => {
+    const data = await aiImageDataUrl();
     if (!data) return;
     state.ai.legendRef = data;
     $("btnAiClearLegendRef")?.classList.remove("hidden");
@@ -4369,8 +4647,8 @@ function bindUI() {
     if (st) st.textContent = "📌 ภาพ Legend อ้างอิง: ยังไม่ได้เลือก";
   });
   $("btnAiSaveScannedLegend")?.addEventListener("click", saveScannedLegend);
-  $("btnAiSnapToChat")?.addEventListener("click", () => {
-    const data = aiImageDataUrl();
+  $("btnAiSnapToChat")?.addEventListener("click", async () => {
+    const data = await aiImageDataUrl();
     if (!data) { showToast("เปิดแบบแปลนก่อน", "warn"); return; }
     state.ai.attachments.push({ name: `หน้า ${pageNumber()}`, dataUrl: data });
     renderAiAttachments();
@@ -4720,6 +4998,30 @@ async function boot() {
 
   window.__hiroishoBooted = true;
   window.__hiroishoState = state;
+  // Small handle for automated checks and for the browser console: it makes
+  // it possible to ask "what did the renderer actually draw?".
+  window.__hiroishoDebug = {
+    state,
+    viewRegion,
+    renderViewNow,
+    applyTransformNow,
+    drawOverlayNow,
+    renderPdfPage,
+    currentPdf,
+    pageItems,
+    pageNumber,
+    viewStats() {
+      const p = $("pdfRenderCanvas"), o = $("overlayRenderCanvas");
+      const reg = state.viewRegion;
+      return {
+        baseW: state.baseW, baseH: state.baseH, zoom: state.zoom,
+        pageMegapixels: +(state.baseW * state.baseH / 1e6).toFixed(2),
+        pdfMegapixels: +(p.width * p.height / 1e6).toFixed(2),
+        overlayMegapixels: +(o.width * o.height / 1e6).toFixed(2),
+        region: reg ? { x0: Math.round(reg.x0), y0: Math.round(reg.y0), w: Math.round(reg.w), h: Math.round(reg.h), s: +reg.s.toFixed(3) } : null
+      };
+    }
+  };
   if (window.lucide?.createIcons) window.lucide.createIcons();
 
   // default systems on fresh project modal
@@ -4748,3 +5050,13 @@ boot().catch(err => {
   showToast("เริ่มระบบไม่สำเร็จ: " + err.message, "error");
 });
 window.addEventListener("error", (e) => { window.__hiroishoLastError = e.message + " @ " + e.filename + ":" + e.lineno; });
+// Window or zoom-factor changes need a fresh page window at the new size.
+let resizeTimer = 0;
+window.addEventListener("resize", () => {
+  if (resizeTimer) return;
+  resizeTimer = setTimeout(() => {
+    resizeTimer = 0;
+    state.viewRegion = null;
+    scheduleViewRender(60);
+  }, 120);
+});

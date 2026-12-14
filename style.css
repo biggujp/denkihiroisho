@@ -104,3 +104,16 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
+
+/* Blurred glass panels sitting on top of the drawing canvas force Chrome to
+   re-blur that whole area every time the canvas repaints (each pen move,
+   each wire preview). They already use a 95% opaque background, so the blur
+   adds cost and almost no look. Keep the panels crisp and cheap instead. */
+#penModeHud,
+#wireTouchFloatingBar,
+#zoomHudBar,
+#aiRegionBanner,
+#toastNotification {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
