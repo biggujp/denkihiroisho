@@ -85,6 +85,50 @@
           <path d="M2 4h12M2 12h12M4.5 4v8M8 4v8M11.5 4v8" />
         </svg><span class="hidden md:inline">ราง CR/RW</span>
       </button>
+      <!-- Annotation tools: a separate group so they never read as another
+           counting tool. They write to annotations[] and change no quantity. -->
+      <span class="w-px h-5 bg-slate-700 mx-0.5 shrink-0" aria-hidden="true"></span>
+      <button data-annot-tool="annot:text" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 6 (พิมพ์ข้อความวางบนแบบแปลน)">
+        <i data-lucide="type" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">ข้อความ</span>
+      </button>
+      <button data-annot-tool="annot:line" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 7 (ลากขีดเส้นตรง)">
+        <i data-lucide="minus" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">เส้น</span>
+      </button>
+      <button data-annot-tool="annot:rect" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 8 (ลากเป็นสี่เหลี่ยม)">
+        <i data-lucide="square" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">สี่เหลี่ยม</span>
+      </button>
+      <button data-annot-tool="annot:ellipse" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 9 (ลากเป็นวงกลม/วงรี)">
+        <i data-lucide="circle" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">วงกลม</span>
+      </button>
+      <button data-annot-tool="annot:arrow" class="annot-btn px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="ลูกศร (A) — ลากจากหางไปหัว">
+        <i data-lucide="move-up-right" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">ลูกศร</span>
+      </button>
+      <button data-annot-tool="annot:curve" class="annot-btn px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="เส้นโค้ง (C) — ลากเส้นตรงแล้วจะโค้งเอง">
+        <svg viewBox="0 0 16 16" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M2 13C2 6 6 3 14 3" />
+        </svg><span class="hidden md:inline">เส้นโค้ง</span>
+      </button>
+      <button data-annot-tool="annot:freehand" class="annot-btn px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="วาดมืออิสระ (F) — รองรับแรงกดของปากกา">
+        <i data-lucide="pencil" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">วาดมือ</span>
+      </button>
+      <button data-annot-tool="annot:eraser" class="annot-btn px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="ยางลบ (X) — ลากผ่านเส้นเพื่อลบทั้งเส้น">
+        <i data-lucide="eraser" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">ยางลบ</span>
+      </button>
+      <button data-annot-tool="annot:highlight" class="annot-btn px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="ไฮไลต์ (H) — ลากกล่องโปร่งแสงทับ" >
+        <i data-lucide="highlighter" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">ไฮไลต์</span>
+      </button>
+      <button data-annot-tool="annot:underline" class="annot-btn px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="ขีดเส้นใต้ (U)">
+        <i data-lucide="underline" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">ขีดเส้นใต้</span>
+      </button>
+      <button data-annot-tool="annot:strike" class="annot-btn px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="ขีดฆ่า (K)">
+        <i data-lucide="strikethrough" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">ขีดฆ่า</span>
+      </button>
+      <button data-annot-tool="annot:stamp" class="annot-btn px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="ตราประทับ (S) — คลิกวาง หรือลากเพื่อกำหนดขนาด">
+        <i data-lucide="stamp" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">ตรา</span>
+      </button>
+      <button id="btnAnnotPanel" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-sky-300 hover:bg-slate-800" title="รายการหมายเหตุในหน้านี้ (L)">
+        <i data-lucide="list" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden xl:inline">รายการ</span>
+      </button>
       <button id="btnOrthoLock" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700" title="ล็อกเส้นตรงตั้งฉาก 0°/90° (คีย์ลัด: O หรือกด Shift ค้าง)">
         <i data-lucide="ruler" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden xl:inline">Ortho: ปิด</span>
       </button>
@@ -264,6 +308,103 @@
             <input type="range" id="inputTagSize" min="6" max="48" step="1" value="10" class="w-full accent-rose-500" />
           </label>
         </div>
+      </div>
+
+      <!-- Annotation tool settings: colour / thickness / text size -->
+      <div id="panelAnnotSettings" class="hidden p-2.5 border-b border-slate-800 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="pen-line" class="w-4 h-4"></i> ตั้งค่าหมายเหตุ</span>
+          <button id="btnClearPageAnnots" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุทั้งหมดในหน้านี้">
+            ลบทั้งหน้า
+          </button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block text-[10px] text-slate-400">สี
+            <input type="color" id="inputAnnotColor" value="#ef4444" class="w-full h-7 rounded bg-slate-900 border border-slate-700" />
+          </label>
+          <label class="block text-[10px] text-slate-400">ความโปร่งแสง
+            <input type="range" id="inputAnnotOpacity" min="10" max="100" step="5" value="100" class="w-full accent-amber-500" />
+          </label>
+          <label class="block text-[10px] text-slate-400">ความหนาเส้น
+            <input type="range" id="inputAnnotWidth" min="1" max="12" step="0.5" value="2" class="w-full accent-rose-500" />
+          </label>
+          <label class="block text-[10px] text-slate-400">ขนาดตัวอักษร
+            <input type="range" id="inputAnnotFontSize" min="8" max="48" step="1" value="14" class="w-full accent-sky-500" />
+          </label>
+        </div>
+        <label class="block text-[10px] text-slate-400">ฟอนต์
+          <select id="selectAnnotFont" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+            <option value="'Noto Sans Thai', Inter, sans-serif">Noto Sans Thai</option>
+            <option value="Inter, sans-serif">Inter</option>
+            <option value="'Noto Sans JP', Inter, sans-serif">Noto Sans JP</option>
+          </select>
+        </label>
+
+        <!-- Arrow head options (US-08) -->
+        <div id="annotArrowOpts" class="hidden grid grid-cols-2 gap-2">
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
+            <input type="checkbox" id="inputArrowStart" class="accent-amber-500" /> หัวลูกศรต้น
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
+            <input type="checkbox" id="inputArrowEnd" class="accent-amber-500" checked /> หัวลูกศรปลาย
+          </label>
+        </div>
+
+        <!-- Freehand (US-09) -->
+        <div id="annotPenOpts" class="hidden space-y-1">
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
+            <input type="checkbox" id="inputPressure" class="accent-amber-500" checked /> ใช้แรงกดปากกา
+          </label>
+          <div class="text-[10px] text-slate-500">ลากผ่านเพื่อลบทีละเส้น (undo ได้)</div>
+        </div>
+
+        <!-- Markup (US-10) -->
+        <div id="annotMarkupOpts" class="hidden text-[10px] text-slate-500">
+          ลากเป็นกล่องทับข้อความ — ใช้ได้กับแบบสแกนที่ไม่มีข้อความจริง
+        </div>
+
+        <!-- Stamp (US-11) -->
+        <div id="annotStampOpts" class="hidden space-y-2">
+          <label class="block text-[10px] text-slate-400">ข้อความตรา
+            <select id="selectStampKind" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+              <option value="approved">✓ อนุมัติแล้ว</option>
+              <option value="rejected">✗ ไม่อนุมัติ</option>
+              <option value="revise">! แก้ไขด่วน</option>
+              <option value="checked">✓ ตรวจแล้ว</option>
+            </select>
+          </label>
+          <label class="block text-[10px] text-slate-400">รูปทรง
+            <select id="selectStampShape" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+              <option value="rect">สี่เหลี่ยม</option>
+              <option value="circle">วงกลม</option>
+              <option value="star">ดาว</option>
+              <option value="heart">หัวใจ</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
+            <input type="checkbox" id="inputStampDate" class="accent-amber-500" checked /> แสดงวันที่อัตโนมัติ
+          </label>
+        </div>
+
+        <!-- Export / Import (US-13) -->
+        <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800">
+          <button id="btnExportAnnots" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold" title="ดาวน์โหลด .annotations.json ของทั้งโปรเจกต์">
+            ส่งออก
+          </button>
+          <button id="btnImportAnnots" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold" title="นำเข้า .annotations.json (เพิ่มเข้าไป ไม่ทับของเดิม)">
+            นำเข้า
+          </button>
+        </div>
+        <input type="file" id="inputImportAnnots" accept=".json,application/json" class="hidden" />
+      </div>
+
+      <!-- Annotation list for the current page (US-12) -->
+      <div id="panelAnnotList" class="hidden p-2.5 border-b border-slate-800 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-sky-400 flex items-center gap-1.5"><i data-lucide="list" class="w-4 h-4"></i> หมายเหตุในหน้านี้ <span id="annotListCount" class="text-slate-500 text-[10px]">(0)</span></span>
+          <button id="btnCloseAnnotList" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">ปิด</button>
+        </div>
+        <div id="annotListBody" class="space-y-1 max-h-56 overflow-auto text-[11px]"></div>
       </div>
 
       <!-- 4A. Equipment Count Tool Settings -->

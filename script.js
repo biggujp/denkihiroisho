@@ -180,6 +180,11 @@ function freshProject() {
     areas: { buildings: [], floors: [], zones: [] },
     activeArea: { building: "", floor: "", zone: "" },
     pdfs: [],
+    // Free-form markup drawn over the drawing (text, lines, shapes). Kept in
+    // its own field so it never mixes with items[] (the equipment count):
+    // annotations carry no catalogId, are not counted in the summary report
+    // and are not touched by the marker tools.
+    annotations: [],
     activePdfId: null,
     activePage: 1,
     items: [],
@@ -193,6 +198,15 @@ const state = {
   selectedColor: "#ef4444",
   favoriteColors: readJSON("hiroisho_fav_colors", ["#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
   showCountTags: readJSON("hiroisho_tag_visibility", {}).count ?? true,
+  // PDF review comments live here, keyed "pdfId:page".
+  pdfComments: {},
+  showPdfComments: readJSON("hiroisho_pdf_comments", true),
+  // Style applied to the next annotation, remembered between sessions.
+  annotStyle: readJSON("hiroisho_annot_style", { color: "#ef4444", fontSize: 14, strokeWidth: 2,
+    opacity: 1, fontFamily: "'Noto Sans Thai', Inter, sans-serif" }),
+  selectedAnnotId: null,
+  annotDraft: null,
+  annotDrag: null,
   showWireTags: readJSON("hiroisho_tag_visibility", {}).wire ?? true,
   showRackTags: readJSON("hiroisho_tag_visibility", {}).rack ?? true,
   countShape: localStorage.getItem("hiroisho_marker_shape") || "circle",
@@ -332,6 +346,7 @@ function loadCurrentProject() {
     state.project.activeArea = { building: "", floor: "", zone: "", ...(saved.activeArea || {}) };
     state.project.items = Array.isArray(saved.items) ? saved.items : [];
     state.project.pdfs = Array.isArray(saved.pdfs) ? saved.pdfs : [];
+    state.project.annotations = Array.isArray(saved.annotations) ? saved.annotations : [];
   }
 }
 
@@ -827,6 +842,8 @@ async function openSavedProject(id, dataOverride = null) {
   state.project.activeArea = { building: "", floor: "", zone: "", ...(state.project.activeArea || {}) };
   state.project.items = Array.isArray(state.project.items) ? state.project.items : [];
   state.project.pdfs = Array.isArray(state.project.pdfs) ? state.project.pdfs : [];
+  state.project.annotations = Array.isArray(state.project.annotations) ? state.project.annotations : [];
+  state.selectedAnnotId = null;
   state.selectedId = null;
   state.pdfDocs.clear();
   state.history.undo = []; state.history.redo = [];
@@ -991,6 +1008,31 @@ async function loadPdfFromIdbIfNeeded(pdf) {
     if (bytes) pdf.__bytes = bytes;
   }
 }
+// A drawing file that needs a password used to be dropped silently: pdf.js
+// rejects it inside getDocument, the catch only logged to the console and the
+// file never appeared in the list. Ask for the password and retry instead.
+async function openPdfDocWithPassword(bytes, name) {
+  // pdf.js transfers (detaches) the buffer it is given, so every attempt needs
+  // its own fresh copy or the retry fails with "ArrayBuffer is detached".
+  const makeData = () => bytes.slice();
+  try {
+    return await pdfjsLib.getDocument({ data: makeData() }).promise;
+  } catch (err) {
+    if (err?.name !== "PasswordException") throw err;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const pwd = window.prompt(`ไฟล์ "${name}" ถูกล็อกด้วยรหัสผ่าน\nกรุณากรอกรหัสผ่านเพื่อเปิดไฟล์`);
+      if (pwd === null) throw new Error("ยกเลิกการเปิดไฟล์ที่ถูกล็อก");
+      if (pwd === "") continue;
+      try {
+        return await pdfjsLib.getDocument({ data: makeData(), password: pwd }).promise;
+      } catch (err2) {
+        if (err2?.name !== "PasswordException") throw err2;
+        if (attempt === 2) throw new Error("รหัสผ่านไม่ถูกต้อง (ลองครบ 3 ครั้งแล้ว)");
+      }
+    }
+    throw new Error("รหัสผ่านไม่ถูกต้อง");
+  }
+}
 async function addPdfFiles(fileList, { revision = false } = {}) {
   const files = [...fileList].filter(f => f && (f.type === "application/pdf" || /\.pdf$/i.test(f.name)));
   if (!files.length) return;
@@ -1003,7 +1045,8 @@ async function addPdfFiles(fileList, { revision = false } = {}) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (!window.pdfjsLib) throw new Error("pdf.js ยังโหลดไม่เสร็จ");
-      const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+      // Files with a password are opened through a prompt instead of failing.
+      const doc = await openPdfDocWithPassword(bytes, file.name);
       if (revision && target) {
         state.pdfDocs.delete(target.id);
         target.name = file.name;
@@ -1032,7 +1075,10 @@ async function addPdfFiles(fileList, { revision = false } = {}) {
       }
     } catch (e) {
       console.error(e);
-      showToast(`เปิดไฟล์ "${file.name}" ไม่สำเร็จ: ${e.message}`, "error");
+      const why = e?.name === "InvalidPDFException" ? "ไฟล์เสียหายหรือไม่ใช่ PDF ที่สมบูรณ์"
+        : e?.name === "PasswordException" ? "ไฟล์ถูกล็อกด้วยรหัสผ่าน"
+        : (e?.message || String(e));
+      showToast(`เปิดไฟล์ "${file.name}" ไม่สำเร็จ: ${why}`, "error");
     }
   }
   rebuildPdfSelect();
@@ -1272,6 +1318,9 @@ async function renderViewOnce() {
   ctx.clearRect(0, 0, bw, bh);
   ctx.drawImage(viewBuf, 0, 0, bw, bh, 0, 0, bw, bh);
   state.viewRegion = { ...reg, s, sharp: s >= fine * 0.999 };
+  // Pick up the page's own comments once the page bitmap is in place, so a
+  // reviewed drawing shows the annotation text instead of only the note icon.
+  loadPageComments(pdf?.id || state.project.activePdfId, pageNumber());
   drawOverlayNow();
   // The coarse pass is on screen: queue the sharp one straight away. Doing it
   // in a separate pass keeps the first paint fast without a blurry end state.
@@ -1449,6 +1498,819 @@ function rackMeters(points, mode) {
 }
 function toBase(x, y) {
   return { x: x * state.baseW, y: y * state.baseH };
+}
+/* ------------------------------------------------------------------ *
+ * Annotation tools (P0): text, line, rectangle, ellipse
+ *
+ * These are markup drawn over a drawing, deliberately kept apart from the
+ * equipment counter. An annotation has no catalogId, does not appear in the
+ * summary report and never adds to a quantity. It lives in
+ * state.project.annotations[] and is drawn on the same overlay canvas, so
+ * it follows the existing view-window rendering instead of forcing a second
+ * layer to be kept in sync.
+ *
+ * Coordinates are normalised 0..1 against the page (same convention as the
+ * markers), so zooming, a sharper re-render or a different screen size moves
+ * nothing.
+ * ------------------------------------------------------------------ */
+const ANNOT_TOOLS = [
+  "annot:text", "annot:line", "annot:arrow", "annot:curve",
+  "annot:rect", "annot:ellipse", "annot:freehand", "annot:eraser",
+  "annot:highlight", "annot:underline", "annot:strike", "annot:stamp"
+];
+// Tools that are built by dragging a box or a stroke from one point to another.
+const ANNOT_DRAG_TOOLS = new Set([
+  "line", "arrow", "curve", "rect", "ellipse",
+  "highlight", "underline", "strike"
+]);
+function isAnnotTool(tool = state.tool) {
+  return ANNOT_TOOLS.includes(tool);
+}
+function annotType(tool = state.tool) {
+  return String(tool || "").split(":")[1] || "";
+}
+// Markup that paints a translucent band over the sheet (highlight / underline /
+// strike). All three share one shape: a box, drawn differently.
+const MARKUP_TYPES = new Set(["highlight", "underline", "strike"]);
+const STAMP_KINDS = {
+  approved: { label: "อนุมัติแล้ว", color: "#16a34a", mark: "✓" },
+  rejected: { label: "ไม่อนุมัติ", color: "#dc2626", mark: "✗" },
+  revise:   { label: "แก้ไขด่วน", color: "#ea580c", mark: "!" },
+  checked:  { label: "ตรวจแล้ว",   color: "#0ea5e9", mark: "✓" }
+};
+const STAMP_SHAPES = {
+  rect: { label: "สี่เหลี่ยม" },
+  circle: { label: "วงกลม" },
+  star: { label: "ดาว" },
+  heart: { label: "หัวใจ" }
+};
+function annotationNumber() {
+  return Number(state.project.activePage) || 1;
+}
+function annotStyle() {
+  const s = state.annotStyle || {};
+  return {
+    color: s.color || "#ef4444",
+    fontSize: clamp(Number(s.fontSize) || 14, 6, 96),
+    strokeWidth: clamp(Number(s.strokeWidth) || 2, 0.5, 20),
+    fontFamily: s.fontFamily || "'Noto Sans Thai', Inter, sans-serif",
+    opacity: clamp(Number(s.opacity) ?? 1, 0.05, 1),
+    // P1 additions: arrowheads, curve, freehand and stamp defaults
+    arrowStart: !!s.arrowStart,
+    arrowEnd: s.arrowEnd !== false,
+    pressure: s.pressure !== false,
+    stampKind: STAMP_KINDS[s.stampKind] ? s.stampKind : "approved",
+    stampShape: STAMP_SHAPES[s.stampShape] ? s.stampShape : "rect",
+    stampDate: s.stampDate !== false
+  };
+}
+function annotationsForPage(pdfId = state.project.activePdfId, page = annotationNumber()) {
+  const list = state.project.annotations || [];
+  if (!pdfId) return list.filter(a => !a.pdfId && Number(a.page) === Number(page));
+  return list.filter(a => a.pdfId === pdfId && Number(a.page) === Number(page));
+}
+function makeAnnotation(type, patch) {
+  const now = Date.now();
+  const style = annotStyle();
+  const base = {
+    id: uid("ann"),
+    type,
+    pdfId: state.project.activePdfId || null,
+    page: annotationNumber(),
+    ...style,
+    createdAt: now,
+    updatedAt: now,
+    ...patch
+  };
+  // Markup is a highlighter, not a pen: a solid red box would hide the very
+  // linework the user is pointing at. Unless they chose otherwise, markup gets
+  // a translucent yellow default.
+  if (MARKUP_TYPES.has(type)) {
+    if (patch?.color === undefined && (!state.annotStyle?.color || state.annotStyle.color === "#ef4444")) {
+      base.color = "#facc15";
+    }
+    if (patch?.opacity === undefined && (state.annotStyle?.opacity ?? 1) >= 0.9) {
+      base.opacity = 0.35;
+    }
+  }
+  // A stamp carries its own colour from its kind, so approval reads green and
+  // rejection red without the user touching a picker.
+  if (type === "stamp" && patch?.color === undefined) {
+    base.color = STAMP_KINDS[base.stampKind]?.color || base.color;
+  }
+  return base;
+}
+// eventPoint() already returns normalised 0..1 coordinates; this only clamps
+// them, so a drag that leaves the canvas still ends on the sheet.
+function normPointFromEvent(pt) {
+  if (!state.baseW || !state.baseH) return null;
+  return {
+    x: clamp(pt.x, 0, 1),
+    y: clamp(pt.y, 0, 1)
+  };
+}
+function addAnnotation(ann) {
+  pushUndo();
+  state.project.annotations = state.project.annotations || [];
+  state.project.annotations.push(ann);
+  state.selectedAnnotId = ann.id;
+  afterChange();
+  drawOverlay();
+  return ann;
+}
+function removeAnnotation(id) {
+  const before = (state.project.annotations || []).length;
+  pushUndo();
+  state.project.annotations = (state.project.annotations || []).filter(a => a.id !== id);
+  if (state.project.annotations.length === before) {
+    // nothing was removed: drop the undo step we just pushed
+    state.history.undo.pop();
+    updateUndoButtons();
+    return false;
+  }
+  if (state.selectedAnnotId === id) state.selectedAnnotId = null;
+  afterChange();
+  drawOverlay();
+  return true;
+}
+function findAnnotationAt(pt) {
+  // topmost first, so the last drawn annotation wins the click
+  const list = annotationsForPage().slice().reverse();
+  for (const a of list) {
+    if (annotationHit(a, pt)) return a;
+  }
+  return null;
+}
+// How many page pixels a click may miss by and still count as a hit.
+function annotTolerancePx() {
+  return 8;
+}
+function annotToleranceNorm() {
+  const scale = Math.max(1, state.zoom || 1);
+  return annotTolerancePx() / scale / Math.max(1, state.baseW || 1);
+}
+// Distance from a point to the quadratic Bézier p1 → (via c) → p2. Sampled:
+// a curve carries at most a few dozen samples, and exact maths would buy
+// nothing at 8px tolerance.
+function pointCurveDistance(p, p1, c, p2, samples = 24) {
+  let best = Infinity;
+  let prev = p1;
+  for (let i = 1; i <= samples; i++) {
+    const t = i / samples, u = 1 - t;
+    const q = {
+      x: u * u * p1.x + 2 * u * t * c.x + t * t * p2.x,
+      y: u * u * p1.y + 2 * u * t * c.y + t * t * p2.y
+    };
+    best = Math.min(best, pointSegmentDistance(p, prev, q));
+    prev = q;
+  }
+  return best;
+}
+// True for the stroke-style annotations (a thin path) rather than a filled box.
+function isStrokeAnnotation(a) {
+  return a.type === "line" || a.type === "arrow" || a.type === "curve" || a.type === "freehand";
+}
+function annotationHit(a, pt) {
+  const tol = annotToleranceNorm();
+  if (a.type === "line" || a.type === "arrow") {
+    return pointSegmentDistance(pt, a.p1, a.p2) <= Math.max(tol, (a.strokeWidth || 2) / 2 / Math.max(1, state.baseW));
+  }
+  if (a.type === "curve") {
+    return pointCurveDistance(pt, a.p1, a.c || a.p1, a.p2) <= tol * 2;
+  }
+  if (a.type === "freehand") {
+    const pts = a.points || [];
+    if (pts.length === 1) return Math.hypot(pt.x - pts[0].x, pt.y - pts[0].y) <= tol * 2;
+    for (let i = 1; i < pts.length; i++) {
+      if (pointSegmentDistance(pt, pts[i - 1], pts[i]) <= tol * 2) return true;
+    }
+    return false;
+  }
+  const box = annotationBox(a);
+  return pt.x >= box.x0 && pt.x <= box.x1 && pt.y >= box.y0 && pt.y <= box.y1;
+}
+function annotationBox(a) {
+  if (a.type === "line" || a.type === "arrow") {
+    return { x0: Math.min(a.p1.x, a.p2.x), x1: Math.max(a.p1.x, a.p2.x),
+             y0: Math.min(a.p1.y, a.p2.y), y1: Math.max(a.p1.y, a.p2.y) };
+  }
+  if (a.type === "curve") {
+    // the control point can sit outside the two ends, so grow the box to it
+    const c = a.c || a.p1;
+    const xs = [a.p1.x, a.p2.x, c.x], ys = [a.p1.y, a.p2.y, c.y];
+    return { x0: Math.min(...xs), x1: Math.max(...xs),
+             y0: Math.min(...ys), y1: Math.max(...ys) };
+  }
+  if (a.type === "freehand") {
+    const pts = a.points || [];
+    if (!pts.length) return { x0: 0, x1: 0, y0: 0, y1: 0 };
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of pts) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.y > y1) y1 = p.y;
+    }
+    return { x0, x1, y0, y1 };
+  }
+  if (a.type === "text") {
+    // a text block has no stored size: approximate from the string and size
+    const w = (a.text || "").length * (a.fontSize || 14) * 0.6 / Math.max(1, state.baseW);
+    const h = (a.fontSize || 14) * 1.3 / Math.max(1, state.baseH);
+    return { x0: a.x, x1: a.x + w, y0: a.y, y1: a.y + h };
+  }
+  return { x0: Math.min(a.x, a.x + a.w), x1: Math.max(a.x, a.x + a.w),
+           y0: Math.min(a.y, a.y + a.h), y1: Math.max(a.y, a.y + a.h) };
+}
+// Douglas–Peucker: drop points that sit within `eps` of the line they lie on.
+// Freehand arrives at up to 120 points per second, which would bloat the
+// project JSON and the Drive payload for no visible gain.
+// eps is a tolerance in normalised units: ~1.5 screen pixels on an A1 sheet at
+// fit, which keeps the stroke's shape while dropping the redundant samples.
+function simplifyPath(points, eps) {
+  eps = eps ?? (1.5 / Math.max(1, state.zoom || 1) / Math.max(1, state.baseW || 1));
+  if (!points || points.length < 3) return points ? points.slice() : [];
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const stack = [[0, points.length - 1]];
+  while (stack.length) {
+    const [i0, i1] = stack.pop();
+    let worst = -1, idx = -1;
+    for (let i = i0 + 1; i < i1; i++) {
+      const d = pointSegmentDistance(points[i], points[i0], points[i1]);
+      if (d > worst) { worst = d; idx = i; }
+    }
+    if (worst > eps && idx > 0) {
+      keep[idx] = 1;
+      stack.push([i0, idx], [idx, i1]);
+    }
+  }
+  const out = [];
+  for (let i = 0; i < points.length; i++) if (keep[i]) out.push(points[i]);
+  return out;
+}
+// Today's date in the format stamped on drawings: 14/12/2025
+function stampDateText(d = new Date()) {
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  return `${dd}/${mm}/${d.getFullYear()}`;
+}
+function pointSegmentDistance(p, a, b) {
+  const vx = b.x - a.x, vy = b.y - a.y;
+  const len = vx * vx + vy * vy;
+  if (len === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+  let t = ((p.x - a.x) * vx + (p.y - a.y) * vy) / len;
+  t = clamp(t, 0, 1);
+  return Math.hypot(p.x - (a.x + t * vx), p.y - (a.y + t * vy));
+}
+// Draw one annotation. Everything goes through toBase() so the same code
+// works on one screen today and a 4K sheet tomorrow.
+function drawAnnotation(ctx, a) {
+  const color = a.color || "#ef4444";
+  ctx.save();
+  // keep the line weight constant on screen, not scaled with the page
+  const pxPerPage = Math.max(1, state.baseW || 1);
+  const lw = (a.strokeWidth || 2) * (pxPerPage / Math.max(1, state.baseW || 1));
+  ctx.globalAlpha = a.opacity ?? 1;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = a.strokeWidth || 2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  if (a.type === "line") {
+    const p1 = toBase(a.p1.x, a.p1.y), p2 = toBase(a.p2.x, a.p2.y);
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.stroke();
+  } else if (a.type === "arrow") {
+    drawArrow(ctx, a);
+  } else if (a.type === "curve") {
+    const p1 = toBase(a.p1.x, a.p1.y), p2 = toBase(a.p2.x, a.p2.y);
+    const c = toBase((a.c || a.p1).x, (a.c || a.p1).y);
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.quadraticCurveTo(c.x, c.y, p2.x, p2.y);
+    ctx.stroke();
+  } else if (a.type === "freehand") {
+    drawFreehand(ctx, a);
+  } else if (MARKUP_TYPES.has(a.type)) {
+    drawMarkup(ctx, a);
+  } else if (a.type === "stamp") {
+    drawStamp(ctx, a);
+  } else if (a.type === "rect") {
+    const p = toBase(a.x, a.y), pb = toBase(a.x + a.w, a.y + a.h);
+    const x = Math.min(p.x, pb.x), y = Math.min(p.y, pb.y);
+    const w = Math.abs(pb.x - p.x), h = Math.abs(pb.y - p.y);
+    if (a.fill) { ctx.globalAlpha = (a.opacity ?? 1) * 0.22; ctx.fillRect(x, y, w, h); ctx.globalAlpha = a.opacity ?? 1; }
+    ctx.strokeRect(x, y, w, h);
+  } else if (a.type === "ellipse") {
+    const p = toBase(a.x, a.y), pb = toBase(a.x + a.w, a.y + a.h);
+    const cx = (p.x + pb.x) / 2, cy = (p.y + pb.y) / 2;
+    const rx = Math.abs(pb.x - p.x) / 2, ry = Math.abs(pb.y - p.y) / 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, Math.PI * 2);
+    if (a.fill) { ctx.globalAlpha = (a.opacity ?? 1) * 0.22; ctx.fill(); ctx.globalAlpha = a.opacity ?? 1; }
+    ctx.stroke();
+  } else if (a.type === "text") {
+    const p = toBase(a.x, a.y);
+    ctx.font = `${a.fontSize || 14}px ${a.fontFamily || "'Noto Sans Thai', Inter, sans-serif"}`;
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+    // a light backing so the words stay readable on top of dense linework
+    const lines = String(a.text || "").split("\n");
+    const lh = (a.fontSize || 14) * 1.25;
+    if (a.backdrop !== false) {
+      let widest = 0;
+      for (const ln of lines) widest = Math.max(widest, ctx.measureText(ln).width);
+      ctx.globalAlpha = 0.86;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(p.x - 2, p.y - 2, widest + 4, lh * lines.length + 4);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = a.opacity ?? 1;
+    }
+    lines.forEach((ln, i) => ctx.fillText(ln, p.x, p.y + i * lh));
+  }
+
+  // selection ring, drawn in the highlight colour used by the marker layer
+  if (a.id === state.selectedAnnotId) {
+    const box = annotationBox(a);
+    const q = toBase(box.x0, box.y0), q2 = toBase(box.x1, box.y1);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(Math.min(q.x, q2.x) - 3, Math.min(q.y, q2.y) - 3,
+                   Math.abs(q2.x - q.x) + 6, Math.abs(q2.y - q.y) + 6);
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+// A line with a head on one or both ends. The head is drawn in page pixels so
+// it keeps its size whatever the zoom.
+function drawArrow(ctx, a) {
+  const p1 = toBase(a.p1.x, a.p1.y), p2 = toBase(a.p2.x, a.p2.y);
+  const head = clamp((a.strokeWidth || 2) * 4, 8, 40);
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.stroke();
+  const arrowHead = (from, to) => {
+    const ang = Math.atan2(to.y - from.y, to.x - from.x);
+    if (!Number.isFinite(ang) || Math.hypot(to.x - from.x, to.y - from.y) < 1) return;
+    ctx.beginPath();
+    ctx.moveTo(to.x, to.y);
+    ctx.lineTo(to.x - head * Math.cos(ang - Math.PI / 7), to.y - head * Math.sin(ang - Math.PI / 7));
+    ctx.lineTo(to.x - head * Math.cos(ang + Math.PI / 7), to.y - head * Math.sin(ang + Math.PI / 7));
+    ctx.closePath();
+    ctx.fill();
+  };
+  if (a.arrowEnd !== false) arrowHead(p1, p2);
+  if (a.arrowStart) arrowHead(p2, p1);
+}
+// Freehand keeps its width per point, so a stylus that presses harder draws a
+// heavier line. Without pressure the whole path uses one weight.
+function drawFreehand(ctx, a) {
+  const pts = a.points || [];
+  if (!pts.length) return;
+  const base = a.strokeWidth || 2;
+  const screen = pts.map(p => ({ ...toBase(p.x, p.y), w: Number(p.w) || 1 }));
+  if (screen.length === 1) {
+    ctx.beginPath();
+    ctx.arc(screen[0].x, screen[0].y, Math.max(0.6, base / 2), 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  const varying = screen.some(p => Math.abs(p.w - screen[0].w) > 0.05);
+  if (!varying) {
+    ctx.beginPath();
+    ctx.moveTo(screen[0].x, screen[0].y);
+    for (let i = 1; i < screen.length; i++) ctx.lineTo(screen[i].x, screen[i].y);
+    ctx.lineWidth = base;
+    ctx.stroke();
+    return;
+  }
+  // vary the width segment by segment; round caps hide the joins
+  ctx.lineCap = "round";
+  for (let i = 1; i < screen.length; i++) {
+    const w = clamp(base * ((screen[i - 1].w + screen[i].w) / 2), base * 0.35, base * 2.2);
+    ctx.beginPath();
+    ctx.moveTo(screen[i - 1].x, screen[i - 1].y);
+    ctx.lineTo(screen[i].x, screen[i].y);
+    ctx.lineWidth = w;
+    ctx.stroke();
+  }
+}
+// Highlight / underline / strike share a box drag and differ only in what is
+// painted inside it. All three are translucent so the underlying linework
+// stays readable, which is the whole point of markup on a drawing.
+function drawMarkup(ctx, a) {
+  const p = toBase(a.x, a.y), pb = toBase(a.x + a.w, a.y + a.h);
+  const x = Math.min(p.x, pb.x), y = Math.min(p.y, pb.y);
+  const w = Math.abs(pb.x - p.x), h = Math.abs(pb.y - p.y);
+  const alpha = a.opacity ?? 0.35;
+  const color = a.color || "#facc15";
+  ctx.save();
+  if (a.type === "highlight") {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  } else {
+    // a line across the middle (strike) or along the top of the box (underline)
+    ctx.globalAlpha = Math.max(0.6, alpha);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.5, (a.strokeWidth || 2) * 0.9);
+    ctx.beginPath();
+    if (a.type === "underline") {
+      ctx.moveTo(x, y + 2);
+      ctx.lineTo(x + w, y + 2);
+    } else {
+      ctx.moveTo(x, y + h / 2);
+      ctx.lineTo(x + w, y + h / 2);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = alpha * 0.5;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+/* ------------------------------------------------------------------ *
+ * Annotation file format (P2)
+ *
+ * An .annotations.json file is deliberately separate from the project file:
+ * markup can be handed to a reviewer on its own, and it carries a version so
+ * a file written today can still be read after the shape set grows.
+ * ------------------------------------------------------------------ */
+const ANNOT_FILE_VERSION = 1;
+const ANNOT_FILE_APP = "denkihiroisho";
+const ANNOT_VALID_TYPES = new Set([
+  "text", "line", "arrow", "curve", "rect", "ellipse",
+  "freehand", "highlight", "underline", "strike", "stamp"
+]);
+function buildAnnotationsExport(opts = {}) {
+  const scope = opts.scope || "all";   // all | page | project
+  let list = state.project.annotations || [];
+  if (scope === "page") list = annotationsForPage();
+  return {
+    app: ANNOT_FILE_APP,
+    version: ANNOT_FILE_VERSION,
+    exportedAt: new Date().toISOString(),
+    project: { name: state.project.name || "", activeSystem: state.project.activeSystem || null },
+    counts: { annotations: list.length },
+    annotations: list.map(cloneAnnotation)
+  };
+}
+// A shallow copy with points copied too: export must never hand out a live
+// reference that the editor can still mutate.
+function cloneAnnotation(a) {
+  const copy = { ...a };
+  if (Array.isArray(a.points)) copy.points = a.points.map(p => ({ ...p }));
+  if (a.p1) copy.p1 = { ...a.p1 };
+  if (a.p2) copy.p2 = { ...a.p2 };
+  if (a.c) copy.c = { ...a.c };
+  return copy;
+}
+/** ตรวจไฟล์นำเข้า: คืน { ok, annotations, errors, skipped } */
+function validateAnnotationsFile(raw) {
+  const errors = [];
+  if (!raw || typeof raw !== "object") {
+    return { ok: false, annotations: [], errors: ["ไฟล์ไม่ใช่ JSON object"], skipped: 0 };
+  }
+  if (raw.app && raw.app !== ANNOT_FILE_APP) errors.push(`ไฟล์นี้มาจากแอปอื่น (${raw.app})`);
+  const version = Number(raw.version);
+  if (!Number.isFinite(version)) errors.push("ไม่มีเลข version");
+  else if (version > ANNOT_FILE_VERSION) errors.push(`version ${version} ใหม่กว่าที่แอปรองรับ (${ANNOT_FILE_VERSION})`);
+  const list = Array.isArray(raw.annotations) ? raw.annotations
+    : Array.isArray(raw) ? raw : null;
+  if (!list) return { ok: false, annotations: [], errors: [...errors, "ไม่พบรายการ annotations"], skipped: 0 };
+  const clean = [];
+  let skipped = 0;
+  for (const item of list) {
+    const a = normalizeImportedAnnotation(item, errors);
+    if (a) clean.push(a); else skipped++;
+  }
+  if (clean.length === 0 && list.length > 0) errors.push("ไม่มีรายการที่อ่านได้เลย");
+  return { ok: clean.length > 0, annotations: clean, errors, skipped };
+}
+// Every imported record is rebuilt field by field: a file from someone else is
+// untrusted input, and an unknown type would fail later at draw time.
+function normalizeImportedAnnotation(item, errors) {
+  if (!item || typeof item !== "object") { errors.push("มีรายการที่ไม่ใช่ object"); return null; }
+  const type = String(item.type || "");
+  if (!ANNOT_VALID_TYPES.has(type)) { errors.push(`ชนิดไม่รู้จัก: ${type || "(ว่าง)"}`); return null; }
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const pt = (p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))
+    ? { x: clamp(Number(p.x), -0.5, 1.5), y: clamp(Number(p.y), -0.5, 1.5) }
+    : null;
+  const base = {
+    id: String(item.id || uid("ann")),
+    type,
+    pdfId: item.pdfId ? String(item.pdfId) : null,
+    page: Math.max(1, Math.round(num(item.page, 1))),
+    color: /^#[0-9a-f]{6}$/i.test(String(item.color || "")) ? item.color : "#ef4444",
+    fontSize: clamp(num(item.fontSize, 14), 6, 96),
+    strokeWidth: clamp(num(item.strokeWidth, 2), 0.5, 20),
+    fontFamily: String(item.fontFamily || "'Noto Sans Thai', Inter, sans-serif"),
+    opacity: clamp(num(item.opacity, 1), 0.05, 1),
+    createdAt: num(item.createdAt, Date.now()),
+    updatedAt: Date.now()
+  };
+  if (type === "text") {
+    const at = pt(item);
+    if (!at || !String(item.text || "").length) { errors.push("ข้อความขาดตำแหน่งหรือเนื้อหา"); return null; }
+    return { ...base, ...at, text: String(item.text).slice(0, 4000) };
+  }
+  if (type === "line" || type === "arrow" || type === "curve") {
+    const p1 = pt(item.p1), p2 = pt(item.p2);
+    if (!p1 || !p2) { errors.push(`${type} ขาดจุดปลาย`); return null; }
+    const out = { ...base, p1, p2 };
+    if (type === "curve") out.c = pt(item.c) || p1;
+    if (type === "arrow") { out.arrowStart = !!item.arrowStart; out.arrowEnd = item.arrowEnd !== false; }
+    return out;
+  }
+  if (type === "freehand") {
+    const pts = Array.isArray(item.points) ? item.points.map(pt).filter(Boolean) : [];
+    if (pts.length < 2) { errors.push("freehand มีจุดน้อยเกินไป"); return null; }
+    return { ...base, points: pts.map(p => ({ ...p, w: clamp(num(p.w, 1), 0.2, 3) })) };
+  }
+  if (type === "stamp") {
+    const box = boxOf(item);
+    if (!box) { errors.push("stamp ขาดกรอบ"); return null; }
+    const k = String(item.stampKind || "approved");
+    return { ...base, ...box,
+      stampKind: STAMP_KINDS[k] ? k : "approved",
+      stampShape: STAMP_SHAPES[item.stampShape] ? item.stampShape : "rect",
+      stampDate: item.stampDate !== false,
+      stampDateText: String(item.stampDateText || stampDateText()) };
+  }
+  const box = boxOf(item);
+  if (!box) { errors.push(`${type} ขาดกรอบ`); return null; }
+  return { ...base, ...box };
+}
+function boxOf(item) {
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+  const x = num(item.x), y = num(item.y), w = num(item.w), h = num(item.h);
+  if (x === null || y === null) return null;
+  return { x: clamp(x, -0.5, 1.5), y: clamp(y, -0.5, 1.5),
+           w: clamp(w || 0, -2, 2), h: clamp(h || 0, -2, 2) };
+}
+/** นำเข้า: mode = "merge" (เพิ่ม, ไม่ทับ id เดิม) หรือ "replace" (แทนทั้งชุด) */
+function applyAnnotationsImport(parsed, mode = "merge") {
+  pushUndo();
+  const incoming = parsed.annotations || [];
+  if (mode === "replace") {
+    // replace only the current page, so importing a page file cannot wipe the
+    // rest of a multi-page project
+    const pageIds = new Set(annotationsForPage().map(a => a.id));
+    state.project.annotations = (state.project.annotations || []).filter(a => !pageIds.has(a.id));
+  }
+  const existing = new Set((state.project.annotations || []).map(a => a.id));
+  let added = 0;
+  for (const a of incoming) {
+    const copy = cloneAnnotation(a);
+    if (existing.has(copy.id)) copy.id = uid("ann");
+    // land the imported markup on the page the user is looking at, unless the
+    // file names a PDF the project actually has
+    if (!copy.pdfId || !(state.project.pdfs || []).some(p => p.id === copy.pdfId)) {
+      copy.pdfId = state.project.activePdfId || null;
+      copy.page = annotationNumber();
+    }
+    existing.add(copy.id);
+    state.project.annotations.push(copy);
+    added++;
+  }
+  afterChange();
+  drawOverlay();
+  return added;
+}
+function downloadAnnotations(scope = "all") {
+  const data = buildAnnotationsExport({ scope });
+  const name = `annotations-${(state.project.name || "project").replace(/[^\w\u0E00-\u0E7F-]+/g, "_")}`
+    + `-${new Date().toISOString().slice(0, 10)}.annotations.json`;
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  showToast(`ส่งออกหมายเหตุ ${data.counts.annotations} รายการ`, "success");
+  return data;
+}
+async function readAnnotationsFile(file) {
+  const text = await file.text();
+  let raw;
+  try { raw = JSON.parse(text); }
+  catch (err) { showToast("อ่านไฟล์ไม่ได้: ไม่ใช่ JSON ที่ถูกต้อง", "error"); return null; }
+  const parsed = validateAnnotationsFile(raw);
+  if (!parsed.ok) {
+    showToast(`นำเข้าไม่ได้: ${parsed.errors[0] || "ไฟล์ไม่ถูกต้อง"}`, "error");
+    return null;
+  }
+  return parsed;
+}
+// A review stamp: coloured border, label, a tick/cross and the date. Sized to
+// the box the user dragged, never smaller than a readable minimum.
+function drawStamp(ctx, a) {
+  const kind = STAMP_KINDS[a.stampKind] || STAMP_KINDS.approved;
+  const p = toBase(a.x, a.y), pb = toBase(a.x + a.w, a.y + a.h);
+  const w = Math.abs(pb.x - p.x), h = Math.abs(pb.y - p.y);
+  const x = Math.min(p.x, pb.x), y = Math.min(p.y, pb.y);
+  const color = a.color || kind.color;
+  const shape = a.stampShape || "rect";
+  ctx.save();
+  ctx.globalAlpha = a.opacity ?? 1;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = Math.max(1.5, (a.strokeWidth || 2));
+  // translucent plate so the text under the stamp is still partly readable
+  const plate = () => {
+    ctx.save();
+    ctx.globalAlpha = (a.opacity ?? 1) * 0.10;
+    ctx.fill();
+    ctx.restore();
+  };
+  ctx.beginPath();
+  if (shape === "circle") {
+    ctx.ellipse(x + w / 2, y + h / 2, Math.max(1, w / 2), Math.max(1, h / 2), 0, 0, Math.PI * 2);
+    plate(); ctx.stroke();
+  } else if (shape === "star" || shape === "heart") {
+    starHeartPath(ctx, shape, x, y, w, h);
+    plate(); ctx.stroke();
+  } else {
+    ctx.rect(x, y, w, h);
+    plate(); ctx.stroke();
+  }
+  // label, then the date under it, scaled to fit the plate
+  const pad = Math.min(w, h) * 0.12;
+  const innerW = Math.max(10, w - pad * 2);
+  const innerH = Math.max(10, h - pad * 2);
+  const hasDate = a.stampDate !== false && a.stampDateText !== "";
+  const rows = hasDate ? 2 : 1;
+  let fs = Math.min(innerH / (rows * 1.28), innerW / Math.max(4, kind.label.length * 0.62));
+  fs = clamp(fs, 5, 64);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `700 ${fs}px ${a.fontFamily || "'Noto Sans Thai', Inter, sans-serif"}`;
+  const label = `${kind.mark} ${kind.label}`;
+  const totalH = fs * 1.28 * rows;
+  const top = y + h / 2 - totalH / 2 + fs * 0.62;
+  ctx.fillText(label, x + w / 2, top, innerW);
+  if (hasDate) {
+    const dfs = clamp(fs * 0.68, 5, 40);
+    ctx.font = `600 ${dfs}px ${a.fontFamily || "'Noto Sans Thai', Inter, sans-serif"}`;
+    ctx.fillText(a.stampDateText || stampDateText(), x + w / 2, top + fs * 1.28, innerW);
+  }
+  ctx.restore();
+}
+// Basic shapes for stamps, expressed in the box the user dragged.
+function starHeartPath(ctx, shape, x, y, w, h) {
+  const cx = x + w / 2, cy = y + h / 2, rx = w / 2, ry = h / 2;
+  ctx.beginPath();
+  if (shape === "star") {
+    const spikes = 5;
+    for (let i = 0; i < spikes * 2; i++) {
+      const r = i % 2 === 0 ? 1 : 0.45;
+      const ang = -Math.PI / 2 + (i * Math.PI) / spikes;
+      const px = cx + Math.cos(ang) * rx * r;
+      const py = cy + Math.sin(ang) * ry * r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else {
+    // a heart can be two arcs plus a point; this is the cheap approximation
+    ctx.moveTo(cx, y + h * 0.95);
+    ctx.bezierCurveTo(x - w * 0.08, y + h * 0.55, x + w * 0.12, y - h * 0.10, cx, y + h * 0.30);
+    ctx.bezierCurveTo(x + w * 0.88, y - h * 0.10, x + w * 1.08, y + h * 0.55, cx, y + h * 0.95);
+    ctx.closePath();
+  }
+}
+function drawAnnotations(ctx, reg) {
+  const list = annotationsForPage();
+  if (!list.length) return;
+  for (const a of list) {
+    // Same culling as the marker layer: only touch what is on screen.
+    const box = annotationBox(a);
+    const x0 = box.x0 * state.baseW, x1 = box.x1 * state.baseW;
+    const y0 = box.y0 * state.baseH, y1 = box.y1 * state.baseH;
+    if (x1 < reg.x0 - 20 || x0 > reg.x0 + reg.w + 20) continue;
+    if (y1 < reg.y0 - 20 || y0 > reg.y0 + reg.h + 20) continue;
+    drawAnnotation(ctx, a);
+  }
+}
+/* ------------------------------------------------------------------ *
+ * PDF comments (annotations that were never flattened)
+ *
+ * A drawing that came back from review carries its remarks as PDF
+ * annotations, not as pixels. pdf.js paints the highlight, the note icon
+ * and free text, but a text note is only an icon on the sheet: its words
+ * live in the annotation dictionary and used to be unreachable inside the
+ * app. Read them per page and show them as numbered callouts on the
+ * overlay, so the operator can actually read what the reviewer wrote.
+ * ------------------------------------------------------------------ */
+const COMMENT_KINDS = new Set([
+  "Highlight", "Underline", "Squiggly", "StrikeOut", "Text", "FreeText",
+  "Stamp", "Square", "Circle", "Ink", "Line", "Polygon", "Caret", "FileAttachment"
+]);
+function commentsFor(pdfId, page) {
+  return state.pdfComments?.[`${pdfId}:${page}`] || [];
+}
+async function loadPageComments(pdfId, page) {
+  if (!pdfId) return;
+  const key = `${pdfId}:${page}`;
+  state.pdfComments = state.pdfComments || {};
+  if (state.pdfComments[key]) { drawOverlay(); return; }
+  state.pdfComments[key] = [];
+  try {
+    const pdf = state.project.pdfs.find(p => p.id === pdfId);
+    const doc = await getPdfDoc(pdf);
+    if (!doc) return;
+    const pdfPage = await doc.getPage(page);
+    const vp = pdfPage.getViewport({ scale: 1 });
+    const annots = await pdfPage.getAnnotations({ intent: "display" });
+    const list = [];
+    for (const a of annots) {
+      if (!a || !COMMENT_KINDS.has(a.subtype)) continue;
+      const body = ((a.contentsObj && a.contentsObj.str) || "").trim();
+      // Popups only carry the same words again, and a bare icon says nothing.
+      if (a.subtype === "Popup") continue;
+      if (!body && a.subtype !== "FreeText" && a.subtype !== "Stamp") continue;
+      const rect = a.rect || null;
+      if (!rect) continue;
+      // annotation rects are in PDF user space (origin bottom-left)
+      const x0 = rect[0], x1 = rect[2], y0 = rect[1], y1 = rect[3];
+      list.push({
+        subtype: a.subtype,
+        title: (a.titleObj && a.titleObj.str) || "",
+        body,
+        // normalised, y measured from the top like every other overlay item
+        x: clamp(x0 / vp.width, 0, 1),
+        y: clamp(1 - y1 / vp.height, 0, 1),
+        w: clamp((x1 - x0) / vp.width, 0, 1),
+        h: clamp((y1 - y0) / vp.height, 0, 1)
+      });
+    }
+    // stable numbering so the callout list and the sheet agree
+    list.sort((a, b) => a.y - b.y || a.x - b.x);
+    list.forEach((c, i) => { c.no = i + 1; });
+    state.pdfComments[key] = list;
+    if (state.showPdfComments !== false) drawOverlay();
+  } catch (err) {
+    console.warn("อ่าน comment ของ PDF ไม่สำเร็จ", err);
+  }
+}
+function drawComments(ctx, reg) {
+  if (state.showPdfComments === false) return;
+  const list = commentsFor(state.project.activePdfId, pageNumber());
+  if (!list.length || !state.baseW || !state.baseH) return;
+  for (const c of list) {
+    const p = toBase(c.x, c.y);
+    if (p.x < reg.x0 - 40 || p.x > reg.x0 + reg.w + 40) continue;
+    if (p.y < reg.y0 - 40 || p.y > reg.y0 + reg.h + 40) continue;
+    // The annotation's own highlight/free text is already in the PDF bitmap;
+    // what is missing is the readable text, so draw the marker plus a label.
+    const r = 9;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#f59e0b";
+    ctx.fill();
+    ctx.strokeStyle = "#7c2d12";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 10px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(c.no), p.x, p.y + 0.5);
+    ctx.textAlign = "left";
+    const label = c.body || c.subtype;
+    const text = label.length > 46 ? label.slice(0, 45) + "…" : label;
+    // Draw a small paper-white tag so the remark stays readable on top of a
+    // busy drawing, instead of red text that disappears into the linework.
+    const size = clamp(Number(state.tagSize) || 10, 6, 20);
+    ctx.font = `400 ${size}px 'Noto Sans JP', Inter, 'Noto Sans Thai', sans-serif`;
+    const tw = ctx.measureText(text).width;
+    const padX = 5, tagH = size + 6;
+    const tx = p.x + r + 5, ty = p.y - tagH / 2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(tx, ty, tw + padX * 2, tagH, 3);
+    else ctx.rect(tx, ty, tw + padX * 2, tagH);
+    ctx.fillStyle = "rgba(255,247,237,0.95)";
+    ctx.fill();
+    ctx.strokeStyle = "#d97706";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#7c2d12";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, tx + padX, p.y + 0.5);
+    ctx.textAlign = "left";
+  }
 }
 function shapePath(ctx, x, y, r, shape, rotation = 0) {
   ctx.beginPath();
@@ -1682,6 +2544,12 @@ function drawOverlayNow() {
   drawAiZone(ctx);
   drawCalibration(ctx);
   if (penModeActive() && state.mouse && !state.drag) drawPenPick(ctx);
+  // Markup goes above the counted markers: the user just drew it and expects
+  // to see it, while a marker under a note is still clickable elsewhere.
+  drawAnnotations(ctx, reg);
+  if (state.annotDraft) drawAnnotation(ctx, state.annotDraft);
+  // PDF remarks last, so a review comment is never hidden under a marker tag.
+  drawComments(ctx, reg);
   ctx.restore();
 }
 function hexA(hex, a) {
@@ -1803,8 +2671,14 @@ function drawAiZone(ctx) {
 /* ------------------------------------------------------------------ *
  * 8. Editing: history, items, selection
  * ------------------------------------------------------------------ */
+// One undo step covers both layers. Markers and annotations are edited
+// through the same buttons, so two separate stacks would leave the user
+// undoing one layer while the other stayed changed.
 function snapshotItems() {
-  return JSON.stringify(state.project.items);
+  return JSON.stringify({
+    items: state.project.items,
+    annotations: state.project.annotations || []
+  });
 }
 function pushUndo() {
   state.history.undo.push(snapshotItems());
@@ -1813,8 +2687,16 @@ function pushUndo() {
   updateUndoButtons();
 }
 function applySnapshot(json) {
-  state.project.items = JSON.parse(json);
+  const parsed = JSON.parse(json);
+  // Older steps were a bare array of items; keep them readable.
+  if (Array.isArray(parsed)) {
+    state.project.items = parsed;
+  } else {
+    state.project.items = Array.isArray(parsed.items) ? parsed.items : [];
+    state.project.annotations = Array.isArray(parsed.annotations) ? parsed.annotations : [];
+  }
   state.selectedId = null;
+  state.selectedAnnotId = null;
 }
 function undo() {
   if (!state.history.undo.length) return;
@@ -2337,8 +3219,227 @@ function setTool(tool) {
   $("panelCountSettings")?.classList.toggle("hidden", tool !== "count");
   $("panelWireSettings")?.classList.toggle("hidden", !(tool === "wire" || tool === "riser"));
   $("panelRackSettings")?.classList.toggle("hidden", tool !== "rack");
+  $("panelAnnotSettings")?.classList.toggle("hidden", !isAnnotTool(tool));
   $("wireTouchFloatingBar")?.classList.add("hidden");
+  state.annotDraft = null;
+  state.annotDrag = null;
+  syncAnnotToolButtons();
   drawOverlay();
+}
+function syncAnnotSettingsInputs() {
+  const s = annotStyle();
+  const set = (id, val) => { const el = $(id); if (el && val !== undefined) el.value = val; };
+  set("inputAnnotColor", s.color);
+  set("inputAnnotOpacity", Math.round((s.opacity ?? 1) * 100));
+  set("inputAnnotWidth", s.strokeWidth);
+  set("inputAnnotFontSize", s.fontSize);
+  set("selectAnnotFont", s.fontFamily);
+  set("selectStampKind", s.stampKind);
+  set("selectStampShape", s.stampShape);
+  const chk = (id, on) => { const el = $(id); if (el) el.checked = !!on; };
+  chk("inputArrowStart", s.arrowStart);
+  chk("inputArrowEnd", s.arrowEnd);
+  chk("inputPressure", s.pressure);
+  chk("inputStampDate", s.stampDate);
+}
+function syncAnnotToolButtons() {
+  document.querySelectorAll("[data-annot-tool]").forEach(b => {
+    const active = b.dataset.annotTool === state.tool;
+    b.className = `px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${active ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`;
+  });
+  const panel = $("panelAnnotSettings");
+  if (panel) panel.classList.toggle("hidden", !isAnnotTool());
+  // Show only the options that belong to the tool in hand, so the panel stays
+  // short instead of becoming a wall of controls.
+  const t = annotType();
+  $("annotArrowOpts")?.classList.toggle("hidden", !(t === "arrow"));
+  $("annotPenOpts")?.classList.toggle("hidden", !(t === "freehand" || t === "eraser"));
+  $("annotMarkupOpts")?.classList.toggle("hidden", !MARKUP_TYPES.has(t));
+  $("annotStampOpts")?.classList.toggle("hidden", !(t === "stamp"));
+  syncAnnotListPanel();
+}
+// The per-page list of markup (US-12): click a row to select and jump to it.
+function syncAnnotListPanel() {
+  const hidden = $("panelAnnotList")?.classList.contains("hidden");
+  if (hidden) return;
+  renderAnnotList();
+}
+function renderAnnotList() {
+  const body = $("annotListBody");
+  const count = $("annotListCount");
+  if (!body) return;
+  const list = annotationsForPage();
+  if (count) count.textContent = `(${list.length})`;
+  const labels = {
+    text: ["type", "ข้อความ"], line: ["minus", "เส้น"], arrow: ["move-up-right", "ลูกศร"],
+    curve: ["spline", "เส้นโค้ง"], rect: ["square", "สี่เหลี่ยม"], ellipse: ["circle", "วงกลม"],
+    freehand: ["pencil", "วาดมือ"], highlight: ["highlighter", "ไฮไลต์"],
+    underline: ["underline", "ขีดเส้นใต้"], strike: ["strikethrough", "ขีดฆ่า"],
+    stamp: ["stamp", "ตราประทับ"]
+  };
+  if (!list.length) {
+    body.innerHTML = `<div class="text-slate-500 py-2 text-center">ยังไม่มีหมายเหตุในหน้านี้</div>`;
+    return;
+  }
+  body.innerHTML = list.map(a => {
+    const [icon, name] = labels[a.type] || ["circle-help", a.type];
+    const detail = a.type === "text" ? escapeHtml(String(a.text || "").slice(0, 24))
+      : a.type === "stamp" ? escapeHtml(STAMP_KINDS[a.stampKind]?.label || "ตรา")
+      : `${Math.round((a.w || 0) * 100)}×${Math.round((a.h || 0) * 100)}%`;
+    const sel = a.id === state.selectedAnnotId;
+    return `<div class="annot-row flex items-center gap-2 px-2 py-1 rounded cursor-pointer ${sel ? "bg-amber-500/20 text-amber-200" : "hover:bg-slate-800 text-slate-300"}" data-annot-row="${a.id}">
+      <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(a.color || "#ef4444")}"></span>
+      <span class="font-semibold shrink-0">${name}</span>
+      <span class="truncate text-slate-400 flex-1">${detail}</span>
+      <button class="px-1 text-rose-300 hover:text-rose-200 shrink-0" data-annot-del="${a.id}" title="ลบ">×</button>
+    </div>`;
+  }).join("");
+  if (window.lucide?.createIcons) { try { window.lucide.createIcons(); } catch (_) {} }
+}
+// Text needs a different flow from the drag tools: click, type, confirm.
+async function placeTextAnnotation(norm) {
+  const text = typeof window.prompt === "function"
+    ? window.prompt("พิมพ์ข้อความที่ต้องการวางบนแบบแปลน", "")
+    : "";
+  if (!text || !text.trim()) return null;
+  return addAnnotation(makeAnnotation("text", { x: norm.x, y: norm.y, text: text.trim() }));
+}
+// Start a drag for line/rect/ellipse. The undo step is pushed here, when the
+// gesture begins, so a drag that is cancelled never leaves a dead step.
+function beginAnnotDrag(norm, pressure) {
+  const type = annotType();
+  if (!type || type === "eraser") return;
+  state.annotDrag = { type, start: norm, force: Number(pressure) || 1, pressure: annotStyle().pressure };
+  if (type === "freehand") {
+    state.annotDraft = makeAnnotation("freehand", {
+      points: [{ x: norm.x, y: norm.y, w: annotStyle().pressure ? (Number(pressure) || 1) : 1 }],
+      // Without the pen-pressure option every point carries the same weight,
+      // which also lets the renderer take the fast single-stroke path.
+      pressure: annotStyle().pressure
+    });
+  } else if (type === "stamp") {
+    // the stamp is placed by dragging its plate, like any other box
+    state.annotDraft = makeAnnotation("stamp", {
+      x: norm.x, y: norm.y, w: 0, h: 0,
+      stampKind: annotStyle().stampKind,
+      stampShape: annotStyle().stampShape,
+      stampDate: annotStyle().stampDate,
+      stampDateText: stampDateText(),
+      color: STAMP_KINDS[annotStyle().stampKind]?.color
+    });
+  } else if (type === "line" || type === "arrow" || type === "curve") {
+    state.annotDraft = makeAnnotation(type, {
+      p1: norm, p2: norm, c: { ...norm },
+      arrowStart: annotStyle().arrowStart,
+      arrowEnd: annotStyle().arrowEnd
+    });
+  } else {
+    state.annotDraft = makeAnnotation(type, { x: norm.x, y: norm.y, w: 0, h: 0 });
+  }
+  drawOverlay();
+}
+function updateAnnotDrag(norm, pressure) {
+  const d = state.annotDrag;
+  if (!d || !state.annotDraft) return;
+  const draft = state.annotDraft;
+  if (d.type === "freehand") {
+    const pts = draft.points || (draft.points = []);
+    const last = pts[pts.length - 1];
+    // Skip points less than half a screen pixel apart: a 120 Hz stylus makes
+    // far more samples than the sheet can show.
+    const minStep = 0.5 / Math.max(1, state.zoom || 1) / Math.max(1, state.baseW || 1);
+    if (last && Math.hypot(last.x - norm.x, last.y - norm.y) < minStep) return;
+    pts.push({ x: norm.x, y: norm.y, w: draft.pressure ? (Number(pressure) || 1) : 1 });
+  } else if (d.type === "line" || d.type === "arrow") {
+    draft.p2 = norm;
+  } else if (d.type === "curve") {
+    draft.p2 = norm;
+    // Bow the curve out of the straight line by a quarter of its length, on a
+    // fixed side: predictable, and one drag is all it takes.
+    const dx = norm.x - d.start.x, dy = norm.y - d.start.y;
+    draft.c = { x: (d.start.x + norm.x) / 2 - dy * 0.25, y: (d.start.y + norm.y) / 2 + dx * 0.25 };
+  } else {
+    draft.x = Math.min(d.start.x, norm.x);
+    draft.y = Math.min(d.start.y, norm.y);
+    draft.w = Math.abs(norm.x - d.start.x);
+    draft.h = Math.abs(norm.y - d.start.y);
+  }
+  drawOverlay();
+}
+function endAnnotDrag(norm) {
+  const d = state.annotDrag;
+  const draft = state.annotDraft;
+  state.annotDrag = null;
+  state.annotDraft = null;
+  if (!d || !draft) return;
+  if (norm) {
+    if (d.type === "line" || d.type === "arrow" || d.type === "curve") {
+      if (d.type === "curve") {
+        const dx = norm.x - d.start.x, dy = norm.y - d.start.y;
+        draft.p2 = norm;
+        draft.c = { x: (d.start.x + norm.x) / 2 - dy * 0.25, y: (d.start.y + norm.y) / 2 + dx * 0.25 };
+      } else {
+        draft.p2 = norm;
+      }
+    } else if (d.type === "freehand") {
+      draft.points = draft.points || [];
+      draft.points.push({ x: norm.x, y: norm.y, w: draft.pressure ? (Number(d.force) || 1) : 1 });
+    } else {
+      draft.x = Math.min(d.start.x, norm.x);
+      draft.y = Math.min(d.start.y, norm.y);
+      draft.w = Math.abs(norm.x - d.start.x);
+      draft.h = Math.abs(norm.y - d.start.y);
+    }
+  }
+  // A click with no drag makes a dot at best: ignore it instead of leaving a
+  // zero-size shape that can never be clicked again.
+  const minPx = 4;
+  const tooSmall =
+    d.type === "freehand" ? (draft.points || []).length < 2 || freehandLengthPx(draft.points) < minPx :
+    d.type === "line" || d.type === "arrow" || d.type === "curve"
+      ? Math.hypot((draft.p2.x - draft.p1.x) * state.baseW, (draft.p2.y - draft.p1.y) * state.baseH) < minPx
+      : (draft.w * state.baseW < minPx && draft.h * state.baseH < minPx);
+  if (tooSmall) { drawOverlay(); return; }
+  const final = { ...draft, id: uid("ann") };
+  if (d.type === "freehand") {
+    // Store the compressed path, not every sample the stylus produced.
+    final.points = simplifyPath(draft.points || []);
+  }
+  if (d.type === "stamp") {
+    // A stamp is a label, not a drawing: keep it above a readable minimum even
+    // if the user only tapped the sheet.
+    const minW = 120 / Math.max(1, state.baseW || 1) / Math.max(1, state.zoom || 1);
+    if (final.w < minW) { final.w = minW; final.h = minW * 0.55; }
+  }
+  addAnnotation(final);
+}
+function freehandLengthPx(points) {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot((points[i].x - points[i - 1].x) * state.baseW,
+                        (points[i].y - points[i - 1].y) * state.baseH);
+  }
+  return total;
+}
+// Eraser: remove whole strokes whose path passes near the pointer. Deleting a
+// stroke (not a pixel) keeps undo honest and keeps one eraser swipe cheap.
+function eraseAnnotationAt(norm) {
+  const tol = annotToleranceNorm() * 3;
+  const list = annotationsForPage().slice().reverse();
+  for (const a of list) {
+    let hit = false;
+    if (a.type === "freehand") {
+      const pts = a.points || [];
+      hit = pts.some(p => Math.hypot(p.x - norm.x, p.y - norm.y) <= tol);
+    } else if (isStrokeAnnotation(a)) {
+      hit = annotationHit(a, norm);
+    }
+    if (!hit) continue;
+    // Only strokes are erasable; boxes, text and stamps use Delete.
+    if (!(a.type === "freehand" || a.type === "line" || a.type === "arrow" || a.type === "curve")) continue;
+    return removeAnnotation(a.id);
+  }
+  return false;
 }
 /** ตัดสินใจตอนปลายปากกาปล่อย: ของเครื่องมือปัจจุบัน */
 function handlePenTap(pt, e) {
@@ -2364,6 +3465,26 @@ function handlePenTap(pt, e) {
     return;
   }
   if (state.tool === "riser") { placeRiser(snapped); return; }
+  if (isAnnotTool()) {
+    // A pen tap is a click, so text is placed right away and the shape tools
+    // fall back to a small default size instead of a drag nobody performed.
+    if (annotType() === "text") { placeTextAnnotation(normPointFromEvent(pt)); return; }
+    if (annotType() === "eraser") { const n = normPointFromEvent(pt); if (n) eraseAnnotationAt(n); return; }
+    if (annotType() === "stamp") {
+      // a tap drops a stamp at a readable default size instead of nothing
+      const n = normPointFromEvent(pt);
+      if (!n) return;
+      const s = annotStyle();
+      const w = 120 / Math.max(1, state.baseW || 1) / Math.max(1, state.zoom || 1);
+      addAnnotation(makeAnnotation("stamp", {
+        x: n.x, y: n.y, w, h: w * 0.55,
+        stampKind: s.stampKind, stampShape: s.stampShape,
+        stampDate: s.stampDate, stampDateText: stampDateText(),
+        color: STAMP_KINDS[s.stampKind]?.color
+      }));
+    }
+    return;
+  }
   if (state.tool === "select") {
     const hit = hitTest(snapped);
     if (hit) { selectItem(hit.item.id); }
@@ -2453,6 +3574,18 @@ function bindCanvas() {
     const snapped = snapPoint(pt, e);
     if (state.tool === "select") {
       const hit = hitTest(pt);
+      // Markup is checked first: it sits above the markers, so a click on a note
+      // placed over a marker must select the note, not the marker underneath.
+      const normSel = normPointFromEvent(pt);
+      const annHit = normSel ? findAnnotationAt(normSel) : null;
+      if (annHit) {
+        state.selectedAnnotId = annHit.id;
+        state.selectedId = null;
+        updateInspector();
+        drawOverlay();
+        return;
+      }
+      state.selectedAnnotId = null;
       if (hit) {
         selectItem(hit.item.id);
         startDrag(hit, pt);
@@ -2483,6 +3616,20 @@ function bindCanvas() {
       return;
     }
     if (state.tool === "riser") { placeRiser(snapped); return; }
+    if (isAnnotTool()) {
+      const norm = normPointFromEvent(pt);
+      if (!norm) return;
+      if (annotType() === "text") { placeTextAnnotation(norm); return; }
+      if (annotType() === "eraser") {
+        // the eraser works on press as well as on drag, so a tap erases; keep a
+        // drag marker so pointermove keeps erasing along the swipe
+        eraseAnnotationAt(norm);
+        state.annotDrag = { type: "eraser", start: norm };
+        return;
+      }
+      beginAnnotDrag(norm, e.pressure);
+      return;
+    }
   });
   canvas.addEventListener("pointermove", (e) => {
     if (isPenPointer(e)) { state.penContact = true; state.penContactAt = Date.now(); notePenSeen(); }
@@ -2507,6 +3654,15 @@ function bindCanvas() {
     const raw = eventPoint(e);
     const pt = snapPoint(raw, e);
     state.mouse = pt;
+    // A shape drag in progress owns the pointer until it is released.
+    if (state.annotDrag) {
+      const norm = normPointFromEvent(raw);
+      if (norm) {
+        if (state.annotDrag.type === "eraser") eraseAnnotationAt(norm);
+        else updateAnnotDrag(norm, e.pressure);
+      }
+      return;
+    }
     if (state.touchPan && state.touchPan.pointerId === e.pointerId) {
       const tp = state.touchPan;
       const dx = e.clientX - tp.startX;
@@ -2548,6 +3704,21 @@ function bindCanvas() {
     }
     state.pointers.delete(e.pointerId);
     if (state.pointers.size < 2) { state.pinch = null; state.pinchMoved = false; }
+    // Finish an annotation drag before the marker/pen paths below can claim it.
+    if (state.annotDrag) {
+      const norm = normPointFromEvent(eventPoint(e));
+      if (state.annotDrag.type === "eraser") {
+        state.annotDrag = null;
+        state.annotDraft = null;
+        drawOverlay();
+        canvas.style.cursor = "";
+        return;
+      }
+      if (e.type === "pointerup") endAnnotDrag(norm);
+      else { state.annotDrag = null; state.annotDraft = null; drawOverlay(); }
+      canvas.style.cursor = "";
+      return;
+    }
     // ---- ปากกาแตะจอ (ไม่ลาก) = วางจุดตรงปลายปากกา ----
     const tp = state.touchPan;
     if (tp && tp.pointerId === e.pointerId) {
@@ -2650,6 +3821,21 @@ function bindKeyboard() {
     if (key === "3") setTool("wire");
     if (key === "4") setTool("riser");
     if (key === "5") setTool("rack");
+    if (key === "6") setTool("annot:text");
+    if (key === "7") setTool("annot:line");
+    if (key === "8") setTool("annot:rect");
+    if (key === "9") setTool("annot:ellipse");
+    // P1 shortcuts. They are letters that the existing tools do not use; the
+    // chat/typing guard above keeps them out of text fields.
+    if (lower === "a") setTool("annot:arrow");
+    if (lower === "c") setTool("annot:curve");
+    if (lower === "f") setTool("annot:freehand");
+    if (lower === "x") setTool("annot:eraser");
+    if (lower === "h") setTool("annot:highlight");
+    if (lower === "u") setTool("annot:underline");
+    if (lower === "k") setTool("annot:strike");
+    if (lower === "s") setTool("annot:stamp");
+    if (lower === "l") $("btnAnnotPanel")?.click();
     if (key === "Delete" || key === "Backspace") {
       const checked = state.checkedItemIds || new Set();
       if (checked.size) {
@@ -2661,6 +3847,9 @@ function bindKeyboard() {
         state.selectedId = null;
         afterChange();
         showToast(`ลบ ${ids.length} รายการที่ติ๊กเลือกแล้ว (Delete)`, "success");
+      } else if (state.selectedAnnotId) {
+        e.preventDefault();
+        if (removeAnnotation(state.selectedAnnotId)) showToast("ลบหมายเหตุแล้ว (Delete)", "success");
       } else if (state.selectedId) {
         e.preventDefault();
         deleteSelected();
@@ -2668,6 +3857,8 @@ function bindKeyboard() {
     }
     if (key === "Escape") {
       state.draft = null; state.calib = null; state.aiZone = null;
+      // cancel a shape that is still being dragged
+      if (state.annotDrag) { state.annotDrag = null; state.annotDraft = null; }
       if (state.ai.mode) { state.ai.mode = null; closeAiBar(); }
       drawOverlay();
     }
@@ -3227,18 +4418,32 @@ function drawItemsToContext(ctx, items, w, h, scale) {
 /* ------------------------------------------------------------------ *
  * 13. Project files (.hiroisho.json)
  * ------------------------------------------------------------------ */
-async function buildProjectExport() {
-  const data = JSON.parse(JSON.stringify(state.project));
+async function buildProjectExport({ includePdfs = true } = {}) {
+  // Drops the cached drawing bytes (pdf.__bytes, tens of MB per sheet) while
+  // copying. Without this the deep copy turned a multi-megabyte Uint8Array
+  // into a plain object on every save, which took seconds of main-thread time
+  // even though the bytes were thrown away a few lines later.
+  const data = JSON.parse(JSON.stringify(state.project, (key, value) => {
+    if (key === "__bytes" || key === "data") return undefined;
+    return value;
+  }));
   data.exportedAt = new Date().toISOString();
   data.pdfs = [];
   for (const pdf of state.project.pdfs) {
-    await loadPdfFromIdbIfNeeded(pdf);
-    const bytes = await pdfBytes(pdf);
-    data.pdfs.push({
+    const meta = {
       id: pdf.id, name: pdf.name, pageCount: pdf.pageCount, rev: pdf.rev || 0,
-      scales: pdf.scales || {}, pageFloors: pdf.pageFloors || {},
-      data: bytes ? b64FromBytes(bytes) : ""
-    });
+      scales: pdf.scales || {}, pageFloors: pdf.pageFloors || {}
+    };
+    // Drive auto-save sends the drawing list without the drawing bytes.
+    // Encoding every PDF to base64 on every auto-save blocked the main thread
+    // for ~450 ms per save; the drawings themselves do not change while the
+    // user is placing markers.
+    if (includePdfs) {
+      await loadPdfFromIdbIfNeeded(pdf);
+      const bytes = await pdfBytes(pdf);
+      meta.data = bytes ? b64FromBytes(bytes) : "";
+    }
+    data.pdfs.push(meta);
   }
   data.masterDb = JSON.parse(JSON.stringify(state.masterDb));
   return data;
@@ -3379,32 +4584,70 @@ async function driveFetch(url, options = {}) {
   }
   return res;
 }
+// Drive returns at most `pageSize` files per request and hands back a
+// nextPageToken for the rest. The old code asked for 50 and never followed the
+// token, so every file past the 50th silently vanished from the list.
+const DRIVE_PAGE_SIZE = 1000;   // Drive's maximum for files.list
+const DRIVE_MAX_FILES = 5000;   // stop a runaway loop on a huge shared drive
+async function fetchAllDriveFiles(folderId) {
+  const q = folderId ? `'${folderId}' in parents and trashed=false` : "trashed=false";
+  const all = [];
+  let pageToken = "";
+  let guard = 0;
+  do {
+    const url = "https://www.googleapis.com/drive/v3/files" +
+      `?q=${encodeURIComponent(q)}` +
+      "&fields=nextPageToken,files(id,name,size,modifiedTime)" +
+      "&orderBy=modifiedTime desc" +
+      `&pageSize=${DRIVE_PAGE_SIZE}` +
+      "&supportsAllDrives=true&includeItemsFromAllDrives=true" +
+      (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "");
+    const json = await (await driveFetch(url)).json();
+    if (Array.isArray(json.files)) all.push(...json.files);
+    pageToken = json.nextPageToken || "";
+  } while (pageToken && all.length < DRIVE_MAX_FILES && ++guard < 50);
+  return all;
+}
+// One cached formatter instead of building a new one per row (68 ms per 500
+// rows became 1.5 ms), plus event delegation instead of one listener per button.
+let driveDateFormatter = null;
+function formatDriveDate(iso) {
+  if (!iso) return "—";
+  try {
+    if (!driveDateFormatter) {
+      driveDateFormatter = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short" });
+    }
+    return driveDateFormatter.format(new Date(iso));
+  } catch (_) {
+    return new Date(iso).toLocaleString("th-TH");
+  }
+}
+function wireDriveTableActions(body) {
+  if (!body || body.dataset.wired === "1") return;
+  body.dataset.wired = "1";
+  body.addEventListener("click", (e) => {
+    const openBtn = e.target.closest("[data-drive-open]");
+    if (openBtn) { openDriveProject(openBtn.dataset.driveOpen); return; }
+    const delBtn = e.target.closest("[data-drive-del]");
+    if (delBtn) { deleteDriveProject(delBtn.dataset.driveDel); }
+  });
+}
 async function listDriveProjects() {
   if (!driveReady()) { showToast("กรุณาเชื่อมต่อ Google Drive ก่อน", "warn"); return; }
   const body = $("gdriveProjectsTableBody");
   try {
-    const folder = state.drive.folderId;
-    const q = folder ? `'${folder}' in parents and trashed=false` : "trashed=false";
-    const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,size,modifiedTime)&orderBy=modifiedTime desc&pageSize=50&supportsAllDrives=true`;
-    const res = await driveFetch(url);
-    const json = await res.json();
-    state.drive.files = json.files || [];
+    state.drive.files = await fetchAllDriveFiles(state.drive.folderId);
     if (body) {
       body.innerHTML = state.drive.files.length
         ? state.drive.files.map(f => `
           <tr class="hover:bg-slate-800/40">
             <td class="py-2 px-3 text-white">${escapeHtml(f.name)}</td>
             <td class="py-2 px-3 text-center text-slate-400">${f.size ? (Number(f.size) / 1024).toFixed(0) + " KB" : "—"}</td>
-            <td class="py-2 px-3 text-slate-400">${f.modifiedTime ? new Date(f.modifiedTime).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "—"}</td>
+            <td class="py-2 px-3 text-slate-400">${formatDriveDate(f.modifiedTime)}</td>
             <td class="py-2 px-3 text-right whitespace-nowrap"><button type="button" class="px-2 py-1 rounded bg-sky-600/80 hover:bg-sky-500 text-white inline-flex items-center gap-1" data-drive-open="${f.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button> <button type="button" class="px-2 py-1 rounded bg-rose-600/70 hover:bg-rose-500 text-white inline-flex items-center gap-1" data-drive-del="${f.id}" title="ลบไฟล์บน Drive"><i data-lucide="trash-2" class="w-3 h-3"></i>ลบ</button></td>
           </tr>`).join("")
         : `<tr><td colspan="4" class="py-4 text-center text-slate-500">ไม่พบไฟล์โครงการในโฟลเดอร์นี้</td></tr>`;
-      body.querySelectorAll("[data-drive-open]").forEach(btn => {
-        btn.addEventListener("click", () => openDriveProject(btn.dataset.driveOpen));
-      });
-      body.querySelectorAll("[data-drive-del]").forEach(btn => {
-        btn.addEventListener("click", () => deleteDriveProject(btn.dataset.driveDel));
-      });
+      wireDriveTableActions(body);
       if (window.lucide?.createIcons) window.lucide.createIcons();
     }
     showToast(`พบโครงการบน Drive ${state.drive.files.length} ไฟล์`, "success");
@@ -3436,6 +4679,17 @@ async function uploadDriveProject(existingId, filename, content) {
   });
   return await res.json();
 }
+// Cheap fingerprint of everything that goes into the Drive file. Used to skip
+// an upload when nothing has actually changed.
+function drivePayloadHash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${text.length}:${(h >>> 0).toString(36)}`;
+}
+let lastDriveHash = "";
 async function saveToDrive(silent = false) {
   if (!driveReady()) {
     if (!silent) {
@@ -3446,15 +4700,34 @@ async function saveToDrive(silent = false) {
   }
   try {
     if (!silent) showToast("กำลังอัปโหลดขึ้น Google Drive...", "info");
-    const data = await buildProjectExport();
+    // Auto-save (silent) sends the project without the drawing bytes: that is
+    // what used to block the page for ~450 ms and push 43 MB every 25 s.
+    const data = await buildProjectExport({ includePdfs: !silent });
+    // These three fields must stay out of the fingerprint, or it can never
+    // match and every auto-save would upload again:
+    //  - exportedAt: a fresh timestamp on every call
+    //  - updatedAt: saveToDrive itself rewrites it after a successful upload
+    //  - driveFileId: the upload fills it in on first save
+    // Everything the user can actually change (markers, areas, drawings list,
+    // master data) stays in, so real edits are still detected.
+    const { exportedAt, updatedAt, driveFileId, ...fingerprintable } = data;
+    const hash = drivePayloadHash(JSON.stringify(fingerprintable));
+    const text = JSON.stringify(data);
+    // Nothing changed since the last successful upload: do not touch Drive.
+    if (silent && hash === lastDriveHash && state.project.driveFileId) {
+      return;
+    }
     const filename = `${state.project.name || "hiroisho"}.hiroisho.json`;
-    const json = await uploadDriveProject(state.project.driveFileId, filename, JSON.stringify(data));
+    const json = await uploadDriveProject(state.project.driveFileId, filename, text);
     if (json?.id) state.project.driveFileId = json.id;
+    lastDriveHash = hash;
+
     state.project.updatedAt = Date.now();
     persistProject();
     if (!silent) {
       showToast("อัปโหลดโครงการขึ้น Google Drive แล้ว", "success");
-      await listDriveProjects();
+      // The list is not reloaded here: it forced a second round of Drive work
+      // and a full table rebuild on every single save. The refresh button does it.
     } else {
       const st = $("gdriveAutoSaveStatus");
       if (st) st.textContent = `เซฟอัตโนมัติล่าสุด ${new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`;
@@ -3502,11 +4775,17 @@ async function uploadDriveProjectFromFile(file) {
   }
 }
 let driveAutoTimer = null;
+// 60 s of quiet before an auto-save, instead of 25 s. Every edit (each marker
+// placed) restarts this timer, so a busy session no longer fires an upload
+// up to 144 times an hour.
+const DRIVE_AUTOSAVE_DELAY = 60000;
 function scheduleGDriveAutoSave() {
   const enabled = $("chkGDriveAutoSave")?.checked;
   if (!enabled || !driveReady()) return;
   clearTimeout(driveAutoTimer);
-  driveAutoTimer = setTimeout(() => { if ($("chkGDriveAutoSave")?.checked) saveToDrive(true); }, 25000);
+  driveAutoTimer = setTimeout(() => {
+    if ($("chkGDriveAutoSave")?.checked && driveReady()) saveToDrive(true);
+  }, DRIVE_AUTOSAVE_DELAY);
 }
 
 /* ------------------------------------------------------------------ *
@@ -3908,6 +5187,36 @@ async function capturePageBitmap(maxWidth = 1600) {
   const task = page.render({ canvasContext: ctx, viewport: page.getViewport({ scale }) });
   await task.promise;
   return canvas;
+}
+// A scanned-looking drawing sometimes carries real text that the glyphs fail
+// to draw (a subset font missing the Latin range is the usual cause). The
+// picture alone then reaches the AI as empty boxes. Extract the page text as
+// well, normalised and de-duplicated, so reading a drawing does not depend on
+// the font being complete.
+async function extractPageText(maxChars = 6000) {
+  const pdf = currentPdf();
+  if (!pdf) return "";
+  try {
+    const doc = await getPdfDoc(pdf);
+    if (!doc) return "";
+    const page = await doc.getPage(pageNumber());
+    const tc = await page.getTextContent();
+    const seen = new Set();
+    const parts = [];
+    for (const item of tc.items) {
+      if (typeof item.str !== "string") continue;
+      // Glyph ids that map to nothing arrive as \u0000; a run of them is noise.
+      const cleaned = item.str.replace(/\u0000+/g, " ").replace(/\s+/g, " ").trim();
+      if (!cleaned || seen.has(cleaned)) continue;
+      seen.add(cleaned);
+      parts.push(cleaned);
+      if (parts.join(" ").length > maxChars) break;
+    }
+    return parts.join(" ").slice(0, maxChars);
+  } catch (err) {
+    console.warn("ดึงข้อความจาก PDF ไม่สำเร็จ", err);
+    return "";
+  }
 }
 async function aiImageDataUrl(crop = null, maxWidth = 1600) {
   const canvas = await capturePageBitmap(maxWidth);
@@ -4372,6 +5681,88 @@ function bindUI() {
   });
   $("btnUndo")?.addEventListener("click", undo);
   $("btnRedo")?.addEventListener("click", redo);
+  // ---- Annotation toolbar + settings panel ----
+  document.querySelectorAll("[data-annot-tool]").forEach(b => {
+    b.addEventListener("click", () => setTool(b.dataset.annotTool));
+  });
+  syncAnnotSettingsInputs();
+  const applyAnnotStyle = (patch) => {
+    state.annotStyle = { ...annotStyle(), ...patch };
+    writeJSON("hiroisho_annot_style", state.annotStyle);
+  };
+  $("inputAnnotColor")?.addEventListener("input", (e) => {
+    applyAnnotStyle({ color: e.target.value });
+    // recolour the annotation the user just selected, so the picker does
+    // something visible instead of only affecting the next stroke
+    const sel = (state.project.annotations || []).find(a => a.id === state.selectedAnnotId);
+    if (sel) { pushUndo(); sel.color = e.target.value; sel.updatedAt = Date.now(); afterChange(); drawOverlay(); }
+  });
+  $("inputAnnotOpacity")?.addEventListener("input", (e) => applyAnnotStyle({ opacity: clamp(Number(e.target.value) / 100, 0.1, 1) }));
+  $("inputAnnotWidth")?.addEventListener("input", (e) => applyAnnotStyle({ strokeWidth: Number(e.target.value) }));
+  $("inputAnnotFontSize")?.addEventListener("input", (e) => applyAnnotStyle({ fontSize: Number(e.target.value) }));
+  $("selectAnnotFont")?.addEventListener("change", (e) => applyAnnotStyle({ fontFamily: e.target.value }));
+  $("inputArrowStart")?.addEventListener("change", (e) => applyAnnotStyle({ arrowStart: e.target.checked }));
+  $("inputArrowEnd")?.addEventListener("change", (e) => applyAnnotStyle({ arrowEnd: e.target.checked }));
+  $("inputPressure")?.addEventListener("change", (e) => applyAnnotStyle({ pressure: e.target.checked }));
+  $("inputStampDate")?.addEventListener("change", (e) => applyAnnotStyle({ stampDate: e.target.checked }));
+  // Choosing a stamp kind also sets its colour, so the choice reads at a glance.
+  $("selectStampKind")?.addEventListener("change", (e) => {
+    const kind = e.target.value;
+    applyAnnotStyle({ stampKind: kind, color: STAMP_KINDS[kind]?.color || "#16a34a" });
+    syncAnnotSettingsInputs();
+  });
+  $("selectStampShape")?.addEventListener("change", (e) => applyAnnotStyle({ stampShape: e.target.value }));
+  // ---- Annotation list panel (US-12) ----
+  const toggleAnnotList = (force) => {
+    const el = $("panelAnnotList");
+    if (!el) return;
+    const show = force === undefined ? el.classList.contains("hidden") : force;
+    el.classList.toggle("hidden", !show);
+    if (show) renderAnnotList();
+  };
+  $("btnAnnotPanel")?.addEventListener("click", () => toggleAnnotList());
+  $("btnCloseAnnotList")?.addEventListener("click", () => toggleAnnotList(false));
+  // One delegated handler for every row, including rows drawn later.
+  $("annotListBody")?.addEventListener("click", (e) => {
+    const delBtn = e.target.closest("[data-annot-del]");
+    if (delBtn) {
+      e.stopPropagation();
+      removeAnnotation(delBtn.dataset.annotDel);
+      renderAnnotList();
+      return;
+    }
+    const row = e.target.closest("[data-annot-row]");
+    if (!row) return;
+    state.selectedAnnotId = row.dataset.annotRow;
+    state.selectedId = null;
+    drawOverlay();
+    renderAnnotList();
+  });
+  // ---- Export / Import (US-13) ----
+  $("btnExportAnnots")?.addEventListener("click", () => downloadAnnotations("all"));
+  $("btnImportAnnots")?.addEventListener("click", () => $("inputImportAnnots")?.click());
+  $("inputImportAnnots")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";   // allow re-picking the same file
+    if (!file) return;
+    const parsed = await readAnnotationsFile(file);
+    if (!parsed) return;
+    const added = applyAnnotationsImport(parsed, "merge");
+    const note = parsed.skipped ? ` (ข้าม ${parsed.skipped} รายการที่อ่านไม่ได้)` : "";
+    showToast(`นำเข้าหมายเหตุ ${added} รายการ${note}`, "success");
+    renderAnnotList();
+  });
+  $("btnClearPageAnnots")?.addEventListener("click", () => {
+    const list = annotationsForPage();
+    if (!list.length) { showToast("หน้านี้ยังไม่มีหมายเหตุ", "info"); return; }
+    pushUndo();
+    const ids = new Set(list.map(a => a.id));
+    state.project.annotations = (state.project.annotations || []).filter(a => !ids.has(a.id));
+    state.selectedAnnotId = null;
+    afterChange();
+    drawOverlay();
+    showToast(`ลบหมายเหตุในหน้านี้ ${ids.size} รายการ`, "success");
+  });
   $("btnOrthoLock")?.addEventListener("click", toggleOrtho);
   $("btnPalmRejection")?.addEventListener("click", togglePalm);
   document.querySelectorAll(".input-mode-btn").forEach(b => {
@@ -5010,6 +6401,29 @@ async function boot() {
     currentPdf,
     pageItems,
     pageNumber,
+    // Drive module, exposed so the save/list behaviour can be checked from the
+    // console without a real Google account.
+    drive: { saveToDrive, listDriveProjects, buildProjectExport, fetchAllDriveFiles },
+    // PDF pipeline, exposed so the render output can be inspected and compared
+    // against a reference raster without opening a real drawing by hand.
+    pdf: { getPdfDoc, pdfBytes, renderPdfPage, capturePageBitmap, openPdfDocWithPassword, addPdfFiles },
+    // PDF review comments, exposed so their extraction can be checked on a
+    // reviewed drawing without clicking through the sheet.
+    comments: { loadPageComments, commentsFor, drawComments, extractPageText },
+    // Annotation tools, exposed so the P0 behaviour can be checked from the
+    // console without clicking every shape by hand.
+    annot: { addAnnotation, removeAnnotation, makeAnnotation, annotationsForPage,
+             findAnnotationAt, drawAnnotations, setTool, isAnnotTool,
+             eraseAnnotationAt, simplifyPath, stampDateText, freehandLengthPx,
+             buildAnnotationsExport, validateAnnotationsFile, applyAnnotationsImport,
+             downloadAnnotations, readAnnotationsFile, renderAnnotList },
+    undo, redo, pushUndo, applySnapshot, snapshotItems, persistProject,
+    togglePdfComments() {
+      state.showPdfComments = state.showPdfComments === false;
+      writeJSON("hiroisho_pdf_comments", state.showPdfComments);
+      drawOverlayNow();
+      return state.showPdfComments;
+    },
     viewStats() {
       const p = $("pdfRenderCanvas"), o = $("overlayRenderCanvas");
       const reg = state.viewRegion;
