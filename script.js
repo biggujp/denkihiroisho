@@ -81,6 +81,18 @@ function formatMeters(m) {
   const n = Number(m) || 0;
   return n.toFixed(1);
 }
+// Floor order: pit (lowest) -> B1 -> 1F -> 2F -> ... -> RF (highest).
+function floorRank(floor) {
+  const s = String(floor || "").trim();
+  if (!s) return 0;
+  if (/ピット|ﾋﾟｯﾄ|ﾋﾟﾂﾄ|pit|床下/i.test(s)) return -10000;
+  const basement = s.match(/(?:B|地下)\s*(\d+)/i);
+  if (basement) return -1000 - Number(basement[1]);
+  if (/RF|屋上|塔屋/i.test(s)) return 10000;
+  const f = s.match(/(-?\d+(?:\.\d+)?)\s*F/i) || s.match(/(\d+)\s*階/);
+  if (f) return Number(f[1]);
+  return 0;
+}
 function uid(prefix = "id") {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -184,6 +196,8 @@ const state = {
   showWireTags: readJSON("hiroisho_tag_visibility", {}).wire ?? true,
   showRackTags: readJSON("hiroisho_tag_visibility", {}).rack ?? true,
   countShape: localStorage.getItem("hiroisho_marker_shape") || "circle",
+  markerSize: Number(localStorage.getItem("hiroisho_marker_size")) || 9,
+  tagSize: Number(localStorage.getItem("hiroisho_tag_size")) || 10,
   countPerClick: 1,
   inputMode: localStorage.getItem("hiroisho_input_mode") || "auto",
   lastPointerType: "mouse",
@@ -927,7 +941,10 @@ async function getPdfDoc(pdf) {
     cMapUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/",
     cMapPacked: true,
     standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
-    useSystemFonts: true
+    useSystemFonts: true,
+    disableFontFace: false,
+    isEvalSupported: false,
+    useWorkerFetch: false
   }).promise;
   state.pdfDocs.set(pdf.id, doc);
   return doc;
@@ -1190,21 +1207,47 @@ function shapePath(ctx, x, y, r, shape, rotation = 0) {
       ctx.arc(x, y, r, 0, Math.PI * 2);
   }
 }
-function labelBox(ctx, x, y, text, color) {
-  ctx.font = "600 10px Inter, 'Noto Sans Thai', sans-serif";
-  const pad = 3;
-  const w = ctx.measureText(text).width + pad * 2;
-  const h = 14;
-  ctx.fillStyle = "rgba(2,6,23,0.82)";
-  ctx.strokeStyle = color || "#475569";
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.roundRect(x, y - h + 2, w, h, 3);
-  ctx.fill(); ctx.stroke();
-  ctx.fillStyle = "#e2e8f0";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, x + pad, y - h / 2 + 2);
+// Tag label: red text, thin (like a 0.5 pen), no border and no background.
+// Drawn centered horizontally, sitting just above the anchor point.
+function labelBox(ctx, cx, cy, text) {
+  if (!text) return 0;
+  const size = clamp(Number(state.tagSize) || 10, 6, 48);
+  ctx.save();
+  // Japanese font first, so half-width katakana (e.g. ﾄﾞ) keeps its dakuten attached.
+  ctx.font = `400 ${size}px 'Noto Sans JP', Inter, 'Noto Sans Thai', sans-serif`;
+  ctx.fillStyle = "#ef4444";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.fillText(text, cx, cy);
+  const w = ctx.measureText(text).width;
+  ctx.restore();
   return w;
+}
+function wireMethodLabel(item) {
+  const method = item.wiringMethod || "ｺ";
+  let tag = `${formatMeters(item.meters)}${method}`;
+  if (method === "ｶ" || method === "PF") {
+    if (item.sharedConduit) tag += "、(同一配管)";
+    else if (item.conduitMethod) tag += `、${item.conduitMethod}`;
+  }
+  return tag;
+}
+function rackFittingCode(name) {
+  const s = String(name || "");
+  if (/水平|横/.test(s) && /エルボ|ｴﾙﾎﾞ/.test(s)) return "L";
+  if (/立上/.test(s) && /エルボ|ｴﾙﾎﾞ/.test(s)) return "U";
+  if (/立下/.test(s) && /エルボ|ｴﾙﾎﾞ/.test(s)) return "D";
+  if (/チーズ|ﾁｰｽﾞ/.test(s)) return "T";
+  if (/クロス|ｸﾛｽ/.test(s)) return "X";
+  if (/エンド|ｷｬｯﾌﾟ/.test(s)) return "E";
+  if (/エルボ|ｴﾙﾎﾞ/.test(s)) return "L";
+  return "";
+}
+function rackLabel(item) {
+  if (item.mode === "vertical") return `垂直${formatMeters(item.meters)}`;
+  const code = rackFittingCode(item.fitting);
+  const fit = code && item.fittingQty ? `「${code}x${item.fittingQty}」` : "";
+  return `水平${formatMeters(item.meters)}${fit}`;
 }
 function drawOverlay() {
   const canvas = $("overlayRenderCanvas");
@@ -1228,7 +1271,7 @@ function drawOverlay() {
   for (const item of items) {
     if (item.type === "count" && state.showCountTags !== false) {
       const p = toBase(item.x, item.y);
-      const r = 9;
+      const r = clamp(Number(state.markerSize) || 9, 4, 40);
       const color = item.color || "#ef4444";
       ctx.beginPath();
       ctx.fillStyle = hexA(color, 0.42);
@@ -1256,20 +1299,21 @@ function drawOverlay() {
         ctx.fillStyle = "#facc15";
         ctx.fill();
       }
-      const tag = `${item.name || ""}${(item.qty || 1) > 1 ? ` ×${item.qty}` : ""}`;
-      labelBox(ctx, p.x + r + 3, p.y - r, tag, color);
+      const tag = (item.qty || 1) > 1 ? `×${item.qty}` : "";
+      labelBox(ctx, p.x, p.y - r - 3, tag);
     }
     if (item.type === "wire" && state.showWireTags !== false) {
-      drawPoly(ctx, item.points, item.color || "#0ea5e9", item);
+      drawPoly(ctx, item.points, item.color || "#ef4444", item);
     }
     if (item.type === "rack" && state.showRackTags !== false) {
-      drawPoly(ctx, item.points, item.color || "#f97316", item);
+      drawPoly(ctx, item.points, item.color || "#ef4444", item);
     }
     if (item.type === "riser" && state.showWireTags !== false) {
       const p = toBase(item.x, item.y);
-      const color = item.color || "#0ea5e9";
+      const color = item.color || "#ef4444";
+      const rr = clamp(Number(state.markerSize) || 9, 4, 40);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
       ctx.fillStyle = hexA(color, 0.35);
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.6;
@@ -1285,7 +1329,7 @@ function drawOverlay() {
         ctx.beginPath(); ctx.arc(p.x, p.y, 13, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
       }
-      labelBox(ctx, p.x + 12, p.y - 9, `立上 ${formatMeters(item.meters)}m`, color);
+      labelBox(ctx, p.x, p.y - rr - 3, wireMethodLabel(item));
     }
   }
 
@@ -1304,13 +1348,11 @@ function drawPoly(ctx, points, color, item) {
   if (!points || points.length < 2) return;
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.lineWidth = item.type === "rack" ? 4.5 : 2.6;
+  ctx.lineWidth = item.type === "rack" ? 2 : 0.9;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  if (item.type === "wire") {
-    const method = item.wiringMethod || "ｺ";
-    ctx.setLineDash(method === "ﾄﾞ" ? [8, 4] : method === "ｶ" || method === "PF" ? [10, 4, 2, 4] : []);
-  }
+  // All horizontal wires use a continuous (solid) line, whatever the wiring method.
+  if (item.type === "wire") ctx.setLineDash([]);
   ctx.beginPath();
   points.forEach((pt, i) => {
     const p = toBase(pt.x, pt.y);
@@ -1338,15 +1380,31 @@ function drawPoly(ctx, points, color, item) {
     ctx.setLineDash([]);
   }
   ctx.restore();
-  const mid = points[Math.floor(points.length / 2)];
-  const p = toBase(mid.x, mid.y);
-  let tag = "";
-  if (item.type === "wire") {
-    tag = `${item.wireType || ""} ${item.wireSize || ""} ×${item.wireCount || 1} · ${formatMeters(item.meters)}m`;
-  } else {
-    tag = `${item.spec || ""} ×${item.count || 1} · ${formatMeters(item.meters)}m`;
+  const p = polyMidBase(points);
+  const tag = item.type === "wire" ? wireMethodLabel(item) : rackLabel(item);
+  labelBox(ctx, p.x, p.y - 6, tag);
+}
+// Point at half of the polyline length (base PDF units), so the tag sits
+// centered on the line instead of at its last point.
+function polyMidBase(points) {
+  if (!points || !points.length) return { x: 0, y: 0 };
+  if (points.length === 1) return toBase(points[0].x, points[0].y);
+  const pts = points.map(pt => toBase(pt.x, pt.y));
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  if (!total) return pts[0];
+  let left = total / 2;
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i].x - pts[i - 1].x;
+    const dy = pts[i].y - pts[i - 1].y;
+    const len = Math.hypot(dx, dy) || 1;
+    if (left <= len) {
+      const t = left / len;
+      return { x: pts[i - 1].x + dx * t, y: pts[i - 1].y + dy * t };
+    }
+    left -= len;
   }
-  labelBox(ctx, p.x + 6, p.y - 8, tag, color);
+  return pts[pts.length - 1];
 }
 function drawDraft(ctx) {
   const d = state.draft;
@@ -1364,7 +1422,8 @@ function drawDraft(ctx) {
   ctx.save();
   ctx.strokeStyle = d.type === "rack" ? "#f97316" : "#38bdf8";
   ctx.lineWidth = 2;
-  ctx.setLineDash([6, 4]);
+  // Preview line is continuous too, so the drawn line looks the same as the preview.
+  ctx.setLineDash([]);
   ctx.beginPath();
   pts.forEach((pt, i) => {
     const p = toBase(pt.x, pt.y);
@@ -1439,6 +1498,8 @@ function afterChange() {
   renderHiroishoFilters();
   if (isHiroishoOpen()) renderHiroishoTable();
   syncRoomItems();
+  // Cloud auto-save works for anyone connected to Google Drive (not only the room host).
+  if (typeof driveReady === "function" && driveReady() && $("chkGDriveAutoSave")?.checked) scheduleGDriveAutoSave();
 }
 function itemLabel(item) {
   if (item.type === "count") return `${item.name} ×${item.qty}`;
@@ -1535,6 +1596,7 @@ function newWireItem(points, cfg) {
     wiringMethod: cfg.wiringMethod,
     conduitMethod: cfg.conduitMethod,
     conduitType: cfg.conduitType,
+    sharedConduit: Boolean(cfg.sharedConduit),
     extras: cfg.extras || [],
     area: { ...state.project.activeArea },
     system: state.project.activeSystem,
@@ -1562,7 +1624,7 @@ function finishDraft() {
       points: d.points.map(p => ({ x: p.x, y: p.y })),
       meters: rackMeters(d.points, mode),
       spec, count, fitting, fittingQty, mode,
-      color: "#f97316",
+      color: state.selectedColor || "#ef4444",
       area: { ...state.project.activeArea },
       system: state.project.activeSystem,
       updatedAt: Date.now()
@@ -1593,7 +1655,9 @@ function placeRiser(pt) {
     wireSize: cfg.wireSize,
     conduitCount: cfg.conduitCount,
     conduitType: cfg.conduitType,
+    sharedConduit: Boolean(cfg.sharedConduit),
     wiringMethod: cfg.wiringMethod,
+    conduitMethod: cfg.conduitMethod,
     area: { ...state.project.activeArea },
     system: state.project.activeSystem,
     updatedAt: Date.now()
@@ -2491,10 +2555,13 @@ function hiroishoData() {
       const key = [item.system, item.pdfId, item.page, item.category, item.name, item.spec1, item.spec2, item.spec3, item.area?.building, item.area?.floor, item.area?.zone].join("|");
       const row = counts.get(key) || {
         system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
+        building: item.area?.building || "", floor: item.area?.floor || "", zone: item.area?.zone || "",
         pdfId: item.pdfId, pageNo: item.page, category: item.category, name: item.name,
-        spec1: item.spec1, spec2: item.spec2, spec3: item.spec3, qty: 0
+        spec1: item.spec1, spec2: item.spec2, spec3: item.spec3, qty: 0, values: []
       };
-      row.qty += Number(item.qty) || 1;
+      const q = Number(item.qty) || 1;
+      row.qty += q;
+      row.values.push(q);
       counts.set(key, row);
     }
     if (item.type === "wire" || item.type === "riser") {
@@ -2504,29 +2571,36 @@ function hiroishoData() {
         item.conduitType, item.wiringMethod, item.conduitMethod].join("|");
       const row = wires.get(key) || {
         system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
+        building: item.area?.building || "", floor: item.area?.floor || "", zone: item.area?.zone || "",
         pdfId: item.pdfId, pageNo: item.page, side: item.side, circuit: item.circuit,
         type1: item.wireType, size1: item.wireSize, type2: extra.wireType || "", size2: extra.wireSize || "",
         conduit: item.conduitType, method: `${item.wiringMethod || ""}${item.conduitMethod ? "/" + item.conduitMethod : ""}`,
-        meters: 0, risers: 0, points: 0
+        meters: 0, risers: 0, points: 0, metersVals: [], riserVals: []
       };
-      if (item.type === "wire") { row.meters += Number(item.meters) || 0; row.points++; }
-      if (item.type === "riser") { row.risers += Number(item.meters) || 0; row.points++; }
+      if (item.type === "wire") { const mm = Number(item.meters) || 0; row.meters += mm; row.metersVals.push(mm); row.points++; }
+      if (item.type === "riser") { const rr = Number(item.meters) || 0; row.risers += rr; row.riserVals.push(rr); row.points++; }
       wires.set(key, row);
     }
     if (item.type === "rack") {
       const key = [item.system, item.pdfId, item.page, item.area?.building, item.area?.floor, item.area?.zone, item.spec].join("|");
       const row = racks.get(key) || {
         system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
+        building: item.area?.building || "", floor: item.area?.floor || "", zone: item.area?.zone || "",
         pdfId: item.pdfId, pageNo: item.page, spec: item.spec,
-        horizontal: 0, vertical: 0, risers: 0, fittings: new Map()
+        horizontal: 0, vertical: 0, risers: 0, fittings: new Map(), hVals: [], vVals: []
       };
-      if (item.mode === "vertical") row.vertical += Number(item.meters) || 0;
-      else row.horizontal += Number(item.meters) || 0;
+      const rm = Number(item.meters) || 0;
+      if (item.mode === "vertical") { row.vertical += rm; row.vVals.push(rm); }
+      else { row.horizontal += rm; row.hVals.push(rm); }
       if (item.fitting && item.fittingQty) row.fittings.set(item.fitting, (row.fittings.get(item.fitting) || 0) + Number(item.fittingQty));
       racks.set(key, row);
     }
   }
-  const sortRows = (a, b) => String(a.pageNo).localeCompare(String(b.pageNo)) || String(a.area).localeCompare(String(b.area));
+  const sortRows = (a, b) =>
+    floorRank(a.floor) - floorRank(b.floor) ||
+    String(a.building || "").localeCompare(String(b.building || ""), "ja") ||
+    String(a.zone || "").localeCompare(String(b.zone || ""), "ja") ||
+    Number(a.pageNo) - Number(b.pageNo);
   return {
     counts: [...counts.values()].sort(sortRows),
     wires: [...wires.values()].sort(sortRows),
@@ -2601,13 +2675,38 @@ function renderHiroishoTable() {
     }
   }
 }
+// Excel: the total cell is a sum formula of every recorded item (e.g. =5.0+5.0+5.0),
+// with one decimal place for lengths. The web table still shows the total number.
+function sumFormulaCell(values, decimals) {
+  const nums = (values || []).map(v => Number(v) || 0);
+  if (!nums.length) return null;
+  const fmt = n => decimals ? n.toFixed(decimals) : String(Math.round(n));
+  if (nums.length === 1) return { t: "n", v: nums[0], z: decimals ? "0.0" : "0" };
+  return { t: "n", f: nums.map(fmt).join("+"), z: decimals ? "0.0" : "0" };
+}
+function setNumFormat(ws, r, c) {
+  const addr = XLSX.utils.encode_cell({ r, c });
+  if (ws[addr] && typeof ws[addr].v === "number") ws[addr].z = "0.0";
+}
+function applyOneDecimal(ws, cols) {
+  if (!ws || !ws["!ref"]) return;
+  const range = XLSX.utils.decode_range(ws["!ref"]);
+  for (let r = 1; r <= range.e.r; r++) {
+    for (const c of cols) {
+      const cell = ws[XLSX.utils.encode_cell({ r, c })];
+      if (cell && (typeof cell.v === "number" || cell.f)) cell.z = "0.0";
+    }
+  }
+}
 function exportExcel() {
   const data = hiroishoData();
   const wb = XLSX.utils.book_new();
+
   const countAoa = [["ระบบ", "棟/階/区分け", "หน้า PDF", "工種", "名称", "仕様1 / 2 / 3", "รวม (個)"]];
   data.counts.forEach(r => countAoa.push([r.system, r.area, Number(r.page), r.category, r.name, [r.spec1, r.spec2, r.spec3].filter(Boolean).join(" / "), r.qty]));
   countAoa.push(["", "", "", "", "", "รวมทั้งสิ้น", data.counts.reduce((s, r) => s + r.qty, 0)]);
   const ws1 = XLSX.utils.aoa_to_sheet(countAoa);
+  data.counts.forEach((r, i) => { const cell = sumFormulaCell(r.values, 0); if (cell) ws1[XLSX.utils.encode_cell({ r: i + 1, c: 6 })] = cell; });
   ws1["!cols"] = [{ wch: 10 }, { wch: 18 }, { wch: 22 }, { wch: 14 }, { wch: 22 }, { wch: 30 }, { wch: 10 }];
   XLSX.utils.book_append_sheet(wb, ws1, "個数");
 
@@ -2615,6 +2714,11 @@ function exportExcel() {
   data.wires.forEach(r => wireAoa.push([r.system, [r.side, r.circuit].filter(Boolean).join(" "), r.area, Number(r.page), r.type1, r.size1, r.type2, r.size2, r.conduit, r.method, Number(formatMeters(r.meters)), Number(formatMeters(r.risers)), r.points]));
   wireAoa.push(["", "", "", "", "", "", "", "", "", "รวม", Number(formatMeters(data.wires.reduce((s, r) => s + r.meters, 0))), Number(formatMeters(data.wires.reduce((s, r) => s + r.risers, 0))), data.wires.reduce((s, r) => s + r.points, 0)]);
   const ws2 = XLSX.utils.aoa_to_sheet(wireAoa);
+  data.wires.forEach((r, i) => {
+    setNumFormat(ws2, i + 1, 10); setNumFormat(ws2, i + 1, 11);
+    const mCell = sumFormulaCell(r.metersVals, 1); if (mCell) ws2[XLSX.utils.encode_cell({ r: i + 1, c: 10 })] = mCell;
+    const rCell = sumFormulaCell(r.riserVals, 1); if (rCell) ws2[XLSX.utils.encode_cell({ r: i + 1, c: 11 })] = rCell;
+  });
   ws2["!cols"] = Array.from({ length: 13 }, (_, i) => ({ wch: i === 9 ? 18 : 12 }));
   XLSX.utils.book_append_sheet(wb, ws2, "ケーブル");
 
@@ -2622,8 +2726,17 @@ function exportExcel() {
   data.racks.forEach(r => rackAoa.push([r.system, r.area, Number(r.page), r.spec, Number(formatMeters(r.horizontal)), Number(formatMeters(r.vertical)), r.risers, [...r.fittings.entries()].map(([k, v]) => `${k} ×${v}`).join(", ")]));
   rackAoa.push(["", "", "", "รวม", Number(formatMeters(data.racks.reduce((s, r) => s + r.horizontal, 0))), Number(formatMeters(data.racks.reduce((s, r) => s + r.vertical, 0))), 0, ""]);
   const ws3 = XLSX.utils.aoa_to_sheet(rackAoa);
+  data.racks.forEach((r, i) => {
+    setNumFormat(ws3, i + 1, 4); setNumFormat(ws3, i + 1, 5);
+    const hCell = sumFormulaCell(r.hVals, 1); if (hCell) ws3[XLSX.utils.encode_cell({ r: i + 1, c: 4 })] = hCell;
+    const vCell = sumFormulaCell(r.vVals, 1); if (vCell) ws3[XLSX.utils.encode_cell({ r: i + 1, c: 5 })] = vCell;
+  });
   ws3["!cols"] = [{ wch: 10 }, { wch: 18 }, { wch: 22 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 26 }];
   XLSX.utils.book_append_sheet(wb, ws3, "ラック");
+  // Item 12: every number in the workbook shows one decimal place.
+  applyOneDecimal(ws1, [6]);
+  applyOneDecimal(ws2, [10, 11]);
+  applyOneDecimal(ws3, [4, 5]);
   const safe = (state.project.name || "hiroisho").replace(/[\\/:*?"<>|]/g, "_");
   XLSX.writeFile(wb, `${safe}_拾い書.xlsx`);
   showToast("สร้างไฟล์ Excel แล้ว", "success");
@@ -2693,24 +2806,26 @@ function drawItemsToContext(ctx, items, w, h, scale) {
   ctx.clearRect(0, 0, w, h);
   const oldW = state.baseW, oldH = state.baseH;
   state.baseW = w; state.baseH = h;
+  const r = clamp(Number(state.markerSize) || 9, 4, 40);
   for (const item of items) {
-    if (item.type === "count") {
+    if (item.type === "count" && state.showCountTags !== false) {
       const p = toBase(item.x, item.y);
       ctx.beginPath();
       ctx.fillStyle = hexA(item.color || "#ef4444", 0.42);
       ctx.strokeStyle = item.color || "#ef4444";
       ctx.lineWidth = 1.8;
-      shapePath(ctx, p.x, p.y, 9, item.shape || "circle", item.rotation || 0);
+      shapePath(ctx, p.x, p.y, r, item.shape || "circle", item.rotation || 0);
       ctx.fill(); ctx.stroke();
       ctx.fillStyle = "#fff";
       ctx.font = "700 9px Inter, sans-serif";
       ctx.textAlign = "center";
       if ((item.qty || 1) > 1) ctx.fillText(`x${item.qty}`, p.x, p.y + 0.5);
       ctx.textAlign = "left";
+      labelBox(ctx, p.x, p.y - r - 3, (item.qty || 1) > 1 ? `×${item.qty}` : "");
     } else if (item.points) {
       ctx.save();
-      ctx.strokeStyle = item.type === "rack" ? "#f97316" : "#0ea5e9";
-      ctx.lineWidth = item.type === "rack" ? 4.5 : 2.6;
+      ctx.strokeStyle = item.color || "#ef4444";
+      ctx.lineWidth = item.type === "rack" ? 2 : 0.9;
       ctx.beginPath();
       item.points.forEach((pt, i) => {
         const p = toBase(pt.x, pt.y);
@@ -2718,18 +2833,22 @@ function drawItemsToContext(ctx, items, w, h, scale) {
       });
       ctx.stroke();
       ctx.restore();
+      const mid = item.points[Math.floor(item.points.length / 2)];
+      const m = toBase(mid.x, mid.y);
+      labelBox(ctx, m.x, m.y - 6, item.type === "wire" ? wireMethodLabel(item) : rackLabel(item));
     } else if (item.type === "riser") {
       const p = toBase(item.x, item.y);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
-      ctx.fillStyle = hexA(item.color || "#0ea5e9", 0.35);
-      ctx.strokeStyle = item.color || "#0ea5e9";
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = hexA(item.color || "#ef4444", 0.35);
+      ctx.strokeStyle = item.color || "#ef4444";
       ctx.fill(); ctx.stroke();
       ctx.fillStyle = "#fff";
       ctx.font = "700 11px Inter, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(item.dir === "↓" ? "↓" : "↑", p.x, p.y + 0.5);
       ctx.textAlign = "left";
+      labelBox(ctx, p.x, p.y - r - 3, wireMethodLabel(item));
     }
   }
   state.baseW = oldW; state.baseH = oldH;
@@ -2757,6 +2876,9 @@ async function buildProjectExport() {
 async function saveProjectJson() {
   persistProject();
   try {
+    // If Google Drive is connected, save to the cloud immediately (do not wait for auto-save),
+    // then also download the file for the next session.
+    if (driveReady()) await saveToDrive(false);
     const data = await buildProjectExport();
     const safe = (state.project.name || "hiroisho").replace(/[\\/:*?"<>|]/g, "_");
     downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${safe}.hiroisho.json`);
@@ -2820,7 +2942,8 @@ function loadDriveConfig() {
   const hint = $("currentOriginHint");
   if (hint) hint.textContent = location.origin;
   const auto = $("chkGDriveAutoSave");
-  if (auto) auto.checked = localStorage.getItem("gdrive_autosave") === "1";
+  // Auto-save is on by default for anyone connected to Drive; only an explicit "0" turns it off.
+  if (auto) auto.checked = localStorage.getItem("gdrive_autosave") !== "0";
 }
 function saveDriveConfig() {
   state.drive.clientId = $("inputGDriveClientId").value.trim() || GD_CLIENT_ID;
@@ -2903,11 +3026,14 @@ async function listDriveProjects() {
             <td class="py-2 px-3 text-white">${escapeHtml(f.name)}</td>
             <td class="py-2 px-3 text-center text-slate-400">${f.size ? (Number(f.size) / 1024).toFixed(0) + " KB" : "—"}</td>
             <td class="py-2 px-3 text-slate-400">${f.modifiedTime ? new Date(f.modifiedTime).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "—"}</td>
-            <td class="py-2 px-3 text-right"><button type="button" class="px-2 py-1 rounded bg-sky-600/80 hover:bg-sky-500 text-white inline-flex items-center gap-1" data-drive-open="${f.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button></td>
+            <td class="py-2 px-3 text-right whitespace-nowrap"><button type="button" class="px-2 py-1 rounded bg-sky-600/80 hover:bg-sky-500 text-white inline-flex items-center gap-1" data-drive-open="${f.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button> <button type="button" class="px-2 py-1 rounded bg-rose-600/70 hover:bg-rose-500 text-white inline-flex items-center gap-1" data-drive-del="${f.id}" title="ลบไฟล์บน Drive"><i data-lucide="trash-2" class="w-3 h-3"></i>ลบ</button></td>
           </tr>`).join("")
         : `<tr><td colspan="4" class="py-4 text-center text-slate-500">ไม่พบไฟล์โครงการในโฟลเดอร์นี้</td></tr>`;
       body.querySelectorAll("[data-drive-open]").forEach(btn => {
         btn.addEventListener("click", () => openDriveProject(btn.dataset.driveOpen));
+      });
+      body.querySelectorAll("[data-drive-del]").forEach(btn => {
+        btn.addEventListener("click", () => deleteDriveProject(btn.dataset.driveDel));
       });
       if (window.lucide?.createIcons) window.lucide.createIcons();
     }
@@ -2978,6 +3104,31 @@ async function openDriveProject(fileId) {
   } catch (e) {
     console.error(e);
     showToast("เปิดโครงการจาก Drive ไม่สำเร็จ: " + e.message, "error");
+  }
+}
+async function deleteDriveProject(fileId) {
+  if (!driveReady()) { showToast("กรุณาเชื่อมต่อ Google Drive ก่อน", "warn"); return; }
+  if (!confirm("ลบไฟล์โครงการนี้ออกจาก Google Drive หรือไม่?")) return;
+  try {
+    await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, { method: "DELETE" });
+    if (state.project.driveFileId === fileId) { state.project.driveFileId = null; persistProject(); }
+    showToast("ลบไฟล์บน Google Drive แล้ว", "success");
+    await listDriveProjects();
+  } catch (e) {
+    showToast("ลบไฟล์บน Drive ไม่สำเร็จ: " + e.message, "error");
+  }
+}
+async function uploadDriveProjectFromFile(file) {
+  if (!driveReady()) { showToast("กรุณาเชื่อมต่อ Google Drive ก่อน", "warn"); return; }
+  try {
+    const text = await file.text();
+    JSON.parse(text);
+    const name = (file.name || "project").replace(/\.hiroisho\.json$/i, "").replace(/\.json$/i, "");
+    await uploadDriveProject(null, `${name}.hiroisho.json`, text);
+    showToast("เพิ่มโครงการขึ้น Google Drive แล้ว", "success");
+    await listDriveProjects();
+  } catch (e) {
+    showToast("เพิ่มโครงการบน Drive ไม่สำเร็จ: " + e.message, "error");
   }
 }
 let driveAutoTimer = null;
@@ -3636,16 +3787,21 @@ function aiUndoLastBatch() {
  * 17. Tool panels: wire preset, rack mode, favorites
  * ------------------------------------------------------------------ */
 function readWireForm() {
+  const wiringMethod = $("selectWiringMethod")?.value || "ｺ";
+  const isPipe = wiringMethod === "ｶ" || wiringMethod === "PF";
+  const sharedConduit = Boolean($("chkUseSharedConduit")?.checked);
+  const allowConduit = isPipe && !sharedConduit;
   return {
     side: $("selectWireSideType")?.value || "一般",
     circuit: $("inputWireCircuitName")?.value.trim() || "",
     wireType: $("selectWireType")?.value || state.masterDb.wireTypes[0] || "",
     wireSize: $("selectWireSize")?.value || state.masterDb.wireSizes[0] || "",
     wireCount: clamp(Number($("inputWireCount")?.value) || 1, 1, 99),
-    conduitCount: clamp(Number($("inputConduitCount")?.value) || 0, 0, 99),
-    wiringMethod: $("selectWiringMethod")?.value || "ｺ",
-    conduitMethod: $("selectConduitMethod")?.value || "ｲ",
-    conduitType: $("selectConduitType")?.value || state.masterDb.conduitTypes[0] || "",
+    conduitCount: allowConduit ? clamp(Number($("inputConduitCount")?.value) || 0, 0, 99) : 0,
+    wiringMethod,
+    conduitMethod: allowConduit ? ($("selectConduitMethod")?.value || "ｲ") : "",
+    conduitType: allowConduit ? ($("selectConduitType")?.value || state.masterDb.conduitTypes[0] || "") : "",
+    sharedConduit: isPipe && sharedConduit,
     extras: []
   };
 }
@@ -3697,13 +3853,20 @@ function renderWirePresetBox() {
   });
 }
 function updateConduitVisibility() {
-  const method = $("selectWiringMethod")?.value;
-  const hide = ["ｺ", "ﾗ", "ｻ", "ﾄﾞ", "RW"].includes(method);
-  $("conduitConfigRow")?.classList.toggle("hidden", hide);
-  if (hide) {
-    const cc = $("inputConduitCount");
-    if (cc && method === "ｺ") cc.value = "0";
+  const method = $("selectWiringMethod")?.value || "ｺ";
+  const isPipe = method === "ｶ" || method === "PF";
+  const sharedConduit = Boolean($("chkUseSharedConduit")?.checked);
+  // The shared-conduit checkbox applies to pipe methods only.
+  $("sharedConduitRow")?.classList.toggle("hidden", !isPipe);
+  // Conduit type/method show only for pipe methods that are NOT shared.
+  const showConduit = isPipe && !sharedConduit;
+  $("conduitConfigRow")?.classList.toggle("hidden", !showConduit);
+  const cc = $("inputConduitCount");
+  if (cc) {
+    if (!showConduit) cc.value = "0";
+    else if (isPipe && Number(cc.value) < 1) cc.value = "1";
   }
+  invalidateWirePreset();
 }
 function setRackMode(mode) {
   state.rackMode = mode;
@@ -3938,6 +4101,18 @@ function bindUI() {
   $("btnToggleTagCount")?.addEventListener("click", () => toggleTag("count"));
   $("btnToggleTagWire")?.addEventListener("click", () => toggleTag("wire"));
   $("btnToggleTagRack")?.addEventListener("click", () => toggleTag("rack"));
+  if ($("inputMarkerSize")) $("inputMarkerSize").value = String(state.markerSize || 9);
+  if ($("inputTagSize")) $("inputTagSize").value = String(state.tagSize || 10);
+  $("inputMarkerSize")?.addEventListener("input", (e) => {
+    state.markerSize = clamp(Number(e.target.value) || 9, 4, 40);
+    localStorage.setItem("hiroisho_marker_size", String(state.markerSize));
+    drawOverlay();
+  });
+  $("inputTagSize")?.addEventListener("input", (e) => {
+    state.tagSize = clamp(Number(e.target.value) || 10, 6, 48);
+    localStorage.setItem("hiroisho_tag_size", String(state.tagSize));
+    drawOverlay();
+  });
 
   // count panel
   $("btnOpenMasterCatalog")?.addEventListener("click", () => { renderMasterCatalogTable(); openModal("modalMasterCatalog"); });
@@ -3971,6 +4146,7 @@ function bindUI() {
     $(id)?.addEventListener("input", invalidateWirePreset);
   }
   $("selectWiringMethod")?.addEventListener("change", updateConduitVisibility);
+  $("chkUseSharedConduit")?.addEventListener("change", updateConduitVisibility);
   $("btnConfirmPrimaryWire")?.addEventListener("click", confirmWirePreset);
   $("btnAddExtraWireToBundle")?.addEventListener("click", addExtraWire);
   $("btnClearConfirmedWirePreset")?.addEventListener("click", () => { state.confirmedWirePreset = null; renderWirePresetBox(); showToast("ล้างชุดสายแล้ว", "info"); });
@@ -4123,6 +4299,11 @@ function bindUI() {
   $("btnSaveGDriveConfig")?.addEventListener("click", saveDriveConfig);
   $("btnRefreshGDriveProjects")?.addEventListener("click", listDriveProjects);
   $("btnSaveCurrentToGDrive")?.addEventListener("click", () => saveToDrive(false));
+  $("btnAddDriveProject")?.addEventListener("click", () => $("inputDriveProjectUpload")?.click());
+  $("inputDriveProjectUpload")?.addEventListener("change", async (e) => {
+    if (e.target.files[0]) await uploadDriveProjectFromFile(e.target.files[0]);
+    e.target.value = "";
+  });
   $("chkGDriveAutoSave")?.addEventListener("change", (e) => {
     localStorage.setItem("gdrive_autosave", e.target.checked ? "1" : "0");
     const st = $("gdriveAutoSaveStatus");
@@ -4399,6 +4580,11 @@ async function boot() {
   state.checkedItemIds = new Set();
   loadAiSettings();
   loadDriveConfig();
+  // Cloud auto-save keeps running while connected to Google Drive (independent of room host).
+  setInterval(() => { if ($("chkGDriveAutoSave")?.checked && driveReady()) saveToDrive(true); }, 180000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && $("chkGDriveAutoSave")?.checked && driveReady()) saveToDrive(true);
+  });
   bindUI();
   bindCanvas();
   bindKeyboard();
