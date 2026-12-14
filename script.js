@@ -279,6 +279,10 @@ function persistProject() {
   clean.updatedAt = Date.now();
   state.project.updatedAt = clean.updatedAt;
   writeJSON("hiroisho_project", clean);
+  // Keep every project body in its own key. Storing a full copy of all 30
+  // projects inside one list made every save parse and re-stringify many
+  // megabytes, which froze Chrome while drawing ("Page Unresponsive").
+  try { localStorage.setItem("hiroisho_proj_" + clean.id, JSON.stringify(clean)); } catch (_) {}
   const list = readJSON("hiroisho_saved_projects", []);
   const meta = {
     id: clean.id,
@@ -286,13 +290,29 @@ function persistProject() {
     password: clean.password || "",
     systems: clean.systems,
     pdfCount: clean.pdfs.length,
-    updatedAt: clean.updatedAt,
-    data: clean
+    updatedAt: clean.updatedAt
   };
   const idx = list.findIndex(p => p.id === clean.id);
   if (idx >= 0) list[idx] = meta; else list.unshift(meta);
   writeJSON("hiroisho_saved_projects", list.slice(0, 30));
   scheduleGDriveAutoSave();
+}
+// Older versions kept the whole project inside the saved-projects list.
+// Move each body to its own key once, so the list stays small.
+function migrateSavedProjects() {
+  const list = readJSON("hiroisho_saved_projects", []);
+  let changed = false;
+  for (const p of list) {
+    if (!p.data) continue;
+    const key = "hiroisho_proj_" + p.id;
+    let ok = false;
+    try {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(p.data));
+      ok = !!localStorage.getItem(key);
+    } catch (_) { ok = false; }
+    if (ok) { delete p.data; changed = true; }
+  }
+  if (changed) writeJSON("hiroisho_saved_projects", list);
 }
 let persistTimer = null;
 function schedulePersist() {
@@ -795,8 +815,10 @@ function renderSavedProjects() {
 async function openSavedProject(id, dataOverride = null) {
   const list = readJSON("hiroisho_saved_projects", []);
   const entry = dataOverride ? { data: dataOverride } : list.find(p => p.id === id);
-  if (!entry || !entry.data) { showToast("ไม่พบข้อมูลโครงการ", "error"); return; }
-  state.project = { ...freshProject(), ...JSON.parse(JSON.stringify(entry.data)) };
+  let data = dataOverride || readJSON("hiroisho_proj_" + id, null) || entry?.data || null;
+  if (!data && state.project.id === id) data = state.project;
+  if (!data) { showToast("ไม่พบข้อมูลโครงการ", "error"); return; }
+  state.project = { ...freshProject(), ...JSON.parse(JSON.stringify(data)) };
   state.project.areas = { buildings: [], floors: [], zones: [], ...(state.project.areas || {}) };
   state.project.activeArea = { building: "", floor: "", zone: "", ...(state.project.activeArea || {}) };
   state.project.items = Array.isArray(state.project.items) ? state.project.items : [];
@@ -831,6 +853,7 @@ function requestDeleteProject(id) {
 function deleteSavedProject(id) {
   const list = readJSON("hiroisho_saved_projects", []).filter(p => p.id !== id);
   writeJSON("hiroisho_saved_projects", list);
+  try { localStorage.removeItem("hiroisho_proj_" + id); } catch (_) {}
   if (state.project.id === id) {
     localStorage.removeItem("hiroisho_project");
     state.project = freshProject();
@@ -1014,6 +1037,24 @@ async function addPdfFiles(fileList, { revision = false } = {}) {
   await renderPdfPage(true);
   renderAll();
 }
+// A canvas of tens of millions of pixels makes Chrome re-raster for seconds,
+// which shows up as "Page Unresponsive". Keep both canvases under this budget.
+const MAX_CANVAS_PIXELS = 20e6;
+// The overlay is redrawn on every pointer move, so it must stay small: a
+// 3000x4000+ canvas costs about a second to paint after each change.
+const MAX_OVERLAY_PIXELS = 8e6;
+function scaleForPixels(w, h, rs, maxPx) {
+  if (!w || !h) return rs;
+  const px = w * h * rs * rs;
+  if (px <= maxPx) return rs;
+  return Math.max(0.4, Math.sqrt(maxPx / (w * h)));
+}
+function effectiveRenderScale(w, h) {
+  return scaleForPixels(w, h, clamp(Number(state.renderScale) || 2, 1, 4), MAX_CANVAS_PIXELS);
+}
+function overlayRenderScale(w, h) {
+  return scaleForPixels(w, h, effectiveRenderScale(w, h), MAX_OVERLAY_PIXELS);
+}
 async function renderPdfPage(refit = false) {
   const pdf = currentPdf();
   const prompt = $("emptyPdfPrompt");
@@ -1052,13 +1093,15 @@ async function renderPdfPage(refit = false) {
     const vp = page.getViewport({ scale: 1 });
     state.baseW = vp.width;
     state.baseH = vp.height;
-    const rs = clamp(Number(state.renderScale) || 2, 1, 4);
+    const rs = effectiveRenderScale(vp.width, vp.height);
     const w = Math.max(1, Math.round(vp.width * rs));
     const h = Math.max(1, Math.round(vp.height * rs));
     pdfCanvas.width = w; pdfCanvas.height = h;
     pdfCanvas.style.width = `${vp.width}px`;
     pdfCanvas.style.height = `${vp.height}px`;
-    overlay.width = w; overlay.height = h;
+    const os = overlayRenderScale(vp.width, vp.height);
+    overlay.width = Math.max(1, Math.round(vp.width * os));
+    overlay.height = Math.max(1, Math.round(vp.height * os));
     overlay.style.width = `${vp.width}px`;
     overlay.style.height = `${vp.height}px`;
     const ctx = pdfCanvas.getContext("2d");
@@ -1303,7 +1346,7 @@ function drawOverlayNow() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     return;
   }
-  const rs = clamp(Number(state.renderScale) || 2, 1, 4);
+  const rs = overlayRenderScale(state.baseW, state.baseH);
   ctx.setTransform(rs, 0, 0, rs, 0, 0);
   ctx.clearRect(0, 0, state.baseW, state.baseH);
   ctx.save();
@@ -1557,6 +1600,9 @@ function selectedItem() {
   return state.project.items.find(i => i.id === state.selectedId) || null;
 }
 function selectItem(id) {
+  // เลือกของแล้วให้คีย์บอร์ด (Delete) ทำงานได้ทันที ไม่ค้างโฟกัสในช่องกรอก
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable)) ae.blur();
   state.selectedId = id;
   updateInspector();
   refreshPageItemsList();
@@ -1741,6 +1787,10 @@ function distToSegmentPx(p, a, b) {
   t = clamp(t, 0, 1);
   return Math.hypot(P.x - (A.x + t * dx), P.y - (A.y + t * dy));
 }
+// ระยะ (พิกเซล) จากจุดชี้เมาส์ไปยังจุดในหน่วย PDF
+function nearBasePx(pt, bx, by, tolPx) {
+  return Math.hypot(pt.x * state.baseW - bx, pt.y * state.baseH - by) < tolPx;
+}
 function hitTest(pt) {
   const items = pageItems();
   let best = null, bestDist = Infinity;
@@ -1748,6 +1798,12 @@ function hitTest(pt) {
     if (item.type === "count" || item.type === "riser") {
       const d = Math.hypot((item.x - pt.x) * state.baseW, (item.y - pt.y) * state.baseH);
       if (d < 14 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
+      // คลิกที่ป้ายข้อความเหนือจุดก็นับเป็นการเลือก (ป้ายอยู่เหนือหมุด/วงกลม)
+      const tagH = clamp(Number(state.markerSize) || 9, 4, 40) + 8;
+      if (nearBasePx(pt, item.x * state.baseW, item.y * state.baseH - tagH, 18) && d < bestDist) {
+        best = { item, dist: d, vertex: -1 };
+        bestDist = Math.min(d, 18);
+      }
       if (item.type === "count" && item.id === state.selectedId) {
         const handleY = item.y - 24 / state.baseH;
         const hd = Math.hypot((item.x - pt.x) * state.baseW, (handleY - pt.y) * state.baseH);
@@ -1762,6 +1818,12 @@ function hitTest(pt) {
       for (let i = 1; i < item.points.length; i++) {
         const d = distToSegmentPx(pt, item.points[i - 1], item.points[i]);
         if (d < 8 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
+      }
+      // คลิกที่ป้ายกลางเส้น (ข้อความเหนือเส้น) ก็เลือกเส้นนั้นได้
+      const mid = polyMidBase(item.points);
+      if (nearBasePx(pt, mid.x, mid.y - 10, 18) && !best) {
+        best = { item, dist: 10, vertex: -1 };
+        bestDist = 10;
       }
     }
   }
@@ -4627,6 +4689,7 @@ async function boot() {
   }
   loadMasterDb();
   loadCurrentProject();
+  migrateSavedProjects();
   state.rackMode = localStorage.getItem("hiroisho_rack_mode") || "horizontal";
   state.checkedItemIds = new Set();
   loadAiSettings();
