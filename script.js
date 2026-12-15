@@ -3142,10 +3142,12 @@ function drawDraft(ctx) {
       // rest of the run will use.
       const p = toBase(pts[0].x, pts[0].y);
       const c = d.type === "rack" ? "#f97316" : "#0284c7";
-      ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.save();
+      ctx.globalAlpha = DRAFT_DOT_ALPHA;
+      ctx.beginPath(); ctx.arc(p.x, p.y, DRAFT_DOT_RADIUS, 0, Math.PI * 2);
       ctx.fillStyle = c; ctx.fill();
-      ctx.beginPath(); ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2);
-      ctx.fillStyle = "#fff"; ctx.fill();
+      ctx.lineWidth = 1.4; ctx.strokeStyle = c; ctx.stroke();
+      ctx.restore();
     }
     return;
   }
@@ -3165,27 +3167,33 @@ function drawDraft(ctx) {
   // run with three clicks looked like a single dot and the user reasonably
   // concluded the extra clicks had not registered. The dots use the preview
   // colour rather than amber, so the "yellow blob" complaint stays fixed.
+  //
+  // The dots are semi-transparent and smaller than before: solid 3.5px discs
+  // measured about 8.9 CSS px across on a 2px preview line, so the start point
+  // buried both the line it belonged to and the plan beneath it.
   const dotColor = d.type === "rack" ? "#f97316" : "#0284c7";
+  ctx.globalAlpha = DRAFT_DOT_ALPHA;
   d.points.forEach((pt, i) => {
     const p = toBase(pt.x, pt.y);
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, DRAFT_DOT_RADIUS, 0, Math.PI * 2);
     ctx.fillStyle = dotColor;
     ctx.fill();
-    // The first point is hollow so start and end of the run read differently.
+    // The first point is a hollow ring instead of a solid disc, so the start of
+    // the run stays readable without relying on being opaque.
     if (i === 0) {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2);
-      ctx.fillStyle = "#fff";
-      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = dotColor;
+      ctx.stroke();
     }
   });
   // The live end of the run is bigger and white-ringed: it follows the cursor
   // and is the point the next click will drop.
   const last = toBase(pts[pts.length - 1].x, pts[pts.length - 1].y);
-  ctx.beginPath(); ctx.arc(last.x, last.y, 5, 0, Math.PI * 2);
+  ctx.beginPath(); ctx.arc(last.x, last.y, DRAFT_LIVE_RADIUS, 0, Math.PI * 2);
   ctx.fillStyle = dotColor; ctx.fill();
-  ctx.lineWidth = 1.5; ctx.strokeStyle = "#fff"; ctx.stroke();
+  ctx.lineWidth = 1; ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.stroke();
+  ctx.globalAlpha = 1;
   const total = d.type === "rack" ? rackMeters(pts, state.rackMode || "horizontal") : polyMeters(pts);
   labelBox(ctx, last.x + 10, last.y - 10, `${formatMeters(total)} m`, "#38bdf8");
   ctx.restore();
@@ -3823,6 +3831,13 @@ function addDraftPoint(pt, e) {
  * right-click menu.
  * ------------------------------------------------------------------ */
 const CROSSHAIR_MIN_PX = 0.5;
+
+// Draft (in-progress) wire points. Kept translucent and small so the run being
+// drawn stays visible through them; a solid disc read as a blob over its own
+// line and over the plan underneath.
+const DRAFT_DOT_ALPHA = 0.45;
+const DRAFT_DOT_RADIUS = 2.2;
+const DRAFT_LIVE_RADIUS = 3.2;
 // Tools where a crosshair genuinely helps aim. Select/drag keeps the normal
 // cursor because the arrow already tells the user what is about to be grabbed.
 const CROSSHAIR_TOOLS = new Set(["wire", "rack", "riser", "count"]);
@@ -3830,6 +3845,10 @@ const CROSSHAIR_TOOLS = new Set(["wire", "rack", "riser", "count"]);
 function crosshairWanted(tool = state.tool) {
   if (state.penMode === true) return false;
   if (state.inputMode === "pen") return false;
+  // Distance measurement is its own mode, not a tool: the button switches to
+  // "select" first, so the aim aid never appeared exactly where picking two
+  // precise reference points matters most.
+  if (state.calib) return true;
   return CROSSHAIR_TOOLS.has(tool) || isAnnotTool(tool);
 }
 
@@ -4043,6 +4062,9 @@ function setTool(tool) {
   state.annotDraft = null;
   state.annotDrag = null;
   syncAnnotToolButtons();
+  // setTool clears the measurement mode above, so the aim aid has to be
+  // re-evaluated or it would stay on after leaving the mode.
+  syncCrosshair();
   drawOverlay();
 }
 function syncAnnotSettingsInputs() {
@@ -5069,6 +5091,8 @@ function bindKeyboard() {
       // Esc also clears a finished selection
       else if (state.selectedAnnotId) { state.selectedAnnotId = null; syncAnnotPanelToSelection(); drawOverlay(); }
       if (state.ai.mode) { state.ai.mode = null; closeAiBar(); }
+      // Escape also leaves the measurement mode, so drop the crosshair with it.
+      syncCrosshair();
       drawOverlay();
     }
     if (key === "Enter" && state.draft) { e.preventDefault(); finishDraft(); }
@@ -7203,6 +7227,7 @@ function bindUI() {
     setTool("select");
     state.calib = { points: [] };
     showToast("คลิก 2 จุดบนแบบที่ทราบระยะจริง", "info");
+    syncCrosshair();
   });
   $("btnCancelScaleModal")?.addEventListener("click", () => { closeModal("modalScaleInput"); state.pendingScale = null; syncScaleSelect(); });
   $("btnConfirmScaleModal")?.addEventListener("click", confirmScaleModal);
@@ -7700,6 +7725,7 @@ function handleCalibrationClick(pt) {
   }
   const pts = state.calib.points.slice(0, 2);
   state.calib = null;
+  syncCrosshair();
   state.pendingScale = { type: "calib", points: pts };
   const distPx = Math.hypot((pts[0].x - pts[1].x) * state.baseW, (pts[0].y - pts[1].y) * state.baseH);
   const paper = distPx * MM_PER_PT / 1000;
@@ -7715,17 +7741,22 @@ function handleCalibrationClick(pt) {
 function drawCalibration(ctx) {
   if (!state.calib?.points?.length) return;
   ctx.save();
+  // Hollow rings instead of solid 5px amber balls: the old dot measured about
+  // 8.9 CSS px across, roughly six times the locked 0.5 mm wire stroke, and it
+  // covered plan detail underneath. A thin ring still marks the point.
   for (const p of state.calib.points) {
     const b = toBase(p.x, p.y);
-    ctx.beginPath(); ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
-    ctx.fillStyle = "#facc15"; ctx.fill();
-    ctx.strokeStyle = "#0f172a"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(b.x, b.y, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = "#0284c7"; ctx.stroke();
   }
   if (state.calib.points.length > 1) {
     const a = toBase(state.calib.points[0].x, state.calib.points[0].y);
     const b = toBase(state.calib.points[1].x, state.calib.points[1].y);
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-    ctx.strokeStyle = "#facc15"; ctx.setLineDash([5, 4]); ctx.stroke();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = "#0284c7"; ctx.setLineDash([5, 4]); ctx.stroke();
     ctx.setLineDash([]);
   }
   ctx.restore();
