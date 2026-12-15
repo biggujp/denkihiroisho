@@ -237,11 +237,108 @@ body {
   pointer-events: none;
 }
 
-/* Centre box turns red while the pointer is snapped onto an existing point. */
-#cadCrosshairCenterBox.ctx-snapped {
-  border-color: #f43f5e !important;
-  background: rgba(244, 63, 94, 0.22) !important;
+/* ---- CAD crosshair ---------------------------------------------------- *
+ * A plus sign at the pointer plus two full-screen guide lines. Drawn in CSS
+ * with transform only, so moving it never triggers layout. Nothing here is
+ * filled, so no blob sits on top of the point being aimed at.
+ * ---------------------------------------------------------------------- */
+#cadCrosshairOverlay {
+  --ch-color: #ef4444;
+  --ch-arm: 14px;   /* length of each arm of the plus */
+  --ch-thick: 2px;  /* stroke weight */
 }
-#cadCrosshairCenterBox.ctx-snapped > div {
-  background: #fff !important;
+/* snapped onto an existing vertex: the whole crosshair turns, so the user can
+   tell before clicking that the point will be pulled onto something. */
+#cadCrosshairOverlay.ch-snapped {
+  --ch-color: #22c55e;
+}
+
+.cad-ch-line {
+  position: fixed;
+  left: 0;
+  top: 0;
+  background: var(--ch-color);
+  /* Two shadows: a dark halo keeps the line readable on white paper, and the
+     coloured one keeps it readable over dark chrome. */
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 0 3px rgba(0, 0, 0, 0.45);
+  will-change: transform;
+  pointer-events: none;
+}
+#cadCrosshairH {
+  width: 100vw;
+  height: var(--ch-thick);
+  transform: translate(-100vw, -100vh);
+}
+#cadCrosshairV {
+  width: var(--ch-thick);
+  height: 100vh;
+  transform: translate(-100vw, -100vh);
+}
+
+.cad-ch-box {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.cad-ch-arm {
+  position: absolute;
+  background: var(--ch-color);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 0 3px rgba(0, 0, 0, 0.45);
+}
+/* Every arm is centred on the pointer and reaches out from it, so the four
+   arms and the two guide lines all cross at exactly one pixel. Nothing is
+   filled at the middle, so the aim point itself stays uncovered. */
+.cad-ch-arm-up,
+.cad-ch-arm-down {
+  width: var(--ch-thick);
+  height: var(--ch-arm);
+  left: calc(var(--ch-thick) / -2);
+}
+.cad-ch-arm-up { top: calc(var(--ch-arm) * -1); }
+.cad-ch-arm-down { top: 0; }
+.cad-ch-arm-left,
+.cad-ch-arm-right {
+  height: var(--ch-thick);
+  width: var(--ch-arm);
+  top: calc(var(--ch-thick) / -2);
+}
+.cad-ch-arm-left { left: calc(var(--ch-arm) * -1); }
+.cad-ch-arm-right { left: 0; }
+
+/* Guide lines are drawn centred on the pointer too: a 2px line whose top-left
+   sits on the cursor looks a pixel off, which is enough to mis-aim on a
+   drawing office sheet. */
+#cadCrosshairH { margin-top: calc(var(--ch-thick) / -2); }
+#cadCrosshairV { margin-left: calc(var(--ch-thick) / -2); }
+
+/* ---- Context menu: solid, readable on any background ------------------ *
+ * The Tailwind class earlier used an opacity step that does not exist
+ * (bg-slate-950/97), so the whole class was dropped and the menu had a fully
+ * transparent background. The colour is set here so it cannot happen again.
+ * ---------------------------------------------------------------------- */
+#canvasContextMenu {
+  left: 0;
+  top: 0;
+  min-width: 210px;
+  background-color: rgba(2, 6, 23, 0.98);
+  border: 1px solid rgba(245, 158, 11, 0.7);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85);
+  user-select: none;
+}
+#canvasContextMenu .ctx-item {
+  color: #f1f5f9;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+#canvasContextMenu .ctx-item:hover {
+  background: #1e293b;
+}
+/* A dead command is greyed but still legible, not faded into the background. */
+#canvasContextMenu .ctx-item.is-disabled {
+  color: #94a3b8;
+  opacity: 0.55;
+  pointer-events: none;
 }

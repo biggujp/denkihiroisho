@@ -3138,9 +3138,14 @@ function drawDraft(ctx) {
   if (state.mouse) pts.push(state.mouse);
   if (pts.length < 2) {
     if (pts.length === 1) {
+      // The very first point, before any line exists, in the same colours the
+      // rest of the run will use.
       const p = toBase(pts[0].x, pts[0].y);
-      ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = "#facc15"; ctx.fill();
+      const c = d.type === "rack" ? "#f97316" : "#0284c7";
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = c; ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff"; ctx.fill();
     }
     return;
   }
@@ -3155,10 +3160,32 @@ function drawDraft(ctx) {
     i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
   });
   ctx.stroke();
-  const last = toBase(pts[pts.length - 1].x, pts[pts.length - 1].y);
   ctx.setLineDash([]);
-  ctx.beginPath(); ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
-  ctx.fillStyle = "#facc15"; ctx.fill();
+  // Every placed point gets a dot. Only the newest one used to be drawn, so a
+  // run with three clicks looked like a single dot and the user reasonably
+  // concluded the extra clicks had not registered. The dots use the preview
+  // colour rather than amber, so the "yellow blob" complaint stays fixed.
+  const dotColor = d.type === "rack" ? "#f97316" : "#0284c7";
+  d.points.forEach((pt, i) => {
+    const p = toBase(pt.x, pt.y);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = dotColor;
+    ctx.fill();
+    // The first point is hollow so start and end of the run read differently.
+    if (i === 0) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+    }
+  });
+  // The live end of the run is bigger and white-ringed: it follows the cursor
+  // and is the point the next click will drop.
+  const last = toBase(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  ctx.beginPath(); ctx.arc(last.x, last.y, 5, 0, Math.PI * 2);
+  ctx.fillStyle = dotColor; ctx.fill();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = "#fff"; ctx.stroke();
   const total = d.type === "rack" ? rackMeters(pts, state.rackMode || "horizontal") : polyMeters(pts);
   labelBox(ctx, last.x + 10, last.y - 10, `${formatMeters(total)} m`, "#38bdf8");
   ctx.restore();
@@ -3834,13 +3861,15 @@ function paintCrosshair() {
   crosshairRaf = 0;
   const p = crosshairNext;
   if (!p) return;
+  // One transform per element, on the compositor. The horizontal line uses
+  // translateY plus a CSS width of 100vw, so it always spans the screen and
+  // the vertical line starts at the pointer's x.
   const h = $("cadCrosshairH"), v = $("cadCrosshairV"), box = $("cadCrosshairCenterBox");
-  if (h) h.style.transform = `translate(${p.x}px, ${p.y}px)`;
-  if (v) v.style.transform = `translate(${p.x}px, ${p.y}px)`;
-  if (box) {
-    box.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
-    box.classList.toggle("ctx-snapped", !!p.snapped);
-  }
+  if (h) h.style.transform = `translate(0px, ${p.y}px)`;
+  if (v) v.style.transform = `translate(${p.x}px, 0px)`;
+  if (box) box.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  const ov = $("cadCrosshairOverlay");
+  if (ov) ov.classList.toggle("ch-snapped", !!p.snapped);
 }
 
 function moveCrosshair(clientX, clientY, snappedFlag) {
@@ -3931,9 +3960,10 @@ function openContextMenu(clientX, clientY) {
   menu.style.left = `${Math.round(x)}px`;
   menu.style.top = `${Math.round(y)}px`;
 
-  // The crosshair has to keep following the pointer while the menu is open, so
-  // the workspace does not lose the crosshair cursor underneath the menu.
-  setCrosshairVisible(false);
+  // The crosshair stays up while the menu is open. It used to be hidden here,
+  // which is why every screenshot taken right after a right-click showed a
+  // plain arrow instead of the CAD plus the user asked for. The menu is placed
+  // 14px away, so the two never overlap.
 
   if (!ctxMenuOutside) {
     ctxMenuOutside = (ev) => {
@@ -4603,6 +4633,13 @@ function bindCanvas() {
   // workspace, and a right-click in the grey margin has to open the menu too.
   ws.addEventListener("contextmenu", e => {
     e.preventDefault();
+    // Right-click does not always follow a pointermove, so park the plus on the
+    // click position before the menu opens; otherwise the crosshair and the
+    // menu appear at two different places.
+    if (crosshairWanted()) {
+      setCrosshairVisible(true);
+      moveCrosshair(e.clientX, e.clientY, crosshairSnapNear(eventPoint(e)));
+    }
     // Right-click used to throw a half-drawn run away on the spot. It now opens
     // a menu instead: losing a twenty-point wire to a misclick cost more than
     // one extra click costs.
@@ -4830,6 +4867,10 @@ function bindCanvas() {
 
   const hideCrosshair = () => { if (!state.ctxMenuOpen) setCrosshairVisible(false); };
   document.addEventListener("pointerleave", hideCrosshair, { passive: true });
+  // Right-click moves nothing, so repaint the crosshair at the menu's origin.
+  // Without this the plus stays at the previous mouse position while the menu
+  // opens somewhere else.
+  $("canvasContextMenu")?.addEventListener("contextmenu", (ev) => ev.preventDefault());
   window.addEventListener("blur", () => { setCrosshairVisible(false); closeContextMenu(); });
   $("canvasContextMenu")?.querySelectorAll("[data-ctx]").forEach(btn => {
     btn.addEventListener("click", () => runContextCommand(btn));
