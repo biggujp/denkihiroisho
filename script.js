@@ -5874,12 +5874,27 @@ async function connectGoogleDrive() {
 function driveReady() {
   return state.drive.token && Date.now() < state.drive.expiresAt;
 }
+const DRIVE_TIMEOUT_MS = 30000;
+
 async function driveFetch(url, options = {}) {
   if (!driveReady()) throw new Error("token หมดอายุ กรุณากดเชื่อมต่อ Google Drive ใหม่");
-  const res = await fetch(url, {
-    ...options,
-    headers: { ...(options.headers || {}), Authorization: `Bearer ${state.drive.token}` }
-  });
+  // Without a deadline a stalled connection left the request pending for
+  // minutes while the auto-save tick kept firing more of them at the same file.
+  const ctrl = new AbortController();
+  const killer = setTimeout(() => ctrl.abort(), DRIVE_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(url, {
+      ...options,
+      signal: ctrl.signal,
+      headers: { ...(options.headers || {}), Authorization: `Bearer ${state.drive.token}` }
+    });
+  } catch (err) {
+    if (ctrl.signal.aborted) throw new Error(`Drive ไม่ตอบสนองภายใน ${DRIVE_TIMEOUT_MS / 1000} วินาที`);
+    throw err;
+  } finally {
+    clearTimeout(killer);
+  }
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     try { const j = await res.json(); msg = j.error?.message || msg; } catch (_) {}
@@ -5993,6 +6008,25 @@ function drivePayloadHash(text) {
   return `${text.length}:${(h >>> 0).toString(36)}`;
 }
 let lastDriveHash = "";
+// Cheap fingerprint of only the fields the user can change. Built without the
+// deep copy so an auto-save with nothing to send costs almost nothing; it used
+// to build the whole payload every 3 minutes just to discover it was identical.
+function driveChangeHash() {
+  const p = state.project;
+  return drivePayloadHash(JSON.stringify({
+    items: p.items || [],
+    annotations: p.annotations || [],
+    areas: p.areas || null,
+    activeArea: p.activeArea || null,
+    name: p.name || "",
+    settings: p.settings || null,
+    masterDb: state.masterDb || null
+  }));
+}
+let lastDriveQuickHash = "";
+let driveSaveInFlight = null;
+let driveSaveQueued = false;
+
 async function saveToDrive(silent = false) {
   if (!driveReady()) {
     if (!silent) {
@@ -6001,8 +6035,38 @@ async function saveToDrive(silent = false) {
     }
     return;
   }
+  // One upload at a time against a single Drive file. Four triggers landing
+  // together (the 180 s tick, a tab switch, a manual save) used to start four
+  // concurrent uploads of the same file, which is what made the page stall.
+  // Triggers that arrive during a save are queued, not dropped, so nothing is
+  // lost: they run once, right after the current upload finishes.
+  if (driveSaveInFlight) {
+    driveSaveQueued = true;
+    if (!silent) showToast("กำลังเซฟอยู่ ระบบจะเซฟต่อให้ทันที", "info");
+    return driveSaveInFlight;
+  }
+  driveSaveInFlight = (async () => {
+    try {
+      await runDriveSave(silent);
+    } finally {
+      driveSaveInFlight = null;
+      if (driveSaveQueued) {
+        driveSaveQueued = false;
+        // Deferred so the caller's stack can unwind before the next upload.
+        setTimeout(() => { if (driveReady()) saveToDrive(true); }, 0);
+      }
+    }
+  })();
+  return driveSaveInFlight;
+}
+
+async function runDriveSave(silent = false) {
   try {
     if (!silent) showToast("กำลังอัปโหลดขึ้น Google Drive...", "info");
+    // Auto-save with no real change: stop here, before building anything.
+    const quickHash = driveChangeHash();
+    if (silent && quickHash === lastDriveQuickHash && state.project.driveFileId) return;
+    lastDriveQuickHash = quickHash;
     // Auto-save (silent) sends the project without the drawing bytes: that is
     // what used to block the page for ~450 ms and push 43 MB every 25 s.
     const data = await buildProjectExport({ includePdfs: !silent });
@@ -6024,6 +6088,7 @@ async function saveToDrive(silent = false) {
     const json = await uploadDriveProject(state.project.driveFileId, filename, text);
     if (json?.id) state.project.driveFileId = json.id;
     lastDriveHash = hash;
+    lastDriveQuickHash = quickHash;
 
     state.project.updatedAt = Date.now();
     persistProject();
@@ -7777,6 +7842,9 @@ async function boot() {
   // Cloud auto-save keeps running while connected to Google Drive (independent of room host).
   setInterval(() => { if ($("chkGDriveAutoSave")?.checked && driveReady()) saveToDrive(true); }, 180000);
   document.addEventListener("visibilitychange", () => {
+    // Only meaningful when the tab is being hidden. saveToDrive() itself skips
+    // the upload when nothing changed and queues instead of overlapping, so
+    // switching tabs repeatedly no longer stacks up Drive work.
     if (document.hidden && $("chkGDriveAutoSave")?.checked && driveReady()) saveToDrive(true);
   });
   bindUI();
