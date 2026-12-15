@@ -289,16 +289,40 @@
         <div id="favoriteColorsContainer" class="flex flex-wrap gap-1.5 items-center"></div>
       </div>
 
-      <!-- 3B. Tag Visibility Toggles -->
-      <div class="p-2.5 border-b border-slate-800 space-y-1.5">
+      <!-- 3B. Layer Visibility Panel -->
+      <div id="layerPanel" class="p-2.5 border-b border-slate-800 space-y-1.5">
         <div class="flex items-center justify-between">
-          <span class="font-bold text-slate-200">🏷 แท็กบนแบบ</span>
-          <span class="text-[9px] text-slate-500">T: ทั้งหมด · E/W/R: แยกชนิด</span>
+          <span class="font-bold text-slate-200">🗂 เลเยอร์บนแบบ</span>
+          <span class="text-[9px] text-slate-500">แสดง <span id="layerVisibleCount">7/7</span> · T: ทั้งหมด · E/W/R: แยกชนิด</span>
         </div>
-        <div class="grid grid-cols-3 gap-1">
-          <button type="button" id="btnToggleTagCount" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กจำนวนอุปกรณ์นับ (คีย์ลัด: E)">อุปกรณ์นับ</button>
-          <button type="button" id="btnToggleTagWire" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กสายไฟ/ท่อ (คีย์ลัด: W)">สายไฟ</button>
-          <button type="button" id="btnToggleTagRack" class="tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border" title="ซ่อน/แสดงแท็กราง CR/RW (คีย์ลัด: R)">ราง CR/RW</button>
+        <div class="flex gap-1">
+          <button type="button" data-layerall="on" class="layer-all-btn flex-1 px-1.5 py-1 rounded-lg text-[10px] font-bold border bg-slate-800 border-slate-700 text-slate-200">แสดงทั้งหมด</button>
+          <button type="button" data-layerall="off" class="layer-all-btn flex-1 px-1.5 py-1 rounded-lg text-[10px] font-bold border bg-slate-800 border-slate-700 text-slate-200">ซ่อนทั้งหมด</button>
+        </div>
+
+        <div class="layer-group" data-group="tag">
+          <button type="button" data-layergroup="tag" aria-checked="true" class="layer-group-head" title="ซ่อน/แสดงแท็กทั้งกลุ่ม">
+            <span class="layer-group-box" aria-hidden="true"></span><span class="font-bold">แท็ก</span><span class="text-[9px] text-slate-500">(E/W/R)</span>
+          </button>
+          <label class="layer-row"><input type="checkbox" data-layer="tagCount" checked><span>แท็กจุดนับอุปกรณ์</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="tagWire" checked><span>แท็กสายไฟ</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="tagRack" checked><span>แท็กราง</span></label>
+        </div>
+
+        <div class="layer-group" data-group="line">
+          <button type="button" data-layergroup="line" aria-checked="true" class="layer-group-head" title="ซ่อน/แสดงเส้นทั้งกลุ่ม">
+            <span class="layer-group-box" aria-hidden="true"></span><span class="font-bold">เส้น</span>
+          </button>
+          <label class="layer-row"><input type="checkbox" data-layer="lineWire" checked><span>เส้นสายไฟ</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="lineRack" checked><span>เส้นราง</span></label>
+        </div>
+
+        <div class="layer-group" data-group="mark">
+          <button type="button" data-layergroup="mark" aria-checked="true" class="layer-group-head" title="ซ่อน/แสดงจุดทั้งกลุ่ม">
+            <span class="layer-group-box" aria-hidden="true"></span><span class="font-bold">จุด</span>
+          </button>
+          <label class="layer-row"><input type="checkbox" data-layer="count" checked><span>จุดนับอุปกรณ์</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="riser" checked><span>จุดแนวดิ่ง</span></label>
         </div>
         <div class="grid grid-cols-2 gap-2 pt-1">
           <label class="block text-[10px] text-slate-400">ขนาดหัวปากกา (เส้น/จุด/แท็ก)
@@ -725,6 +749,23 @@
         <!-- Precision CAD Center Pickbox & Target Dot -->
         <div id="cadCrosshairCenterBox" class="fixed top-0 left-0 w-3 h-3 -translate-x-1/2 -translate-y-1/2 border border-amber-300 bg-amber-400/15 shadow-[0_0_3px_rgba(0,0,0,0.95)] flex items-center justify-center">
           <div class="w-[2px] h-[2px] bg-rose-500 rounded-full"></div>
+        </div>
+      </div>
+
+      <!-- CAD CONTEXT MENU (right-click on the drawing surface) -->
+      <div id="canvasContextMenu" class="hidden fixed z-[60] min-w-[210px] rounded-xl border border-amber-500/60 bg-slate-950/97 backdrop-blur-md shadow-2xl p-1 text-[12px]">
+        <div id="ctxMenuTitle" class="px-2 py-1 text-[10px] font-bold text-amber-300/90 border-b border-slate-800 mb-1">เมนูวาด</div>
+        <button type="button" data-ctx="undoPoint" class="ctx-item"><span class="ctx-key">↩</span><span>ถอย 1 จุด</span></button>
+        <button type="button" data-ctx="finishH" class="ctx-item"><span class="ctx-key">→</span><span>จบเส้นแนวราบ</span></button>
+        <button type="button" data-ctx="finishV" class="ctx-item"><span class="ctx-key">↕</span><span>จบแนวราบ + แนวตั้ง</span></button>
+        <button type="button" data-ctx="cancel" class="ctx-item ctx-danger"><span class="ctx-key">✕</span><span>ยกเลิกเส้นนี้</span></button>
+        <button type="button" data-ctx="deleteItem" class="ctx-item ctx-danger"><span class="ctx-key">🗑</span><span>ลบชิ้นที่เลือก</span></button>
+        <div class="border-t border-slate-800 mt-1 pt-1">
+          <div class="px-2 py-0.5 text-[10px] font-bold text-slate-400">สลับเครื่องมือ</div>
+          <button type="button" data-ctx="tool" data-tool="select" class="ctx-item"><span class="ctx-key">➤</span><span>เลือก/เลื่อน</span></button>
+          <button type="button" data-ctx="tool" data-tool="wire" class="ctx-item"><span class="ctx-key">〰</span><span>เดินสายแนวราบ</span></button>
+          <button type="button" data-ctx="tool" data-tool="rack" class="ctx-item"><span class="ctx-key">═</span><span>ถอดราง</span></button>
+          <button type="button" data-ctx="tool" data-tool="riser" class="ctx-item"><span class="ctx-key">↕</span><span>จุดแนวดิ่ง</span></button>
         </div>
       </div>
 

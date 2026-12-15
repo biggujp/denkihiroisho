@@ -196,15 +196,44 @@ function freshProject() {
 // The default is 0.5, the everyday pen for a floor plan.
 const DEFAULT_PEN = 0.5;
 const PEN_SIZE_PX = 18;              // pixels per 1.0 pen at 100%
+// The seven layers the drawing actually has. "Pipe" and "tray" are not here
+// because a pipe is a conduitType field of a wire, not a separate object, so it
+// has no line or tag of its own to hide.
+const LAYER_KEYS = ["tagCount", "tagWire", "tagRack", "lineWire", "lineRack", "count", "riser"];
+const LAYER_GROUPS = { tag: ["tagCount", "tagWire", "tagRack"], line: ["lineWire", "lineRack"], mark: ["count", "riser"] };
+function defaultLayers() {
+  return { tagCount: true, tagWire: true, tagRack: true, lineWire: true, lineRack: true, count: true, riser: true };
+}
+function readLayers() {
+  const layers = defaultLayers();
+  const stored = readJSON("hiroisho_layers", null);
+  if (stored && typeof stored === "object") {
+    for (const k of LAYER_KEYS) if (typeof stored[k] === "boolean") layers[k] = stored[k];
+    return layers;
+  }
+  // First run after this change: carry the three old tag flags over, so a sheet
+  // someone had already trimmed looks the same as before.
+  const old = readJSON("hiroisho_tag_visibility", {});
+  if (typeof old.count === "boolean") layers.tagCount = old.count;
+  if (typeof old.wire === "boolean") { layers.tagWire = old.wire; layers.riser = old.wire; }
+  if (typeof old.rack === "boolean") layers.tagRack = old.rack;
+  return layers;
+}
 const PEN_TO_PX = {
   0.1: 2, 0.3: 5, 0.5: 9, 0.7: 13, 1.0: PEN_SIZE_PX
 };
 const state = {
   tool: "select",
   selectedId: null,
+  // CAD crosshair and the right-click menu are purely screen-side state.
+  crosshairShown: false,
+  ctxMenuOpen: false,
   selectedColor: "#ef4444",
   favoriteColors: readJSON("hiroisho_fav_colors", ["#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
-  showCountTags: readJSON("hiroisho_tag_visibility", {}).count ?? true,
+  // Visibility is one object with seven independent layers. Older builds kept
+  // three shared flags, so the old values seed the new keys once; after that
+  // the layer panel is the only source of truth.
+  layers: readLayers(),
   // PDF review comments live here, keyed "pdfId:page".
   pdfComments: {},
   showPdfComments: readJSON("hiroisho_pdf_comments", true),
@@ -217,8 +246,6 @@ const state = {
   // Live move/resize/rotate gesture, and the inline text editor box.
   annotEdit: null,
   annotInline: null,
-  showWireTags: readJSON("hiroisho_tag_visibility", {}).wire ?? true,
-  showRackTags: readJSON("hiroisho_tag_visibility", {}).rack ?? true,
   countShape: localStorage.getItem("hiroisho_marker_shape") || "circle",
   // Pen sizes are the drawing-office way of saying "how heavy is this line".
   // A stored pixel size still wins, so an existing setup keeps its look.
@@ -2590,9 +2617,24 @@ function drawComments(ctx, reg, opts = {}) {
 // looked bulky, and users wanted to shrink points well below it. Picking stays
 // easy because the click radius is separate (see hitTest), so a tiny dot is
 // still grabbable without being drawn large.
+// One PDF point is 1/72 inch, so a millimetre is 72/25.4 points. Everything
+// drawn on the overlay is measured in PDF points (page pixels) and scaled by
+// the canvas transform, which is what makes a real-world width come out the
+// same at every zoom and every render-quality setting.
+const PT_PER_MM = 72 / 25.4;
+// The drawing office reference: a 0.5 mm pen tip on a sheet printed 1:1.
+// On screen at 100% that is 1.417 pt, i.e. about 1.42 CSS px.
+const PEN_MM = 0.5;
+const PEN_TIP_PT = PEN_MM * PT_PER_MM;
+// Racks are drawn twice as heavy as wires, as before.
+const RACK_WEIGHT = 2;
+// Below about a point a canvas arc stops looking round and renders as a
+// 2x2 block, so the dot radius has a floor even though the line does not.
+const ENDPOINT_RADIUS_MIN_PT = 1.2;
+const ENDPOINT_RADIUS_PT = PEN_TIP_PT * 0.75;
 function penScale() {
-  // Line weight follows the same setting as the marker, so one control makes
-  // the whole drawing lighter or heavier instead of three unrelated sliders.
+  // Marker and tag sizes still follow the pen slider: they are symbols, not
+  // line weights, and the user needs them big enough to see and to tap.
   const r = clamp(Number(state.markerSize) || PEN_TO_PX[DEFAULT_PEN], MARKER_MIN_PX, MARKER_MAX_PX);
   return r / PEN_TO_PX[DEFAULT_PEN];
 }
@@ -2617,14 +2659,74 @@ function applyPenSize(pen) {
   afterChange();
 }
 function strokeWidthFor(item) {
-  // 0.9px was the old fixed wire weight at the default size; keeping it as the
-  // unit means the default look is unchanged and only the slider moves it.
-  const base = item && item.type === "rack" ? 2 : 0.9;
-  return clamp(base * penScale(), 0.25, 12);
+  // A real width in points, independent of the pen slider: a wire is a 0.5 mm
+  // pen line and a rack is drawn twice as heavy. Multiplying by penScale here
+  // is what used to let the marker slider fatten every line on the sheet.
+  const base = item && item.type === "rack" ? PEN_TIP_PT * RACK_WEIGHT : PEN_TIP_PT;
+  return clamp(base, 0.25, 12);
 }
 const MARKER_MIN_PX = 1, MARKER_MAX_PX = 40;
 const TAG_MIN_PX = 4, TAG_MAX_PX = 48;
-const ENDPOINT_MIN_PX = 0.8, ENDPOINT_MAX_PX = 12;
+// Wire endpoints used to follow the marker size at 30%, which made them three
+// times thicker than the wire itself and turned a folded run into a chain of
+// discs covering the drawing underneath. They are now locked to the 0.5 mm
+// pen tip next to ENDPOINT_RADIUS_PT, with a minimum radius purely so the dot
+// keeps its round shape instead of rasterising as a block.
+// Plate painted behind a tag so a wire running through it stays readable and
+// does not steal the click.
+const TAG_BG_ALPHA = 0.82, TAG_BG_PAD = 1.5;
+/* ---- Layer visibility --------------------------------------------- *
+ * One place decides whether a built-from-parts piece of a plan item is
+ * drawn, clickable and exported. Screen, hit test and PDF export all call
+ * these, so the three can never disagree about what is showing.
+ * ------------------------------------------------------------------ */
+function layerOn(key) {
+  const l = state.layers;
+  return !l || l[key] !== false;
+}
+function tagLayerKey(item) {
+  if (!item) return null;
+  if (item.type === "count") return "tagCount";
+  if (item.type === "wire") return "tagWire";
+  if (item.type === "rack") return "tagRack";
+  // A vertical point carries its own label, so hiding wires must not take it.
+  if (item.type === "riser") return "riser";
+  return null;
+}
+function shapeLayerKey(item) {
+  if (!item) return null;
+  if (item.type === "count") return "count";
+  if (item.type === "riser") return "riser";
+  if (item.type === "wire") return "lineWire";
+  if (item.type === "rack") return "lineRack";
+  return null;
+}
+// The marker body of a vertical point belongs to the riser layer, while its
+// text label belongs to the tag side; both are checked separately where drawn.
+function shapeVisible(item) {
+  const k = shapeLayerKey(item);
+  return k ? layerOn(k) : true;
+}
+function tagVisible(item) {
+  const k = tagLayerKey(item);
+  return k ? layerOn(k) : true;
+}
+function setLayers(patch, opts) {
+  const o = opts || {};
+  Object.assign(state.layers, patch);
+  writeJSON("hiroisho_layers", state.layers);
+  // Hide the thing that is selected rather than leaving an invisible item with
+  // handles on it.
+  if (!o.keepSelection && state.selectedId) {
+    const sel = state.project.items.find(i => i.id === state.selectedId);
+    if (sel && (!shapeVisible(sel) || !tagVisible(sel))) {
+      state.selectedId = null;
+      state.drag = null;
+    }
+  }
+  afterChange();
+  syncLayerPanel();
+}
 function markerRadius(item) {
   // A per-item size wins, so one small point can sit among normal ones.
   const own = Number(item && item.markerSize);
@@ -2634,7 +2736,10 @@ function markerRadius(item) {
 // Wire and rack endpoints follow the marker size instead of a fixed 2.4px dot,
 // which ignored the slider completely.
 function endpointRadius(item) {
-  return clamp(markerRadius(item) * 0.3, ENDPOINT_MIN_PX, ENDPOINT_MAX_PX);
+  // Locked to the same 0.5 mm pen tip as the line, so the dot marks where a
+  // run starts and ends instead of growing with the marker slider. The floor
+  // keeps it a circle: a sub-point arc rasterises as a square block.
+  return Math.max(ENDPOINT_RADIUS_PT, ENDPOINT_RADIUS_MIN_PT);
 }
 function tagSizePx() {
   return clamp(Number(state.tagSize) || 10, TAG_MIN_PX, TAG_MAX_PX);
@@ -2730,11 +2835,23 @@ function labelBox(ctx, cx, cy, text) {
   ctx.save();
   // Japanese font first, so half-width katakana (e.g. ﾄﾞ) keeps its dakuten attached.
   ctx.font = tagFont(size);
-  ctx.fillStyle = "#ef4444";
   ctx.textAlign = "center";
   ctx.textBaseline = "bottom";
-  ctx.fillText(text, cx, cy);
   const w = tagMetrics(ctx, cx, cy, text).w;
+  // A wire crossing the tag used to run straight through the characters, so the
+  // label read as part of the line and clicking it picked the wrong item. A
+  // light plate behind the text lifts it off the drawing without hiding the
+  // plan underneath.
+  if (w > 0 && TAG_BG_ALPHA > 0) {
+    const pad = TAG_BG_PAD;
+    ctx.fillStyle = `rgba(255,255,255,${TAG_BG_ALPHA})`;
+    ctx.fillRect(cx - w / 2 - pad, cy - size - pad * 0.5, w + pad * 2, size + pad * 1.5);
+    ctx.font = tagFont(size);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+  }
+  ctx.fillStyle = "#ef4444";
+  ctx.fillText(text, cx, cy);
   ctx.restore();
   return w;
 }
@@ -2804,7 +2921,10 @@ function itemInRegion(item, reg) {
 // rotate knob. Shared with the PDF export through drawPageLayers.
 function drawMarkerItem(ctx, item, showSelection) {
   const selected = showSelection && item.id === state.selectedId;
-  if (item.type === "count" && state.showCountTags !== false) {
+  // A count point is two things on a plan: the marker where the item sits, and
+  // the quantity label above it. They hide separately now, so turning the tag
+  // off leaves the marker in place and vice versa.
+  if (item.type === "count" && shapeVisible(item)) {
     const p = toBase(item.x, item.y);
     const r = markerRadius(item);
     const color = item.color || "#ef4444";
@@ -2829,15 +2949,22 @@ function drawMarkerItem(ctx, item, showSelection) {
       ctx.fillStyle = "#facc15";
       ctx.fill();
     }
+  }
+  if (item.type === "count" && tagVisible(item)) {
     const tag = countTagAnchor(item);
     labelBox(ctx, tag.cx, tag.cy, tag.text);
   }
   // Hiding a tag must hide the label, not the line itself. These guards used
   // to skip the whole polyline, so turning tags off made every wire vanish
   // from the sheet.
-  if (item.type === "wire") drawPoly(ctx, item.points, item.color || "#ef4444", item);
-  if (item.type === "rack") drawPoly(ctx, item.points, item.color || "#ef4444", item);
-  if (item.type === "riser" && state.showWireTags !== false) {
+  if (item.type === "wire" || item.type === "rack") {
+    const c = item.color || "#ef4444";
+    if (shapeVisible(item)) drawPolyLine(ctx, item.points, c, item);
+    drawPolyTag(ctx, item);
+  }
+  // The vertical point used to sit inside the wire-tag guard, so hiding wire
+  // labels erased the arrow as well. Its marker and its label are separate now.
+  if (item.type === "riser" && shapeVisible(item)) {
     const p = toBase(item.x, item.y);
     const color = item.color || "#ef4444";
     const rr = markerRadius(item);
@@ -2871,6 +2998,8 @@ function drawMarkerItem(ctx, item, showSelection) {
       ctx.fillStyle = "#facc15";
       ctx.fill();
     }
+  }
+  if (item.type === "riser" && tagVisible(item)) {
     const tag = riserTagAnchor(item);
     labelBox(ctx, tag.cx, tag.cy, tag.text);
   }
@@ -2932,7 +3061,9 @@ function hexA(hex, a) {
   const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
-function drawPoly(ctx, points, color, item) {
+// The line and its label are drawn by separate calls, so one can be hidden
+// without the other. drawPoly keeps the line, drawPolyTag keeps the label.
+function drawPolyLine(ctx, points, color, item) {
   if (!points || points.length < 2) return;
   ctx.save();
   ctx.strokeStyle = color;
@@ -2948,8 +3079,11 @@ function drawPoly(ctx, points, color, item) {
   });
   ctx.stroke();
   ctx.setLineDash([]);
+  // Only the two ends get a dot. Drawing one at every bend buried the plan
+  // under a chain of circles on any wire that folds a few times.
   const er = endpointRadius(item);
-  for (const pt of points) {
+  const ends = points.length > 1 ? [points[0], points[points.length - 1]] : points;
+  for (const pt of ends) {
     const p = toBase(pt.x, pt.y);
     ctx.beginPath();
     ctx.arc(p.x, p.y, er, 0, Math.PI * 2);
@@ -2969,11 +3103,11 @@ function drawPoly(ctx, points, color, item) {
     ctx.setLineDash([]);
   }
   ctx.restore();
-  const tagVisible = item.type === "wire" ? state.showWireTags !== false : state.showRackTags !== false;
-  if (tagVisible) {
-    const tag = polyTagAnchor(item);
-    labelBox(ctx, tag.cx, tag.cy, tag.text);
-  }
+}
+function drawPolyTag(ctx, item) {
+  if (!tagVisible(item)) return;
+  const tag = polyTagAnchor(item);
+  labelBox(ctx, tag.cx, tag.cy, tag.text);
 }
 // Point at half of the polyline length (base PDF units), so the tag sits
 // centered on the line instead of at its last point.
@@ -3120,6 +3254,10 @@ function selectItem(id) {
   // เลือกของแล้วให้คีย์บอร์ด (Delete) ทำงานได้ทันที ไม่ค้างโฟกัสในช่องกรอก
   const ae = document.activeElement;
   if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable)) ae.blur();
+  // A layer that is off cannot be selected, so clicking where a hidden piece
+  // used to be picks whatever is really visible there.
+  const target = id ? state.project.items.find(i => i.id === id) : null;
+  if (target && !shapeVisible(target) && !tagVisible(target)) id = null;
   state.selectedId = id;
   updateInspector();
   refreshPageItemsList();
@@ -3335,10 +3473,9 @@ function tagAnchorFor(item) {
 // True when the point is on the tag text itself, measured from the same font
 // the renderer uses, with a few pixels of slack for a fingertip.
 function pointInTag(item, pt, ctx) {
-  if (item.type === "count" && state.showCountTags === false) return false;
-  if ((item.type === "wire" || item.type === "rack") && state.showWireTags === false) return false;
-  if (item.type === "rack" && state.showRackTags === false) return false;
-  if (item.type === "riser" && state.showWireTags === false) return false;
+  // Each kind answers to its own layer. A rack tag used to be gated on the
+  // wire flag as well, so hiding wire labels made visible rack tags dead.
+  if (!tagVisible(item)) return false;
   const anchor = tagAnchorFor(item);
   if (!anchor || !anchor.text) return false;
   const m = tagMetrics(ctx, anchor.cx, anchor.cy, anchor.text);
@@ -3362,7 +3499,9 @@ function hitCanvasCtx() {
   return hitCtx;
 }
 function hitTest(pt) {
-  const items = pageItems();
+  // Hidden pieces are not clickable. Without this, a user could grab an item
+  // they cannot see and drag it around blind.
+  const items = pageItems().filter(item => shapeVisible(item) || tagVisible(item));
   let best = null, bestDist = Infinity;
   const mctx = hitCanvasCtx();
   // A handle that is showing always wins: it sits on top of every other item.
@@ -3372,31 +3511,42 @@ function hitTest(pt) {
     const hd = Math.hypot((sel.x - pt.x) * state.baseW, (handleY - pt.y) * state.baseH);
     if (hd < 12) return { item: sel, dist: 0, part: "handle", vertex: -1 };
   }
+  // Tags are checked in their own pass, before dots and lines. A wire running
+  // through a tag used to win on distance (0px) against the tag's fixed score,
+  // so clicking the visible label selected the unrelated line underneath. Any
+  // tag under the pointer now wins outright; among several, the last drawn
+  // (topmost) one wins.
+  let tagHit = null;
   for (const item of items) {
-    if (item.type === "count" || item.type === "riser") {
+    if (pointInTag(item, pt, mctx)) tagHit = item;
+  }
+  if (tagHit) return { item: tagHit, dist: 0, vertex: -1, part: "move" };
+  // Dots and line vertices are checked before the line bodies, for the same
+  // reason: a wire drawn under a dot is closer to the pointer (0px) than the
+  // dot's centre, so the dot could never be picked where it crossed a line.
+  for (const item of items) {
+    // A marker whose layer is off must not be grabbable by its dot; only its
+    // visible label can pick it.
+    if ((item.type === "count" || item.type === "riser") && shapeVisible(item)) {
       const d = Math.hypot((item.x - pt.x) * state.baseW, (item.y - pt.y) * state.baseH);
       // Picking radius stays comfortable even when the dot is drawn at 1px, so
       // a shrunk marker is still easy to tap on a tablet.
       const pick = Math.max(14, markerRadius(item) + 6);
       if (d < pick && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
-      if (pointInTag(item, pt, mctx) && 6 < bestDist) {
-        best = { item, dist: 6, vertex: -1 };
-        bestDist = 6;
-      }
-    } else if (item.points && item.points.length >= 2) {
+    } else if (item.points && item.points.length >= 2 && shapeVisible(item)) {
       for (let i = 0; i < item.points.length; i++) {
         const vp = item.points[i];
         const vd = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
         if (vd < 10 && vd < bestDist) { best = { item, dist: vd, vertex: i }; bestDist = vd; }
       }
-      for (let i = 1; i < item.points.length; i++) {
-        const d = distToSegmentPx(pt, item.points[i - 1], item.points[i]);
-        if (d < 8 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
-      }
-      if (pointInTag(item, pt, mctx) && 6 < bestDist) {
-        best = { item, dist: 6, vertex: -1 };
-        bestDist = 6;
-      }
+    }
+  }
+  for (const item of items) {
+    if (!item.points || item.points.length < 2) continue;
+    if (!shapeVisible(item)) continue;
+    for (let i = 1; i < item.points.length; i++) {
+      const d = distToSegmentPx(pt, item.points[i - 1], item.points[i]);
+      if (d < 8 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
     }
   }
   return best;
@@ -3633,6 +3783,210 @@ function addDraftPoint(pt, e) {
   const title = $("wireFloatingModeTitle");
   if (title) title.textContent = type === "rack" ? "ถอดราง CR/RW" : "เดินสายแนวราบ";
   drawOverlay();
+}
+
+/* ------------------------------------------------------------------ *
+ * CAD crosshair + context menu
+ *
+ * The crosshair markup and the `cad-crosshair-active` rule have been in the
+ * page since the first build but nothing ever drove them, so the user never
+ * saw a crosshair. The section below is that driver: it positions the two
+ * full-screen lines with a transform (never left/top, which forces layout and
+ * makes a full-screen repaint stutter on every pointer move), and it owns the
+ * right-click menu.
+ * ------------------------------------------------------------------ */
+const CROSSHAIR_MIN_PX = 0.5;
+// Tools where a crosshair genuinely helps aim. Select/drag keeps the normal
+// cursor because the arrow already tells the user what is about to be grabbed.
+const CROSSHAIR_TOOLS = new Set(["wire", "rack", "riser", "count"]);
+
+function crosshairWanted(tool = state.tool) {
+  if (state.penMode === true) return false;
+  if (state.inputMode === "pen") return false;
+  return CROSSHAIR_TOOLS.has(tool) || isAnnotTool(tool);
+}
+
+// True when an item vertex (or the last placed draft point) sits within the
+// magnet tolerance of this spot, so the centre box can turn red before the
+// click actually snaps there.
+function crosshairSnapNear(pt) {
+  if (!pt || !state.baseW) return false;
+  const tol = 12;
+  for (const item of pageItems()) {
+    const verts = (item.type === "count" || item.type === "riser")
+      ? [{ x: item.x, y: item.y }]
+      : (item.points || []);
+    for (const v of verts) {
+      if (Math.hypot((v.x - pt.x) * state.baseW, (v.y - pt.y) * state.baseH) < tol) return true;
+    }
+  }
+  if (state.draft?.points?.length) {
+    const last = state.draft.points[state.draft.points.length - 1];
+    if (Math.hypot((last.x - pt.x) * state.baseW, (last.y - pt.y) * state.baseH) < tol) return true;
+  }
+  return false;
+}
+
+let crosshairRaf = 0;
+let crosshairNext = null;
+
+function paintCrosshair() {
+  crosshairRaf = 0;
+  const p = crosshairNext;
+  if (!p) return;
+  const h = $("cadCrosshairH"), v = $("cadCrosshairV"), box = $("cadCrosshairCenterBox");
+  if (h) h.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  if (v) v.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  if (box) {
+    box.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
+    box.classList.toggle("ctx-snapped", !!p.snapped);
+  }
+}
+
+function moveCrosshair(clientX, clientY, snappedFlag) {
+  crosshairNext = { x: clientX, y: clientY, snapped: snappedFlag };
+  if (crosshairRaf) return;
+  crosshairRaf = requestAnimationFrame(paintCrosshair);
+}
+
+function setCrosshairVisible(on) {
+  const ov = $("cadCrosshairOverlay");
+  const ws = $("canvasWorkspace");
+  if (!ov || !ws) return;
+  if (on === state.crosshairShown) return;
+  state.crosshairShown = on;
+  ov.classList.toggle("hidden", !on);
+  ws.classList.toggle("cad-crosshair-active", on);
+}
+
+function syncCrosshair() {
+  // A modal or a floating HUD under the pointer needs the real cursor back.
+  const blocked = document.body.classList.contains("hud-hover-active") ||
+    !!document.querySelector("[id^=\"modal\"]:not(.hidden)");
+  const on = crosshairWanted() && !blocked && !state.penContact;
+  setCrosshairVisible(on);
+}
+
+/* ---- context menu --------------------------------------------------- */
+let ctxMenuOutside = null;
+
+function contextMenuItems() {
+  const has = !!state.draft;
+  const pts = state.draft?.points?.length || 0;
+  return {
+    undoPoint: pts >= 1,
+    finishH: pts >= 2,
+    finishV: pts >= 2,
+    cancel: has,
+    deleteItem: !!state.selectedId,
+    // Switching tools clears the draft, so it stays dead while a run is open.
+    tool: !has
+  };
+}
+
+function syncContextMenu() {
+  const menu = $("canvasContextMenu");
+  if (!menu) return;
+  const allow = contextMenuItems();
+  menu.querySelectorAll("[data-ctx]").forEach(btn => {
+    const kind = btn.dataset.ctx;
+    const ok = kind === "tool" ? allow.tool : !!allow[kind];
+    btn.classList.toggle("is-disabled", !ok);
+  });
+  const title = $("ctxMenuTitle");
+  if (title) {
+    const n = state.draft?.points?.length || 0;
+    title.textContent = state.draft ? `กำลังวาด · ${n} จุด` : "เมนูวาด";
+  }
+}
+
+function closeContextMenu() {
+  const menu = $("canvasContextMenu");
+  if (menu) menu.classList.add("hidden");
+  state.ctxMenuOpen = false;
+  if (ctxMenuOutside) {
+    document.removeEventListener("pointerdown", ctxMenuOutside, true);
+    ctxMenuOutside = null;
+  }
+  syncCrosshair();
+}
+
+function openContextMenu(clientX, clientY) {
+  const menu = $("canvasContextMenu");
+  if (!menu) return;
+  menu.classList.remove("hidden");
+  state.ctxMenuOpen = true;
+  syncContextMenu();
+
+  // Put the menu 14px away from the pointer along both axes so the crosshair
+  // centre stays clear, then flip whichever side would fall off the screen.
+  const GAP = 14;
+  const r = menu.getBoundingClientRect();
+  let x = clientX + GAP;
+  let y = clientY + GAP;
+  if (x + r.width > window.innerWidth - 4) x = clientX - GAP - r.width;
+  if (y + r.height > window.innerHeight - 4) y = clientY - GAP - r.height;
+  x = Math.max(4, Math.min(x, window.innerWidth - r.width - 4));
+  y = Math.max(4, Math.min(y, window.innerHeight - r.height - 4));
+  menu.style.left = `${Math.round(x)}px`;
+  menu.style.top = `${Math.round(y)}px`;
+
+  // The crosshair has to keep following the pointer while the menu is open, so
+  // the workspace does not lose the crosshair cursor underneath the menu.
+  setCrosshairVisible(false);
+
+  if (!ctxMenuOutside) {
+    ctxMenuOutside = (ev) => {
+      if (menu.contains(ev.target)) return;
+      // Capture runs before the canvas listener, so stopping propagation here is
+      // what keeps the dismiss click from also placing a point on the sheet.
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeContextMenu();
+    };
+    document.addEventListener("pointerdown", ctxMenuOutside, true);
+  }
+}
+
+/** จบแนวราบก่อนแล้วค่อยสลับไปแนวดิ่ง (ชื่อปุ่มต้องตรงกับสิ่งที่เกิดขึ้นจริง) */
+function finishThenRiser(dir) {
+  if (state.draft?.points?.length >= 2) finishDraft();
+  else { state.draft = null; drawOverlay(); }
+  state.riserDir = dir;
+  setTool("riser");
+}
+
+function runContextCommand(btn) {
+  const kind = btn.dataset.ctx;
+  if (btn.classList.contains("is-disabled")) return;
+  closeContextMenu();
+  switch (kind) {
+    case "undoPoint":
+      if (state.draft?.points?.length) state.draft.points.pop();
+      if (state.draft && !state.draft.points.length) state.draft = null;
+      drawOverlay();
+      break;
+    case "finishH":
+      finishDraft();
+      break;
+    case "finishV":
+      finishThenRiser("↑");
+      break;
+    case "cancel":
+      state.draft = null;
+      $("wireTouchFloatingBar")?.classList.add("hidden");
+      $("liveWireLengthBadge") && ($("liveWireLengthBadge").textContent = "0.0 m");
+      drawOverlay();
+      showToast("ยกเลิกเส้นแล้ว", "info");
+      break;
+    case "deleteItem":
+      deleteSelected();
+      break;
+    case "tool":
+      setTool(btn.dataset.tool || "select");
+      drawOverlay();
+      break;
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -4245,9 +4599,14 @@ function bindCanvas() {
     if (el) el.style.pointerEvents = "auto";
   });
 
-  canvas.addEventListener("contextmenu", e => {
+  // Bound on the workspace, not the canvas: the sheet does not fill the whole
+  // workspace, and a right-click in the grey margin has to open the menu too.
+  ws.addEventListener("contextmenu", e => {
     e.preventDefault();
-    if (state.draft) { state.draft = null; drawOverlay(); showToast("ยกเลิกเส้นแล้ว", "info"); }
+    // Right-click used to throw a half-drawn run away on the spot. It now opens
+    // a menu instead: losing a twenty-point wire to a misclick cost more than
+    // one extra click costs.
+    openContextMenu(e.clientX, e.clientY);
   });
   canvas.addEventListener("pointerdown", async (e) => {
     if (!state.baseW) return;
@@ -4457,6 +4816,24 @@ function bindCanvas() {
       drawOverlay();
     }
   });
+
+  // Crosshair follows the mouse only. A finger or a pen has its own feedback
+  // (the pen has the pick ring), so a full-screen crosshair there just adds noise.
+  document.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    if (!crosshairWanted()) { setCrosshairVisible(false); return; }
+    const inside = !!$("canvasWorkspace")?.contains(e.target) || state.ctxMenuOpen;
+    if (!inside) { setCrosshairVisible(false); return; }
+    setCrosshairVisible(true);
+    moveCrosshair(e.clientX, e.clientY, crosshairSnapNear(eventPoint(e)));
+  }, { passive: true });
+
+  const hideCrosshair = () => { if (!state.ctxMenuOpen) setCrosshairVisible(false); };
+  document.addEventListener("pointerleave", hideCrosshair, { passive: true });
+  window.addEventListener("blur", () => { setCrosshairVisible(false); closeContextMenu(); });
+  $("canvasContextMenu")?.querySelectorAll("[data-ctx]").forEach(btn => {
+    btn.addEventListener("click", () => runContextCommand(btn));
+  });
   const endPointer = (e) => {
     const touch = state.pointers.get(e.pointerId);
     // นิ้วที่แตะโดด ๆ (ไม่ใช่การซูม 2 นิ้ว) ไม่มีสิทธิ์วางจุด:
@@ -4642,6 +5019,7 @@ function bindKeyboard() {
       }
     }
     if (key === "Escape") {
+      if (state.ctxMenuOpen) { e.preventDefault(); closeContextMenu(); return; }
       state.draft = null; state.calib = null; state.aiZone = null;
       // cancel a shape that is still being dragged
       if (state.annotDrag) { state.annotDrag = null; state.annotDraft = null; }
@@ -4653,13 +5031,14 @@ function bindKeyboard() {
       drawOverlay();
     }
     if (key === "Enter" && state.draft) { e.preventDefault(); finishDraft(); }
-    if (lower === "e") toggleTag("count");
-    if (lower === "w") toggleTag("wire");
-    if (lower === "r") toggleTag("rack");
+    // The three old tag shortcuts keep working: E is the count label, W covers
+    // the wire and rack labels together, R is the rack label alone.
+    if (lower === "e") toggleLayerGroup(["tagCount"]);
+    if (lower === "w") toggleLayerGroup(["tagWire", "tagRack"]);
+    if (lower === "r") toggleLayerGroup(["tagRack"]);
     if (lower === "t") {
-      const on = !(state.showCountTags && state.showWireTags && state.showRackTags);
-      state.showCountTags = state.showWireTags = state.showRackTags = on;
-      syncTagButtons(); persistTagVisibility(); drawOverlay();
+      const allOn = LAYER_KEYS.every(k => layerOn(k));
+      setLayers(LAYER_KEYS.reduce((acc, k) => (acc[k] = !allOn, acc), {}));
     }
     if (lower === "o") toggleOrtho();
     // Nudge the selected annotation with the arrow keys: one screen pixel per
@@ -4721,24 +5100,58 @@ function toggleOrtho() {
     if (span) span.textContent = `Ortho: ${state.ortho ? "เปิด" : "ปิด"}`;
   }
 }
-function toggleTag(kind) {
-  if (kind === "count") state.showCountTags = !state.showCountTags;
-  if (kind === "wire") state.showWireTags = !state.showWireTags;
-  if (kind === "rack") state.showRackTags = !state.showRackTags;
-  syncTagButtons();
-  persistTagVisibility();
-  drawOverlay();
+// Toggling a group of layers together: if every one of them is on, this turns
+// them all off; otherwise it turns them all on. That matches how a group
+// checkbox behaves in a drawing program.
+function toggleLayerGroup(keys) {
+  const allOn = keys.every(k => layerOn(k));
+  const patch = {};
+  for (const k of keys) patch[k] = !allOn;
+  setLayers(patch);
 }
-function persistTagVisibility() {
-  writeJSON("hiroisho_tag_visibility", { count: state.showCountTags, wire: state.showWireTags, rack: state.showRackTags });
+function layerGroupState(keys) {
+  const on = keys.filter(k => layerOn(k)).length;
+  return on === 0 ? "off" : (on === keys.length ? "on" : "mixed");
 }
-function syncTagButtons() {
-  const map = { btnToggleTagCount: state.showCountTags, btnToggleTagWire: state.showWireTags, btnToggleTagRack: state.showRackTags };
-  for (const [id, on] of Object.entries(map)) {
-    const b = $(id);
-    if (!b) continue;
-    b.className = `tag-toggle-btn px-1.5 py-1 rounded-lg text-[10px] font-bold border ${on ? "bg-amber-500/20 border-amber-500/60 text-amber-300" : "bg-slate-900 border-slate-700 text-slate-500"}`;
-  }
+// Reflect state.layers into the panel: ticked boxes, group tri-state, labels.
+function syncLayerPanel() {
+  const root = $("layerPanel");
+  if (!root) return;
+  root.querySelectorAll("input[type=checkbox][data-layer]").forEach(cb => {
+    const on = layerOn(cb.dataset.layer);
+    cb.checked = on;
+    const row = cb.closest(".layer-row");
+    if (row) row.classList.toggle("layer-off", !on);
+  });
+  root.querySelectorAll("[data-layergroup]").forEach(btn => {
+    const keys = LAYER_GROUPS[btn.dataset.layergroup] || [];
+    const st = layerGroupState(keys);
+    btn.dataset.state = st;
+    btn.setAttribute("aria-checked", st === "mixed" ? "mixed" : String(st === "on"));
+    btn.classList.toggle("layer-group-on", st === "on");
+    btn.classList.toggle("layer-group-mixed", st === "mixed");
+  });
+  const count = $("layerVisibleCount");
+  if (count) count.textContent = `${LAYER_KEYS.filter(k => layerOn(k)).length}/${LAYER_KEYS.length}`;
+}
+function initLayerPanel() {
+  const root = $("layerPanel");
+  if (!root) return;
+  root.addEventListener("change", e => {
+    const cb = e.target.closest("input[type=checkbox][data-layer]");
+    if (!cb) return;
+    setLayers({ [cb.dataset.layer]: cb.checked });
+  });
+  root.addEventListener("click", e => {
+    const g = e.target.closest("[data-layergroup]");
+    if (g) { toggleLayerGroup(LAYER_GROUPS[g.dataset.layergroup] || []); return; }
+    const all = e.target.closest("[data-layerall]");
+    if (all) {
+      const on = all.dataset.layerall === "on";
+      setLayers(LAYER_KEYS.reduce((acc, k) => (acc[k] = on, acc), {}));
+    }
+  });
+  syncLayerPanel();
 }
 
 /* ------------------------------------------------------------------ *
@@ -6476,7 +6889,8 @@ function renderAll() {
   refreshPageItemsList();
   updateInspector();
   updateUndoButtons();
-  syncTagButtons();
+  syncLayerPanel();
+  syncCrosshair();
   rebuildPdfSelect();
   syncScaleSelect();
   refreshProjectUI();
@@ -6778,9 +7192,6 @@ function bindUI() {
 
   // colors & tags
   $("inputAddFavoriteColor")?.addEventListener("change", (e) => addFavoriteColor(e.target.value));
-  $("btnToggleTagCount")?.addEventListener("click", () => toggleTag("count"));
-  $("btnToggleTagWire")?.addEventListener("click", () => toggleTag("wire"));
-  $("btnToggleTagRack")?.addEventListener("click", () => toggleTag("rack"));
   if ($("inputMarkerSize")) $("inputMarkerSize").value = String(state.markerSize || 9);
   if ($("inputTagSize")) $("inputTagSize").value = String(state.tagSize || 10);
   if ($("selectPenSize")) $("selectPenSize").value = String(nearestPen(state.markerSize || 9));
@@ -7116,8 +7527,11 @@ function bindUI() {
   });
   $("btnWireCancelAll")?.addEventListener("click", () => { state.draft = null; $("wireTouchFloatingBar")?.classList.add("hidden"); drawOverlay(); });
   $("btnWireFinishHorizontal")?.addEventListener("click", finishDraft);
-  $("btnWireSwitchToRiserUp")?.addEventListener("click", () => { state.riserDir = "↑"; setTool("riser"); });
-  $("btnWireSwitchToRiserDown")?.addEventListener("click", () => { state.riserDir = "↓"; setTool("riser"); });
+  // The label says "จบราบ + ดิ่งขึ้น". It used to switch the tool and silently
+  // drop the horizontal run it was meant to keep, so both this button and the
+  // context menu go through one helper that finishes first.
+  $("btnWireSwitchToRiserUp")?.addEventListener("click", () => finishThenRiser("↑"));
+  $("btnWireSwitchToRiserDown")?.addEventListener("click", () => finishThenRiser("↓"));
   $("btnRiserDirUp")?.addEventListener("click", () => { state.riserDir = "↑"; });
   $("btnRiserDirDown")?.addEventListener("click", () => { state.riserDir = "↓"; });
   $("btnRiserCancel")?.addEventListener("click", () => { state.draft = null; setTool("select"); });
@@ -7298,7 +7712,8 @@ async function boot() {
   bindKeyboard();
   bindPenHud();
   syncPalmButton();
-  syncTagButtons();
+  initLayerPanel();
+  syncLayerPanel();
   syncInputModeUI();
   setTool("select");
   renderFavorites();
@@ -7346,10 +7761,22 @@ async function boot() {
              openInlineEditor, syncAnnotPanelToSelection, annotToLocal, annotToWorld,
              buildAnnotationsExport, validateAnnotationsFile, applyAnnotationsImport,
              downloadAnnotations, readAnnotationsFile, renderAnnotList },
+    // Layer visibility, exposed so each of the seven layers can be switched on
+    // its own and the render, hit test and export results compared.
+    layers: { layerOn, tagLayerKey, shapeLayerKey, shapeVisible, tagVisible, setLayers, syncLayerPanel, LAYER_KEYS, LAYER_GROUPS },
+    // Tag geometry, exposed because tags now take the click before the lines
+    // drawn under them and that ordering has to be checked on a real layout.
+    tags: { tagAnchorFor, pointInTag, polyTagAnchor, countTagAnchor, tagMetrics, labelBox },
     undo, redo, pushUndo, applySnapshot, snapshotItems, persistProject,
     setTool,
     buildMarkedPdfFiles, drawItemsToContext, drawPageLayers,
     applyPenSize, strokeWidthFor, penScale,
+    // Crosshair + right-click menu, exposed so their behaviour can be driven
+    // from the console without a real mouse hovering over the sheet.
+    crosshair: { wanted: crosshairWanted, sync: syncCrosshair, show: setCrosshairVisible,
+                 move: moveCrosshair, snapNear: crosshairSnapNear, shown: () => !!state.crosshairShown },
+    ctx: { open: openContextMenu, close: closeContextMenu, items: contextMenuItems,
+           run: runContextCommand, finishThenRiser, isOpen: () => !!state.ctxMenuOpen },
     togglePdfComments() {
       state.showPdfComments = state.showPdfComments === false;
       writeJSON("hiroisho_pdf_comments", state.showPdfComments);
