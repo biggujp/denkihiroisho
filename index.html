@@ -13,11 +13,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261214perf" />
+  <link rel="stylesheet" href="style.css?v=20261216s7" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#020617" />
 </head>
-<body class="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-100">
+<body class="app-shell flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-100">
 
   <!-- ==================== BRAND SPRITE (logo used in header + modals) ==================== -->
   <svg width="0" height="0" class="absolute" aria-hidden="true" focusable="false">
@@ -39,7 +39,7 @@
   </svg>
 
   <!-- ==================== TOP HEADER BAR ==================== -->
-  <header class="min-h-12 bg-slate-950 border-b border-slate-800 px-2 py-1.5 flex flex-wrap items-center justify-between gap-1 shrink-0 z-30">
+  <header id="appBar" class="min-h-12 bg-slate-950 border-b border-slate-800 px-2 py-1.5 flex flex-wrap items-center justify-between gap-1 shrink-0 z-30">
     <!-- Left: Sidebar Toggle, Logo & Project/System -->
     <div class="flex flex-wrap items-center gap-1.5 min-w-0 max-xl:order-1">
       <div class="flex items-center gap-1.5 shrink-0 pr-1 mr-0.5 border-r border-slate-800" title="Hiroisho Pro — ระบบถอดแบบและนับจำนวนอุปกรณ์ไฟฟ้า PDF">
@@ -66,8 +66,9 @@
       </div>
     </div>
 
-    <!-- Center: Main Takeoff Mode Tools -->
-    <div class="flex flex-wrap items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 min-w-0 max-xl:order-3 max-xl:w-full max-xl:justify-center">
+    <!-- Center: Main Takeoff Mode Tools. These five are the rail tools; they are
+         moved into #leftRail at boot (US-30) so the DOM order stays stable. -->
+    <div id="headerToolCluster" class="flex flex-wrap items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 min-w-0 max-xl:order-3 max-xl:w-full max-xl:justify-center">
       <button data-tool="select" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-amber-500 text-slate-950" title="คีย์ลัด: 1 (เลือกและย้ายจุดนับ/เส้นสาย/ป้าย Tag)">
         <i data-lucide="mouse-pointer-2" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">เลือก/เลื่อน</span>
       </button>
@@ -85,10 +86,67 @@
           <path d="M2 4h12M2 12h12M4.5 4v8M8 4v8M11.5 4v8" />
         </svg><span class="hidden md:inline">ราง CR/RW</span>
       </button>
-      <!-- Annotation tools: a separate group so they never read as another
-           counting tool. They write to annotations[] and change no quantity. -->
-      <span class="w-px h-5 bg-slate-700 mx-0.5 shrink-0" aria-hidden="true"></span>
-      <button data-annot-tool="annot:text" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 6 (พิมพ์ข้อความวางบนแบบแปลน)">
+    </div>
+
+    <!-- Right: Undo/Redo, Hiroisho, Save, Collab, Right Drawer -->
+    <div id="headerRightCluster" class="relative flex flex-wrap items-center gap-1.5 min-w-0 max-xl:order-2 max-xl:ml-auto">
+      <div class="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5 shrink-0" title="ย้อนกลับ / ทำซ้ำ">
+        <button id="btnUndo" type="button" disabled class="px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none" title="ย้อนกลับ (Ctrl+Z)">
+          <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+          <span class="hidden xl:inline">ย้อนกลับ</span>
+        </button>
+        <button id="btnRedo" type="button" disabled class="px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none" title="ทำซ้ำ (Ctrl+Y / Ctrl+Shift+Z)">
+          <i data-lucide="redo-2" class="w-3.5 h-3.5"></i>
+          <span class="hidden xl:inline">ทำซ้ำ</span>
+        </button>
+      </div>
+      <button id="btnOpenAiAssistant" data-more-item="1" class="px-2.5 py-1 rounded-lg bg-purple-600/90 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1 shadow shrink-0" title="ผู้ช่วย AI ถอดแบบอัจฉริยะ">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden 2xl:inline">ผู้ช่วย AI</span>
+      </button>
+      <button id="btnOpenHiroisho" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 shadow shrink-0 whitespace-nowrap">
+        <i data-lucide="clipboard-list" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden lg:inline">拾い書</span>
+      </button>
+      <!-- Secondary buttons fold into the overflow menu below 1100px so the
+           bar can never push its rightmost control off the screen. -->
+      <button id="btnOpenCollab" data-more-item="1" class="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1 shrink-0">
+        <i data-lucide="users" class="w-3.5 h-3.5"></i>
+        <span id="collabBadgeText" class="hidden xl:inline">แชร์ห้อง</span>
+      </button>
+      <button id="btnSaveGoogleDriveHeader" data-more-item="1" class="hidden px-2.5 py-1 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-white text-xs font-semibold items-center gap-1 whitespace-nowrap" title="บันทึกโปรเจกต์ปัจจุบันขึ้น Google Drive">
+        <i data-lucide="cloud-upload" class="w-3.5 h-3.5 shrink-0"></i>
+        <span class="hidden 2xl:inline">เซฟ Drive</span>
+      </button>
+      <button id="btnSaveProjectJson" data-more-item="1" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap" title="บันทึกโปรเจกต์ (.hiroisho.json)">
+        <i data-lucide="save" class="w-3.5 h-3.5 shrink-0"></i>
+        <span class="hidden lg:inline">บันทึก</span>
+      </button>
+      <button id="btnToggleRightSidebar" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 shrink-0" title="พับ/เปิดรายการด้านขวา">
+        <i data-lucide="panel-right" class="w-4 h-4"></i>
+      </button>
+      <!-- Small screens: rarely used buttons collect in this menu -->
+      <div id="headerMoreSlotBar" class="header-more-slot-bar"></div>
+      <button id="btnHeaderMore" type="button" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 shrink-0" title="เมนูเพิ่มเติม (โหมดอินพุต, กันฝ่ามือ, Ortho, แชร์ห้อง ฯ)" aria-expanded="false">
+        <i data-lucide="more-horizontal" class="w-4 h-4"></i>
+      </button>
+      <div id="headerMoreMenu" class="hidden absolute right-0 top-full mt-1 z-50 w-64 max-w-[92vw] max-h-[70vh] overflow-y-auto p-2 rounded-xl bg-slate-950 border border-slate-700 shadow-2xl">
+        <div class="text-[10px] font-bold text-slate-400 mb-1.5 px-0.5">เมนูเพิ่มเติม</div>
+        <div id="headerMoreSlot" class="space-y-1.5"></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN WORKSPACE ====================
+       Two stacked bands (tool shelf, then rail + canvas + tray) inside one
+       column. The bands are separate flex rows so the shelf never eats the
+       canvas width. -->
+  <div class="flex-1 flex min-h-0 overflow-hidden relative">
+  <div id="workspaceColumn" class="workspace-column">
+  <!-- ==================== TOOL SHELF (US-30, 46px) ====================
+       Annotation tools + utility toggles. Moved here from the header at boot:
+       the buttons keep their ids, data attributes and handlers. -->
+  <div id="toolShelf" class="tool-shelf shrink-0 z-20">
+    <div id="shelfAnnotTools" class="shelf-group" role="toolbar" aria-label="เครื่องมือหมายเหตุ">
+<button data-annot-tool="annot:text" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 6 (พิมพ์ข้อความวางบนแบบแปลน)">
         <i data-lucide="type" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">ข้อความ</span>
       </button>
       <button data-annot-tool="annot:line" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 7 (ลากขีดเส้นตรง)">
@@ -129,6 +187,12 @@
       <button id="btnAnnotPanel" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-sky-300 hover:bg-slate-800" title="รายการหมายเหตุในหน้านี้ (L)">
         <i data-lucide="list" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden xl:inline">รายการ</span>
       </button>
+    </div>
+    <button type="button" id="btnShelfMore" class="shelf-more" aria-expanded="false" title="เครื่องมือเพิ่มเติม">
+      <i data-lucide="chevron-down" class="w-4 h-4"></i><span>เพิ่มเติม</span>
+    </button>
+    <span class="shelf-sep" aria-hidden="true"></span>
+    <div id="shelfUtility" class="shelf-group shelf-utility" role="group" aria-label="ตัวช่วยวาด">
       <button id="btnOrthoLock" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700" title="ล็อกเส้นตรงตั้งฉาก 0°/90° (คีย์ลัด: O หรือกด Shift ค้าง)">
         <i data-lucide="ruler" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden xl:inline">Ortho: ปิด</span>
       </button>
@@ -142,586 +206,36 @@
         <span class="hidden xl:inline">กันฝ่ามือ: ปิด</span>
       </button>
     </div>
+    <!-- Mobile only: opens the annotation bottom sheet (<640px). -->
+    <button type="button" id="btnMobileTools" class="shelf-group mobile-only" title="เครื่องมือวาด">
+      <i data-lucide="pen-tool" class="w-4 h-4"></i><span>เครื่องมือวาด</span>
+    </button>
+  </div><!-- /shelf band -->
 
-    <!-- Right: Undo/Redo, Hiroisho, Save, Collab, Right Drawer -->
-    <div class="relative flex flex-wrap items-center gap-1.5 min-w-0 max-xl:order-2 max-xl:ml-auto">
-      <div class="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5 shrink-0" title="ย้อนกลับ / ทำซ้ำ">
-        <button id="btnUndo" type="button" disabled class="px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none" title="ย้อนกลับ (Ctrl+Z)">
-          <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
-          <span class="hidden xl:inline">ย้อนกลับ</span>
-        </button>
-        <button id="btnRedo" type="button" disabled class="px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none" title="ทำซ้ำ (Ctrl+Y / Ctrl+Shift+Z)">
-          <i data-lucide="redo-2" class="w-3.5 h-3.5"></i>
-          <span class="hidden xl:inline">ทำซ้ำ</span>
-        </button>
-      </div>
-      <button id="btnOpenAiAssistant" class="px-2.5 py-1 rounded-lg bg-purple-600/90 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1 shadow" title="ผู้ช่วย AI ถอดแบบอัจฉริยะ">
-        <i data-lucide="sparkles" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden sm:inline">ผู้ช่วย AI</span>
-      </button>
-      <button id="btnOpenHiroisho" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 shadow">
-        <i data-lucide="clipboard-list" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden sm:inline">拾い書</span>
-      </button>
-      <button id="btnOpenCollab" class="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1">
-        <i data-lucide="users" class="w-3.5 h-3.5"></i>
-        <span id="collabBadgeText" class="hidden sm:inline">แชร์ห้อง</span>
-      </button>
-      <button id="btnSaveGoogleDriveHeader" class="hidden px-2.5 py-1 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1" title="บันทึกโปรเจกต์ปัจจุบันขึ้น Google Drive">
-        <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i>
-        <span class="hidden md:inline">เซฟ Drive</span>
-      </button>
-      <button id="btnSaveProjectJson" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold flex items-center gap-1" title="บันทึกโปรเจกต์ (.hiroisho.json)">
-        <i data-lucide="save" class="w-3.5 h-3.5"></i>
-        <span class="hidden md:inline">บันทึก</span>
-      </button>
-      <button id="btnToggleRightSidebar" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 shrink-0" title="พับ/เปิดรายการด้านขวา">
-        <i data-lucide="panel-right" class="w-4 h-4"></i>
-      </button>
-      <!-- Small screens: rarely used buttons collect in this menu -->
-      <button id="btnHeaderMore" type="button" class="md:hidden p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 shrink-0" title="เมนูเพิ่มเติม (โหมดอินพุต, กันฝ่ามือ, Ortho, แชร์ห้อง ฯ)" aria-expanded="false">
-        <i data-lucide="more-horizontal" class="w-4 h-4"></i>
-      </button>
-      <div id="headerMoreMenu" class="hidden absolute right-0 top-full mt-1 z-50 w-64 max-w-[92vw] max-h-[70vh] overflow-y-auto p-2 rounded-xl bg-slate-950 border border-slate-700 shadow-2xl">
-        <div class="text-[10px] font-bold text-slate-400 mb-1.5 px-0.5">เมนูเพิ่มเติม</div>
-        <div id="headerMoreSlot" class="space-y-1.5"></div>
-      </div>
-    </div>
-  </header>
+  <div class="workspace-row">
+  <!-- ==================== MAIN TOOL RAIL (US-30, 52px) ====================
+       The five takeoff tools are moved here from the header at boot, so no
+       data-tool button exists twice (the old selector must keep working). -->
+  <div id="leftRail" class="left-rail shrink-0 z-20" role="toolbar" aria-label="เครื่องมือหลัก">
+    <div id="railTools"></div>
+  </div>
+  <!-- Collapsed-rail handle: a narrow strip that reopens the rail. -->
+  <button type="button" id="railHandle" class="rail-handle" title="เปิดรางเครื่องมือซ้าย">
+    <i data-lucide="panel-left-open" class="w-3.5 h-3.5"></i>
+  </button>
 
-  <!-- ==================== MAIN WORKSPACE ==================== -->
-  <div class="flex-1 flex min-h-0 overflow-hidden relative">
+    <!-- Optional mobile/tablet scrim behind the right tray sheet. -->
+    <div id="trayScrim" class="tray-scrim" aria-hidden="true"></div>
+    
 
-    <!-- LEFT COLLAPSIBLE SIDEBAR -->
-    <aside id="leftSidebar" class="w-64 sm:w-72 bg-slate-950/95 border-r border-slate-800 flex flex-col shrink-0 z-20 overflow-y-auto overflow-x-hidden text-xs max-sm:absolute max-sm:inset-y-0 max-sm:left-0 max-sm:z-40 max-sm:shadow-2xl">
-
-      <!-- 1. PDF Files, Revision & Per-Page Scale -->
-      <div class="p-2.5 border-b border-slate-800 space-y-2">
-        <div class="flex items-center justify-between gap-1">
-          <span class="font-bold text-slate-200 flex items-center gap-1">
-            <i data-lucide="file-text" class="w-3.5 h-3.5 text-amber-400"></i> แบบแปลน PDF
-          </span>
-          <div class="flex items-center gap-1">
-            <label class="cursor-pointer px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px]" title="เพิ่มไฟล์ PDF">
-              + เพิ่มไฟล์
-              <input type="file" id="inputPdfFiles" accept="application/pdf" multiple class="hidden" />
-            </label>
-            <label class="cursor-pointer px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold text-[11px]" title="อัปเดตแบบแก้ไข (Revision)">
-              Rev↑
-              <input type="file" id="inputRevisionPdf" accept="application/pdf" class="hidden" />
-            </label>
-          </div>
-        </div>
-
-        <select id="selectActivePdf" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">
-          <option value="">-- ยังไม่มีไฟล์ PDF --</option>
-        </select>
-
-        <div class="flex flex-wrap items-center justify-between gap-1">
-          <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1 py-0.5 shrink-0">
-            <button id="btnPrevPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold" title="หน้าก่อนหน้า (PageUp / Alt+←)">◀</button>
-            <input id="pageInput" type="number" min="1" disabled class="w-11 bg-transparent text-center font-mono text-[11px] text-slate-200 rounded focus:outline-none focus:bg-slate-800 disabled:opacity-50" title="พิมพ์เลขหน้าที่ต้องการ แล้วกด Enter">
-            <span id="pageTotalText" class="font-mono text-[11px] text-slate-400">/0</span>
-            <button id="btnNextPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold" title="หน้าถัดไป (PageDown / Alt+→)">▶</button>
-          </div>
-
-          <div class="flex items-center gap-1 min-w-0">
-            <select id="selectPageScale" class="bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-amber-300 font-bold" title="มาตราส่วนแยกอิสระรายหน้า">
-              <option value="50">1:50</option>
-              <option value="100" selected>1:100</option>
-              <option value="150">1:150</option>
-              <option value="200">1:200</option>
-              <option value="250">1:250</option>
-              <option value="300">1:300</option>
-              <option value="custom">กำหนดเอง...</option>
-            </select>
-            <button id="btnCalibrate2Pt" type="button" class="shrink-0 whitespace-nowrap px-1.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-bold" title="วัดระยะอ้างอิง 2 จุด">
-              <i data-lucide="ruler" class="w-3 h-3 inline-block align-[-2px] mr-0.5"></i>2จุด
-            </button>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between gap-1">
-          <span class="text-[11px] text-slate-400" title="ความละเอียดของภาพแบบบนจอ">ความคมชัดแบบ</span>
-          <select id="selectPdfRenderScale" class="bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-sky-300 font-bold" title="1x = วาดเท่าพิกเซลจอ (ลื่นที่สุด) · 2x = วาดละเอียดเป็นสองเท่า (คมขึ้นแต่กินแรงเครื่อง)">
-            <option value="1">1x ลื่นสุด</option>
-            <option value="1.5" selected>1.5x สมดุล</option>
-            <option value="2">2x คมชัดสูง</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- 2. Site Area Setup -->
-      <div class="p-2.5 border-b border-slate-800 space-y-1.5">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-slate-200 flex items-center gap-1">
-            <i data-lucide="building-2" class="w-3.5 h-3.5 text-emerald-400"></i> พื้นที่หน้างาน
-          </span>
-          <button id="btnOpenAreaSetup" class="text-[11px] text-emerald-400 hover:underline flex items-center gap-1"><i data-lucide="map-pin" class="w-3 h-3"></i> จัดการพื้นที่</button>
-        </div>
-        <div class="grid grid-cols-3 gap-1">
-          <select id="selectSiteBuilding" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white" title="อาคาร/โซน (棟)">
-            <option value="">棟 (ว่าง)</option>
-          </select>
-          <select id="selectSiteFloor" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white" title="ชั้น (階)">
-            <option value="">階 (ว่าง)</option>
-          </select>
-          <select id="selectSiteZone" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white" title="แบ่งพื้นที่ (区分け)">
-            <option value="">区分け (ว่าง)</option>
-          </select>
-        </div>
-        <div class="flex items-center justify-between gap-1.5">
-          <span id="pageFloorHintText" class="text-[10px] leading-snug text-slate-400">ชั้นของหน้านี้: -</span>
-          <span class="flex shrink-0 items-center gap-1">
-            <button id="btnUseSuggestedFloor" type="button" class="hidden px-1.5 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-bold" title="ใช้ชั้นที่เดาจากชื่อแบบ"></button>
-            <button id="btnForgetPageFloor" type="button" class="hidden px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]" title="ลืมชั้นที่จำไว้ของหน้านี้">ลืม</button>
-          </span>
-        </div>
-      </div>
-
-      <!-- 3. Favorite & Custom Translucent Colors -->
-      <div class="p-2.5 border-b border-slate-800 space-y-1.5">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-slate-200">สีโปร่งแสง (80%)</span>
-          <label for="inputAddFavoriteColor" class="relative cursor-pointer px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] text-amber-300 font-semibold flex items-center gap-1">
-            <span>+ เพิ่มสีที่ชอบ</span>
-            <input type="color" id="inputAddFavoriteColor" value="#10b981" class="w-4 h-4 rounded cursor-pointer border-0 bg-transparent p-0" title="เลือกสีที่ต้องการเพิ่ม" />
-          </label>
-        </div>
-        <div id="favoriteColorsContainer" class="flex flex-wrap gap-1.5 items-center"></div>
-      </div>
-
-      <!-- 3B. Layer Visibility Panel -->
-      <div id="layerPanel" class="p-2.5 border-b border-slate-800 space-y-1.5">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-slate-200">🗂 เลเยอร์บนแบบ</span>
-          <span class="text-[9px] text-slate-500">แสดง <span id="layerVisibleCount">7/7</span> · T: ทั้งหมด · E/W/R: แยกชนิด</span>
-        </div>
-        <div class="flex gap-1">
-          <button type="button" data-layerall="on" class="layer-all-btn flex-1 px-1.5 py-1 rounded-lg text-[10px] font-bold border bg-slate-800 border-slate-700 text-slate-200">แสดงทั้งหมด</button>
-          <button type="button" data-layerall="off" class="layer-all-btn flex-1 px-1.5 py-1 rounded-lg text-[10px] font-bold border bg-slate-800 border-slate-700 text-slate-200">ซ่อนทั้งหมด</button>
-        </div>
-
-        <div class="layer-group" data-group="tag">
-          <button type="button" data-layergroup="tag" aria-checked="true" class="layer-group-head" title="ซ่อน/แสดงแท็กทั้งกลุ่ม">
-            <span class="layer-group-box" aria-hidden="true"></span><span class="font-bold">แท็ก</span><span class="text-[9px] text-slate-500">(E/W/R)</span>
-          </button>
-          <label class="layer-row"><input type="checkbox" data-layer="tagCount" checked><span>แท็กจุดนับอุปกรณ์</span></label>
-          <label class="layer-row"><input type="checkbox" data-layer="tagWire" checked><span>แท็กสายไฟ</span></label>
-          <label class="layer-row"><input type="checkbox" data-layer="tagRack" checked><span>แท็กราง</span></label>
-        </div>
-
-        <div class="layer-group" data-group="line">
-          <button type="button" data-layergroup="line" aria-checked="true" class="layer-group-head" title="ซ่อน/แสดงเส้นทั้งกลุ่ม">
-            <span class="layer-group-box" aria-hidden="true"></span><span class="font-bold">เส้น</span>
-          </button>
-          <label class="layer-row"><input type="checkbox" data-layer="lineWire" checked><span>เส้นสายไฟ</span></label>
-          <label class="layer-row"><input type="checkbox" data-layer="lineRack" checked><span>เส้นราง</span></label>
-        </div>
-
-        <div class="layer-group" data-group="mark">
-          <button type="button" data-layergroup="mark" aria-checked="true" class="layer-group-head" title="ซ่อน/แสดงจุดทั้งกลุ่ม">
-            <span class="layer-group-box" aria-hidden="true"></span><span class="font-bold">จุด</span>
-          </button>
-          <label class="layer-row"><input type="checkbox" data-layer="count" checked><span>จุดนับอุปกรณ์</span></label>
-          <label class="layer-row"><input type="checkbox" data-layer="riser" checked><span>จุดแนวดิ่ง</span></label>
-        </div>
-        <div class="grid grid-cols-2 gap-2 pt-1">
-          <label class="block text-[10px] text-slate-400">ขนาดหัวปากกา (เส้น/จุด/แท็ก)
-            <select id="selectPenSize" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
-              <option value="0.1">0.1 (บางมาก)</option>
-              <option value="0.3">0.3 (บาง)</option>
-              <option value="0.5" selected>0.5 (มาตรฐาน)</option>
-              <option value="0.7">0.7 (หนา)</option>
-              <option value="1.0">1.0 (หนามาก)</option>
-            </select>
-          </label>
-          <label class="block text-[10px] text-slate-400">ขนาดจุดนับ/จุดสายไฟ
-            <input type="range" id="inputMarkerSize" min="1" max="40" step="0.5" value="9" class="w-full accent-amber-500" />
-          </label>
-          <label class="block text-[10px] text-slate-400">ขนาดแท็ก
-            <input type="range" id="inputTagSize" min="4" max="48" step="0.5" value="10" class="w-full accent-rose-500" />
-          </label>
-        </div>
-      </div>
-
-      <!-- Annotation tool settings: colour / thickness / text size -->
-      <div id="panelAnnotSettings" class="hidden p-2.5 border-b border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="pen-line" class="w-4 h-4"></i> ตั้งค่าหมายเหตุ</span>
-          <div class="flex items-center gap-1">
-            <button id="btnAnnotDelete" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุที่เลือก (Delete)">
-              ลบที่เลือก
-            </button>
-            <button id="btnClearPageAnnots" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุทั้งหมดในหน้านี้">
-              ลบทั้งหน้า
-            </button>
-          </div>
-        </div>
-        <div id="annotSelectionBadge" class="text-[10px] text-slate-500">ยังไม่ได้เลือก — ค่านี้ใช้กับชิ้นใหม่</div>
-        <div id="annotSelectedFields" class="hidden space-y-2"></div>
-        <div id="annotStyleFields" class="space-y-2">
-        <div class="grid grid-cols-2 gap-2">
-          <label class="block text-[10px] text-slate-400">สี
-            <input type="color" id="inputAnnotColor" value="#ef4444" class="w-full h-7 rounded bg-slate-900 border border-slate-700" />
-          </label>
-          <label class="block text-[10px] text-slate-400">ความโปร่งแสง
-            <input type="range" id="inputAnnotOpacity" min="10" max="100" step="5" value="100" class="w-full accent-amber-500" />
-          </label>
-          <label class="block text-[10px] text-slate-400">ความหนาเส้น
-            <input type="range" id="inputAnnotWidth" min="1" max="12" step="0.5" value="2" class="w-full accent-rose-500" />
-          </label>
-          <label class="block text-[10px] text-slate-400">ขนาดตัวอักษร
-            <input type="range" id="inputAnnotFontSize" min="8" max="48" step="1" value="14" class="w-full accent-sky-500" />
-          </label>
-        </div>
-        <label class="block text-[10px] text-slate-400">ฟอนต์
-          <select id="selectAnnotFont" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
-            <option value="'Noto Sans Thai', Inter, sans-serif">Noto Sans Thai</option>
-            <option value="Inter, sans-serif">Inter</option>
-            <option value="'Noto Sans JP', Inter, sans-serif">Noto Sans JP</option>
-          </select>
-        </label>
-        <div class="grid grid-cols-2 gap-2">
-          <label class="block text-[10px] text-slate-400">รูปแบบเส้น
-            <select id="selectAnnotDash" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
-              <option value="solid">ทึบ</option>
-              <option value="dashed">เส้นประ</option>
-              <option value="dotted">จุด</option>
-            </select>
-          </label>
-          <label class="block text-[10px] text-slate-400">สีพื้นใน
-            <input type="color" id="inputAnnotFill" value="#facc15" class="w-full h-7 rounded bg-slate-900 border border-slate-700" />
-          </label>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <label class="block text-[10px] text-slate-400">ความทึบของสีพื้น
-            <input type="range" id="inputAnnotFillOpacity" min="2" max="100" step="1" value="22" class="w-full accent-amber-500" />
-          </label>
-          <label class="block text-[10px] text-slate-400">หมุน <span id="annotRotValue" class="text-slate-500">0°</span>
-            <input type="range" id="inputAnnotRotation" min="-180" max="180" step="1" value="0" class="w-full accent-sky-500" />
-          </label>
-        </div>
-        <div class="flex items-center gap-3 text-[11px] text-slate-300">
-          <label class="flex items-center gap-1"><input type="checkbox" id="inputAnnotBold" class="accent-amber-500" /><b>B</b></label>
-          <label class="flex items-center gap-1"><input type="checkbox" id="inputAnnotItalic" class="accent-amber-500" /><i>I</i></label>
-          <label class="flex items-center gap-1"><input type="checkbox" id="inputAnnotUnderlineText" class="accent-amber-500" /><u>U</u></label>
-        </div>
-        </div>
-
-        <!-- Arrow head options (US-08) -->
-        <div id="annotArrowOpts" class="hidden grid grid-cols-2 gap-2">
-          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
-            <input type="checkbox" id="inputArrowStart" class="accent-amber-500" /> หัวลูกศรต้น
-          </label>
-          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
-            <input type="checkbox" id="inputArrowEnd" class="accent-amber-500" checked /> หัวลูกศรปลาย
-          </label>
-        </div>
-
-        <!-- Freehand (US-09) -->
-        <div id="annotPenOpts" class="hidden space-y-1">
-          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
-            <input type="checkbox" id="inputPressure" class="accent-amber-500" checked /> ใช้แรงกดปากกา
-          </label>
-          <div class="text-[10px] text-slate-500">ลากผ่านเพื่อลบทีละเส้น (undo ได้)</div>
-        </div>
-
-        <!-- Markup (US-10) -->
-        <div id="annotMarkupOpts" class="hidden text-[10px] text-slate-500">
-          ลากเป็นกล่องทับข้อความ — ใช้ได้กับแบบสแกนที่ไม่มีข้อความจริง
-        </div>
-
-        <!-- Stamp (US-11) -->
-        <div id="annotStampOpts" class="hidden space-y-2">
-          <label class="block text-[10px] text-slate-400">ข้อความตรา
-            <select id="selectStampKind" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
-              <option value="approved">✓ อนุมัติแล้ว</option>
-              <option value="rejected">✗ ไม่อนุมัติ</option>
-              <option value="revise">! แก้ไขด่วน</option>
-              <option value="checked">✓ ตรวจแล้ว</option>
-            </select>
-          </label>
-          <label class="block text-[10px] text-slate-400">รูปทรง
-            <select id="selectStampShape" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
-              <option value="rect">สี่เหลี่ยม</option>
-              <option value="circle">วงกลม</option>
-              <option value="star">ดาว</option>
-              <option value="heart">หัวใจ</option>
-            </select>
-          </label>
-          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
-            <input type="checkbox" id="inputStampDate" class="accent-amber-500" checked /> แสดงวันที่อัตโนมัติ
-          </label>
-        </div>
-
-        <!-- Export / Import (US-13) -->
-        <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800">
-          <button id="btnExportAnnots" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold" title="ดาวน์โหลด .annotations.json ของทั้งโปรเจกต์">
-            ส่งออก
-          </button>
-          <button id="btnImportAnnots" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold" title="นำเข้า .annotations.json (เพิ่มเข้าไป ไม่ทับของเดิม)">
-            นำเข้า
-          </button>
-        </div>
-        <input type="file" id="inputImportAnnots" accept=".json,application/json" class="hidden" />
-      </div>
-
-      <!-- Annotation list for the current page (US-12) -->
-      <div id="panelAnnotList" class="hidden p-2.5 border-b border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-sky-400 flex items-center gap-1.5"><i data-lucide="list" class="w-4 h-4"></i> หมายเหตุในหน้านี้ <span id="annotListCount" class="text-slate-500 text-[10px]">(0)</span></span>
-          <button id="btnCloseAnnotList" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">ปิด</button>
-        </div>
-        <div id="annotListBody" class="space-y-1 max-h-56 overflow-auto text-[11px]"></div>
-      </div>
-
-      <!-- 4A. Equipment Count Tool Settings -->
-      <div id="panelCountSettings" class="p-2.5 border-b border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="circle-dot" class="w-4 h-4"></i> ตั้งค่านับอุปกรณ์</span>
-          <button id="btnOpenMasterCatalog" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold">
-            ฐานข้อมูลอุปกรณ์
-          </button>
-        </div>
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">กรองหมวดอุปกรณ์ (工種)</label>
-          <select id="selectCatalogCategoryFilter" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
-            <option value="">ทั้งหมด (All)</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">เลือกอุปกรณ์ (名称 / 仕様1-3)</label>
-          <select id="selectCountEquipment" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-gothic"></select>
-        </div>
-        <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none bg-slate-900/70 border border-slate-800 rounded-lg px-2 py-1">
-          <input type="checkbox" id="chkPenSnap" checked class="rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-0 cursor-pointer" />
-          <span>ดูดจุดเข้าหาจุดเดิม (ปากกา / Shift)</span>
-        </label>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] text-slate-300">จำนวนต่อ 1 คลิก (個/点):</span>
-          <input type="number" id="inputCountPerClick" value="1" min="1" max="999" class="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-amber-400" />
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] text-slate-300">รูปทรงจุดนับ:</span>
-          <select id="selectCountMarkerShape" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-300 font-bold">
-            <option value="circle">● วงกลม</option>
-            <option value="square">■ สี่เหลี่ยมด้านเท่า</option>
-            <option value="rect">▬ สี่เหลี่ยมผืนผ้า</option>
-            <option value="triangle">▲ สามเหลี่ยม</option>
-            <option value="hexagon">⬢ หกเหลี่ยม</option>
-            <option value="octagon">⬣ แปดเหลี่ยม</option>
-            <option value="star">★ ดาว</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- 4B. Cable & Conduit Routing Tool Settings -->
-      <div id="panelWireSettings" class="hidden p-2.5 border-b border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-sky-400 flex items-center gap-1.5"><i data-lucide="spline" class="w-4 h-4"></i> ตั้งค่าเดินสาย/ท่อ</span>
-          <button id="btnOpenWireMasterDb" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold">
-            ฐานข้อมูลสาย/ท่อ
-          </button>
-        </div>
-
-        <!-- 1次側 / 回路 Separation -->
-        <div class="p-2 rounded-lg bg-slate-900/90 border border-amber-500/30 space-y-1.5">
-          <div class="flex items-center justify-between gap-1">
-            <label class="text-[10px] font-bold text-amber-300">区分 (1次側 / 回路)</label>
-            <select id="selectWireSideType" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-amber-300 font-bold font-gothic">
-              <option value="一般">一般 (ทั่วไป/2次側)</option>
-              <option value="1次側">1次側 (幹線・回路)</option>
-            </select>
-          </div>
-          <div>
-            <input type="text" id="inputWireCircuitName" placeholder="ระบุวงจร เช่น 1T-1 ～ 2T-1 หรือ 回路1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic focus:border-amber-400 focus:outline-none" />
-          </div>
-        </div>
-
-        <!-- Step 1: Select Wire Type, Size & Count -->
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">ชนิดสาย (電線種別)</label>
-          <div class="flex gap-1 items-center">
-            <select id="selectWireType" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
-            <button type="button" data-quickadd="wireTypes" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 font-bold flex items-center justify-center">+</button>
-          </div>
-        </div>
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">ขนาดสาย (サイズ)</label>
-          <div class="flex gap-1 items-center">
-            <select id="selectWireSize" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
-            <button type="button" data-quickadd="wireSizes" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 font-bold flex items-center justify-center">+</button>
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-1.5">
-          <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">จำนวนเส้นสาย (x)</label>
-            <input type="number" id="inputWireCount" value="1" min="1" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-mono" />
-          </div>
-          <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">จำนวนท่อ</label>
-            <input type="number" id="inputConduitCount" value="0" min="0" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-400 font-mono font-bold" />
-          </div>
-        </div>
-
-        <!-- Explicit Confirmation Buttons -->
-        <div class="grid grid-cols-2 gap-1.5">
-          <button type="button" id="btnConfirmPrimaryWire" class="px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] flex items-center justify-center gap-1">
-            <i data-lucide="check" class="w-3 h-3"></i> ตั้งเป็นสายหลัก
-          </button>
-          <button type="button" id="btnAddExtraWireToBundle" class="px-2 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px]">
-            + เพิ่มสายร่วมท่อ
-          </button>
-        </div>
-
-        <!-- Wiring Method (配線方法) -->
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">วิธีติดตั้งสายไฟ (配線方法)</label>
-          <select id="selectWiringMethod" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
-            <option value="ｺ">ｺ(ｺﾛｶﾞｼ)</option>
-            <option value="ﾄﾞ">ﾄﾞ(土中)</option>
-            <option value="ｶ">ｶ(配管内)</option>
-            <option value="PF">PF(PF・CD管内)</option>
-            <option value="ﾗ">ﾗ(ｹｰﾌﾞﾙﾗｯｸ)</option>
-            <option value="ｻ">ｻ(ｻﾄﾞﾙ止め)</option>
-            <option value="RW">RW(RW内・ﾚｰｽｳｪｲ内)</option>
-          </select>
-        </div>
-
-        <!-- Shared Conduit (共用管): pipe methods ｶ / PF only -->
-        <label id="sharedConduitRow" class="hidden flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none bg-slate-900/70 border border-slate-800 rounded-lg px-2 py-1">
-          <input type="checkbox" id="chkUseSharedConduit" class="rounded bg-slate-800 border-slate-600 text-sky-500 focus:ring-0 cursor-pointer" />
-          <span>ใช้งานท่อร่วม (ไม่ระบุชนิด/วิธีท่อต่อเส้น)</span>
-        </label>
-
-        <!-- Conduit Method (配管方法) & Conduit Type -->
-        <div id="conduitConfigRow" class="grid grid-cols-2 gap-1.5">
-          <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">วิธีติดตั้งท่อ (配管方法)</label>
-            <select id="selectConduitMethod" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs text-white font-gothic">
-              <option value="ｲ">ｲ(隠蔽)</option>
-              <option value="ﾛ">ﾛ(露出)</option>
-              <option value="ﾛﾄ">ﾛﾄ(露出・塗装)</option>
-              <option value="ﾄﾞ">ﾄﾞ(土中)</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">ชนิดท่อ (管種)</label>
-            <div class="flex gap-1 items-center">
-              <select id="selectConduitType" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs text-white font-gothic"></select>
-              <button type="button" data-quickadd="conduitTypes" class="shrink-0 w-6 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 font-bold flex items-center justify-center">+</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Confirmed Wire & Conduit Preset Box -->
-        <div id="confirmedWirePresetBox" class="p-2 rounded-lg bg-slate-900/95 border border-amber-500/45 space-y-1.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-bold text-amber-300">ชุดสาย/ท่อที่ยืนยันใช้งาน (กดยืนยันก่อนลาก)</span>
-            <button type="button" id="btnClearConfirmedWirePreset" class="text-[10px] text-rose-400 hover:underline">ล้างค่า</button>
-          </div>
-          <div id="confirmedWirePresetContent" class="text-[10px] font-gothic text-slate-400 italic">
-            ยังไม่ได้กดยืนยันชุดสาย — เลือกสเปคด้านบนแล้วกด "ตั้งเป็นสายหลัก" (ค่าที่ตั้งไว้จะคงอยู่ให้ลากต่อเนื่องได้จนกว่าจะกดล้างค่า)
-          </div>
-          <div id="extraWireBundleList" class="space-y-1 text-[10px] font-gothic"></div>
-        </div>
-      </div>
-
-      <!-- 4C. Cable Rack & Raceway (ｹｰﾌﾞﾙﾗｯｸ / ﾚｰｽｳｪｲ = CR/RW) Takeoff Settings -->
-      <div id="panelRackSettings" class="hidden p-2.5 border-b border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-orange-400 inline-flex items-center gap-1">
-            <svg viewBox="0 0 16 16" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-              <path d="M2 4h12M2 12h12M4.5 4v8M8 4v8M11.5 4v8" />
-            </svg>
-            ถอดปริมาณ ราง CR/RW (ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ)
-          </span>
-          <button id="btnOpenRackMasterDb" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-orange-300 text-[11px] font-semibold">
-            ฐานข้อมูลราง/ข้อต่อ
-          </button>
-        </div>
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">ชนิด / ขนาดราง (ﾗｯｸ種別・幅)</label>
-          <div class="flex gap-1 items-center">
-            <select id="selectRackSpec" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
-            <button type="button" data-quickadd="rackSpecs" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-orange-400 font-bold flex items-center justify-center">+</button>
-          </div>
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] text-slate-300">จำนวนราง (x 段数 / 本):</span>
-          <input type="number" id="inputRackCount" value="1" min="1" max="99" class="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-orange-400 font-mono" />
-        </div>
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">แนวการเดินรางเริ่มต้น</label>
-          <div class="grid grid-cols-2 gap-1">
-            <button type="button" id="btnRackModeHoriz" class="py-1 px-2 rounded-lg bg-orange-600 text-white text-[11px] font-bold flex items-center justify-center gap-1"><i data-lucide="minus" class="w-3 h-3"></i> 水平 (แนวราบ)</button>
-            <button type="button" id="btnRackModeVert" class="py-1 px-2 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold flex items-center justify-center gap-1"><i data-lucide="arrow-up-down" class="w-3 h-3"></i> 垂直 (แนวดิ่ง)</button>
-          </div>
-        </div>
-        <div class="p-2 rounded-lg bg-slate-900/90 border border-orange-500/30 space-y-1.5">
-          <label class="block text-[10px] font-bold text-orange-300">ข้อต่อราง / ฟิตติ้ง (継手・ﾌｨｯﾃｨﾝｸﾞ)</label>
-          <div class="flex gap-1 items-center">
-            <select id="selectRackFitting" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
-              <option value="">-- ไม่มีข้อต่อ --</option>
-            </select>
-            <button type="button" data-quickadd="rackFittings" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-orange-400 font-bold flex items-center justify-center">+</button>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] text-slate-300">จำนวนข้อต่อในเส้นนี้:</span>
-            <input type="number" id="inputRackFittingQty" value="0" min="0" max="99" class="w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-orange-400" />
-          </div>
-        </div>
-      </div>
-
-      <!-- 5. Selected Item Inspector -->
-      <div id="selectedItemInspector" class="hidden p-2.5 bg-amber-500/10 border-b border-amber-500/30 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-amber-300 text-[11px]">รายการที่เลือกอยู่</span>
-          <button id="btnDeleteSelectedItem" class="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold flex items-center gap-1">
-            <i data-lucide="trash-2" class="w-3 h-3"></i> ลบรายการ
-          </button>
-        </div>
-        <div id="selectedItemDetails" class="text-[11px] text-slate-300 space-y-1"></div>
-        <div id="countMarkerEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] text-slate-400">รูปทรง / การหมุน:</span>
-            <span id="countMarkerSummary" class="text-[10px] font-bold text-amber-300 font-gothic">● วงกลม • 0°</span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] font-bold text-amber-200">หมุนจุดนับ (๐-๓๕๙°):</span>
-            <span id="countMarkerRotationValue" class="text-[10px] font-mono text-amber-300">0°</span>
-          </div>
-          <input type="range" id="inputCountMarkerRotation" min="0" max="359" step="1" value="0" class="w-full accent-amber-400" />
-          <div class="text-[9.5px] text-slate-400">หรือลากจุดหมุนสีเหลืองเหนือจุดนับบนแบบ</div>
-        </div>
-        <div id="riserEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] font-bold text-amber-200">หมุนจุดแนวดิ่ง (๐-๓๕๙°):</span>
-            <span id="riserRotationValue" class="text-[10px] font-mono text-amber-300">0°</span>
-          </div>
-          <input type="range" id="inputRiserRotation" min="0" max="359" step="1" value="0" class="w-full accent-amber-400" />
-          <div class="text-[9.5px] text-slate-400">หรือลากจุดหมุนสีเหลืองเหนือจุดแนวดิ่งบนแบบ</div>
-        </div>
-        <div id="selectedMarkerSizeEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] font-bold text-amber-200">ขนาดของจุดนี้:</span>
-            <span id="selectedMarkerSizeValue" class="text-[10px] font-mono text-amber-300">9px</span>
-          </div>
-          <input type="range" id="inputSelectedMarkerSize" min="1" max="40" step="0.5" value="9" class="w-full accent-amber-400" />
-        </div>
-        <div id="selectedItemAreaEditor" class="pt-1.5 border-t border-amber-500/25 space-y-1">
-          <div class="text-[10px] font-bold text-emerald-300">แก้ไข ระบบ / อาคาร / ชั้น / พื้นที่ ของรายการนี้:</div>
-          <select id="editSelSystem" class="w-full min-w-0 bg-slate-900 border border-sky-500/40 rounded px-1 py-1 text-[10px] text-sky-200 font-bold" title="ระบบงานของรายการนี้"></select>
-          <div class="grid grid-cols-3 gap-1">
-            <select id="editSelBuilding" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white" title="อาคาร/โซน (棟)"></select>
-            <select id="editSelFloor" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white" title="ชั้น (階)"></select>
-            <select id="editSelZone" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white" title="แบ่งพื้นที่ (区分け)"></select>
-          </div>
-        </div>
-      </div>
-    </aside>
+    <!-- US-30: the old left sidebar is retired. All of its panels moved into the
+         right tray; these two hidden anchors stay only so older references to
+         the ids remain harmless. -->
+    <div id="leftSidebar" class="hidden" aria-hidden="true"></div>
+    <span id="panelAnnotList" class="hidden" aria-hidden="true"></span>
 
     <!-- CENTER PDF CANVAS WORKSPACE -->
-    <main id="canvasWorkspace" class="flex-1 relative bg-slate-900 overflow-hidden flex items-center justify-center">
+    <main id="canvasWorkspace" class="flex-1 relative bg-slate-900 overflow-hidden flex">
       <!-- Empty Dropzone State -->
       <div id="emptyPdfPrompt" class="text-center p-6 max-w-md space-y-3 pointer-events-auto">
         <div class="w-14 h-14 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto text-amber-400">
@@ -874,48 +388,708 @@
         <button id="btnRedrawAiRegion" type="button" class="hidden px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold flex items-center gap-1"><i data-lucide="refresh-cw" class="w-3 h-3"></i> วาดใหม่</button>
         <button id="btnCancelAiRegion" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold">ยกเลิก</button>
       </div>
+          <!-- ANNOTATION PALETTE (US-30): the per-page markup list, floating over the
+           canvas. Same ids and handlers as before; opened by btnAnnotPanel. -->
+      <div id="annotListPanel" class="annot-palette hidden" role="dialog" aria-label="รายการหมายเหตุในหน้านี้">
+        <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-sky-400 flex items-center gap-1.5"><i data-lucide="list" class="w-4 h-4"></i> หมายเหตุในหน้านี้ <span id="annotListCount" class="text-slate-500 text-[10px]">(0)</span></span>
+                  <button id="btnCloseAnnotList" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">ปิด</button>
+                </div>
+                <div id="annotListBody" class="space-y-1 max-h-56 overflow-auto text-[11px]"></div>
+              </div>
+      </div>
     </main>
 
     <!-- RIGHT COLLAPSIBLE SIDEBAR (Page Items) -->
-    <aside id="rightSidebar" class="sidebar-right hidden w-72 bg-slate-950/95 border-l border-slate-800 flex-col shrink-0 z-20 overflow-hidden max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-40 max-sm:shadow-2xl">
-      <div class="p-2.5 border-b border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-            <i data-lucide="list-checks" class="w-4 h-4 text-emerald-400"></i> รายการในหน้านี้
-          </span>
-          <span id="rightSidebarCountBadge" class="px-2 py-0.5 rounded-full bg-slate-800 text-[11px] font-mono text-amber-400">0</span>
-        </div>
-        <div class="flex items-center justify-between gap-1 bg-slate-900/90 p-1.5 rounded-lg border border-slate-800 text-[11px]">
-          <label class="flex items-center gap-1.5 cursor-pointer text-slate-300 select-none">
-            <input type="checkbox" id="chkSelectAllPageItems" class="rounded bg-slate-800 border-slate-600 text-amber-500 focus:ring-0 cursor-pointer" />
-            <span>เลือกทั้งหมด</span>
-          </label>
-          <div class="flex items-center gap-1">
-            <button id="btnDeleteCheckedItems" class="px-2 py-0.5 rounded bg-rose-600/80 hover:bg-rose-600 text-white font-medium flex items-center gap-1">
-              <i data-lucide="trash-2" class="w-3 h-3"></i> ลบที่เลือก (<span id="checkedItemsCount">0</span>)
-            </button>
-            <button id="btnDeleteAllPageItems" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900/80 text-rose-300 border border-rose-500/30 font-medium flex items-center gap-1">
-              <i data-lucide="eraser" class="w-3 h-3"></i> ลบทั้งหมด
-            </button>
-          </div>
-        </div>
-        <div id="bulkAreaUpdateBar" class="hidden bg-emerald-950/50 p-1.5 rounded-lg border border-emerald-500/35 space-y-1 text-[10px]">
-          <div class="font-bold text-emerald-300">ย้าย ระบบ / อาคาร/ชั้น/พื้นที่ รายการที่ติ๊กเลือก:</div>
-          <select id="bulkEditSystem" class="w-full min-w-0 bg-slate-900 border border-sky-500/40 rounded px-1 py-0.5 text-sky-200 font-bold"></select>
-          <div class="grid grid-cols-3 gap-1">
-            <select id="bulkEditBuilding" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white"></select>
-            <select id="bulkEditFloor" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white"></select>
-            <select id="bulkEditZone" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white"></select>
-          </div>
-          <button id="btnApplyBulkAreaUpdate" type="button" class="w-full py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-1">
-            <i data-lucide="check" class="w-3 h-3"></i> บันทึกพื้นที่ใหม่ให้รายการที่เลือก
+        <!-- RIGHT COLLAPSIBLE SIDEBAR (Page Items). US-30: accordion tray. -->
+    <aside id="rightSidebar" class="sidebar-right hidden z-20" aria-label="แผงข้อมูล">
+      <!-- Collapsed rail: one icon per section. A click expands the tray and
+           opens that section, so nothing needs a second look around. -->
+      <nav id="trayRail" class="tray-rail" aria-label="ทางลัดแผงข้อมูล">
+        <button type="button" class="tray-rail-btn" data-tray-rail="records" title="รายการในหน้านี้">
+          <i data-lucide="list-checks" class="w-4 h-4"></i>
+          <span id="trayRailRecordsBadge" class="tray-rail-badge">0</span>
+        </button>
+        <button type="button" class="tray-rail-btn" data-tray-rail="selection" title="ข้อมูลที่เลือก">
+          <i data-lucide="square-mouse-pointer" class="w-4 h-4"></i>
+        </button>
+        <button type="button" class="tray-rail-btn" data-tray-rail="tool" title="ตั้งค่าเครื่องมือ">
+          <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+        </button>
+        <button type="button" class="tray-rail-btn" data-tray-rail="colors" title="สีและโปร่งแสง">
+          <i data-lucide="palette" class="w-4 h-4"></i>
+        </button>
+        <button type="button" class="tray-rail-btn" data-tray-rail="layers" title="เลเยอร์บนแบบ">
+          <i data-lucide="layers" class="w-4 h-4"></i>
+        </button>
+        <button type="button" class="tray-rail-btn" data-tray-rail="plan" title="แบบแปลน &amp; พื้นที่">
+          <i data-lucide="layers-2" class="w-4 h-4"></i>
+        </button>
+        <span class="flex-1"></span>
+        <button type="button" id="btnTrayClose" class="tray-rail-btn tray-rail-close" title="ปิดแผง (Esc)">
+          <i data-lucide="chevrons-right" class="w-4 h-4"></i>
+        </button>
+      </nav>
+      <div class="tray-panel">
+        <div class="tray-panel-head">
+          <span class="tray-panel-title">แผงข้อมูล</span>
+          <button type="button" id="btnTrayCollapse" class="tray-head-btn" title="พับแผงเป็นรางไอคอน">
+            <i data-lucide="chevrons-right" class="w-3.5 h-3.5"></i>
           </button>
         </div>
+        <div id="traySections" class="tray-sections">
+
+        <section class="tray-section tray-section-grow"
+                 data-tray-section="records">
+          <button type="button" class="tray-head" data-tray-toggle="records"
+                  aria-expanded="true" aria-controls="trayBody-records"
+                  title="เปิด/พับส่วนนี้">
+            <i data-lucide="list-checks" class="tray-head-icon w-4 h-4"></i>
+            <span class="tray-head-title">รายการในหน้านี้</span>
+            <span id="rightSidebarCountBadge" class="tray-badge">0</span>
+            <span class="tray-chevron" aria-hidden="true"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></span>
+          </button>
+          <div id="trayBody-records" class="tray-body" data-tray-body="records">
+            <div class="tray-records-bar">
+                          <label class="flex items-center gap-1.5 cursor-pointer text-slate-300 select-none">
+                            <input type="checkbox" id="chkSelectAllPageItems" class="rounded bg-slate-800 border-slate-600 text-amber-500 focus:ring-0 cursor-pointer" />
+                            <span>เลือกทั้งหมด</span>
+                          </label>
+                          <div class="flex items-center gap-1">
+                            <button id="btnDeleteCheckedItems" class="px-2 py-0.5 rounded bg-rose-600/80 hover:bg-rose-600 text-white font-medium flex items-center gap-1">
+                              <i data-lucide="trash-2" class="w-3 h-3"></i> ลบที่เลือก (<span id="checkedItemsCount">0</span>)
+                            </button>
+                            <button id="btnDeleteAllPageItems" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900/80 text-rose-300 border border-rose-500/30 font-medium flex items-center gap-1">
+                              <i data-lucide="eraser" class="w-3 h-3"></i> ลบทั้งหมด
+                            </button>
+                          </div>
+                        </div>
+                        <div id="bulkAreaUpdateBar" class="hidden bg-emerald-950/50 p-1.5 rounded-lg border border-emerald-500/35 space-y-1 text-[10px]">
+                          <div class="font-bold text-emerald-300">ย้าย ระบบ / อาคาร/ชั้น/พื้นที่ รายการที่ติ๊กเลือก:</div>
+                          <select id="bulkEditSystem" class="w-full min-w-0 bg-slate-900 border border-sky-500/40 rounded px-1 py-0.5 text-sky-200 font-bold"></select>
+                          <div class="grid grid-cols-3 gap-1">
+                            <select id="bulkEditBuilding" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white"></select>
+                            <select id="bulkEditFloor" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white"></select>
+                            <select id="bulkEditZone" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white"></select>
+                          </div>
+                          <button id="btnApplyBulkAreaUpdate" type="button" class="w-full py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-1">
+                            <i data-lucide="check" class="w-3 h-3"></i> บันทึกพื้นที่ใหม่ให้รายการที่เลือก
+                          </button>
+                        </div>
+                        <div id="pageItemsList" class="tray-records-list">
+                          <div class="text-center text-slate-500 py-6 text-[11px]">ยังไม่มีรายการถอดแบบในหน้านี้</div>
+                        </div>
+          </div>
+        </section>
+
+        <section class="tray-section"
+                 data-tray-section="selection">
+          <button type="button" class="tray-head" data-tray-toggle="selection"
+                  aria-expanded="false" aria-controls="trayBody-selection"
+                  title="เปิด/พับส่วนนี้">
+            <i data-lucide="square-mouse-pointer" class="tray-head-icon w-4 h-4"></i>
+            <span class="tray-head-title">ข้อมูลที่เลือก</span>
+            
+            <span class="tray-chevron" aria-hidden="true"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></span>
+          </button>
+          <div id="trayBody-selection" class="tray-body" data-tray-body="selection">
+            <div id="traySelectionEmpty" class="text-[11px] text-slate-500 py-2 text-center">ยังไม่ได้เลือกชิ้นงาน</div>
+            <div id="selectedItemInspector" class="hidden inspector-body space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-amber-300 text-[11px]">รายการที่เลือกอยู่</span>
+                      <button id="btnDeleteSelectedItem" class="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold flex items-center gap-1">
+                        <i data-lucide="trash-2" class="w-3 h-3"></i> ลบรายการ
+                      </button>
+                    </div>
+                    <div id="selectedItemDetails" class="text-[11px] text-slate-300 space-y-1"></div>
+                    <div id="countMarkerEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] text-slate-400">รูปทรง / การหมุน:</span>
+                        <span id="countMarkerSummary" class="text-[10px] font-bold text-amber-300 font-gothic">● วงกลม • 0°</span>
+                      </div>
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-bold text-amber-200">หมุนจุดนับ (๐-๓๕๙°):</span>
+                        <span id="countMarkerRotationValue" class="text-[10px] font-mono text-amber-300">0°</span>
+                      </div>
+                      <input type="range" id="inputCountMarkerRotation" min="0" max="359" step="1" value="0" class="w-full accent-amber-400" />
+                      <div class="text-[9.5px] text-slate-400">หรือลากจุดหมุนสีเหลืองเหนือจุดนับบนแบบ</div>
+                    </div>
+                    <div id="riserEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-bold text-amber-200">หมุนจุดแนวดิ่ง (๐-๓๕๙°):</span>
+                        <span id="riserRotationValue" class="text-[10px] font-mono text-amber-300">0°</span>
+                      </div>
+                      <input type="range" id="inputRiserRotation" min="0" max="359" step="1" value="0" class="w-full accent-amber-400" />
+                      <div class="text-[9.5px] text-slate-400">หรือลากจุดหมุนสีเหลืองเหนือจุดแนวดิ่งบนแบบ</div>
+                    </div>
+                    <div id="selectedMarkerSizeEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-bold text-amber-200">ขนาดของจุดนี้:</span>
+                        <span id="selectedMarkerSizeValue" class="text-[10px] font-mono text-amber-300">9px</span>
+                      </div>
+                      <input type="range" id="inputSelectedMarkerSize" min="1" max="40" step="0.5" value="9" class="w-full accent-amber-400" />
+                    </div>
+                    <div id="selectedItemAreaEditor" class="pt-1.5 border-t border-amber-500/25 space-y-1">
+                      <div class="text-[10px] font-bold text-emerald-300">แก้ไข ระบบ / อาคาร / ชั้น / พื้นที่ ของรายการนี้:</div>
+                      <select id="editSelSystem" class="w-full min-w-0 bg-slate-900 border border-sky-500/40 rounded px-1 py-1 text-[10px] text-sky-200 font-bold" title="ระบบงานของรายการนี้"></select>
+                      <div class="grid grid-cols-3 gap-1">
+                        <select id="editSelBuilding" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white" title="อาคาร/โซน (棟)"></select>
+                        <select id="editSelFloor" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white" title="ชั้น (階)"></select>
+                        <select id="editSelZone" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white" title="แบ่งพื้นที่ (区分け)"></select>
+                      </div>
+                    </div>
+                  </div>
+          </div>
+        </section>
+
+        <section class="tray-section"
+                 data-tray-section="tool">
+          <button type="button" class="tray-head" data-tray-toggle="tool"
+                  aria-expanded="false" aria-controls="trayBody-tool"
+                  title="เปิด/พับส่วนนี้">
+            <i data-lucide="sliders-horizontal" class="tray-head-icon w-4 h-4"></i>
+            <span class="tray-head-title">ตั้งค่าเครื่องมือ</span>
+            
+            <span class="tray-chevron" aria-hidden="true"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></span>
+          </button>
+          <div id="trayBody-tool" class="tray-body" data-tray-body="tool">
+            <div id="trayToolSettingsEmpty" class="text-[11px] text-slate-500 py-2 text-center">เลือกเครื่องมือ นับ / สาย / ราง เพื่อตั้งค่า</div>
+<!-- Annotation tool settings: colour / thickness / text size -->
+      <div id="panelAnnotSettings" class="hidden text-xs space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="pen-line" class="w-4 h-4"></i> ตั้งค่าหมายเหตุ</span>
+          <div class="flex items-center gap-1">
+            <button id="btnAnnotDelete" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุที่เลือก (Delete)">
+              ลบที่เลือก
+            </button>
+            <button id="btnClearPageAnnots" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุทั้งหมดในหน้านี้">
+              ลบทั้งหน้า
+            </button>
+          </div>
+        </div>
+        <div id="annotSelectionBadge" class="text-[10px] text-slate-500">ยังไม่ได้เลือก — ค่านี้ใช้กับชิ้นใหม่</div>
+        <div id="annotSelectedFields" class="hidden space-y-2"></div>
+        <div id="annotStyleFields" class="space-y-2">
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block text-[10px] text-slate-400">สี
+            <input type="color" id="inputAnnotColor" value="#ef4444" class="w-full h-7 rounded bg-slate-900 border border-slate-700" />
+          </label>
+          <label class="block text-[10px] text-slate-400">ความโปร่งแสง
+            <input type="range" id="inputAnnotOpacity" min="10" max="100" step="5" value="100" class="w-full accent-amber-500" />
+          </label>
+          <label class="block text-[10px] text-slate-400">ความหนาเส้น
+            <input type="range" id="inputAnnotWidth" min="1" max="12" step="0.5" value="2" class="w-full accent-rose-500" />
+          </label>
+          <label class="block text-[10px] text-slate-400">ขนาดตัวอักษร
+            <input type="range" id="inputAnnotFontSize" min="8" max="48" step="1" value="14" class="w-full accent-sky-500" />
+          </label>
+        </div>
+        <label class="block text-[10px] text-slate-400">ฟอนต์
+          <select id="selectAnnotFont" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+            <option value="'Noto Sans Thai', Inter, sans-serif">Noto Sans Thai</option>
+            <option value="Inter, sans-serif">Inter</option>
+            <option value="'Noto Sans JP', Inter, sans-serif">Noto Sans JP</option>
+          </select>
+        </label>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block text-[10px] text-slate-400">รูปแบบเส้น
+            <select id="selectAnnotDash" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+              <option value="solid">ทึบ</option>
+              <option value="dashed">เส้นประ</option>
+              <option value="dotted">จุด</option>
+            </select>
+          </label>
+          <label class="block text-[10px] text-slate-400">สีพื้นใน
+            <input type="color" id="inputAnnotFill" value="#facc15" class="w-full h-7 rounded bg-slate-900 border border-slate-700" />
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block text-[10px] text-slate-400">ความทึบของสีพื้น
+            <input type="range" id="inputAnnotFillOpacity" min="2" max="100" step="1" value="22" class="w-full accent-amber-500" />
+          </label>
+          <label class="block text-[10px] text-slate-400">หมุน <span id="annotRotValue" class="text-slate-500">0°</span>
+            <input type="range" id="inputAnnotRotation" min="-180" max="180" step="1" value="0" class="w-full accent-sky-500" />
+          </label>
+        </div>
+        <div class="flex items-center gap-3 text-[11px] text-slate-300">
+          <label class="flex items-center gap-1"><input type="checkbox" id="inputAnnotBold" class="accent-amber-500" /><b>B</b></label>
+          <label class="flex items-center gap-1"><input type="checkbox" id="inputAnnotItalic" class="accent-amber-500" /><i>I</i></label>
+          <label class="flex items-center gap-1"><input type="checkbox" id="inputAnnotUnderlineText" class="accent-amber-500" /><u>U</u></label>
+        </div>
+        </div>
+
+        <!-- Arrow head options (US-08) -->
+        <div id="annotArrowOpts" class="hidden grid grid-cols-2 gap-2">
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
+            <input type="checkbox" id="inputArrowStart" class="accent-amber-500" /> หัวลูกศรต้น
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
+            <input type="checkbox" id="inputArrowEnd" class="accent-amber-500" checked /> หัวลูกศรปลาย
+          </label>
+        </div>
+
+        <!-- Freehand (US-09) -->
+        <div id="annotPenOpts" class="hidden space-y-1">
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
+            <input type="checkbox" id="inputPressure" class="accent-amber-500" checked /> ใช้แรงกดปากกา
+          </label>
+          <div class="text-[10px] text-slate-500">ลากผ่านเพื่อลบทีละเส้น (undo ได้)</div>
+        </div>
+
+        <!-- Markup (US-10) -->
+        <div id="annotMarkupOpts" class="hidden text-[10px] text-slate-500">
+          ลากเป็นกล่องทับข้อความ — ใช้ได้กับแบบสแกนที่ไม่มีข้อความจริง
+        </div>
+
+        <!-- Stamp (US-11) -->
+        <div id="annotStampOpts" class="hidden space-y-2">
+          <label class="block text-[10px] text-slate-400">ข้อความตรา
+            <select id="selectStampKind" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+              <option value="approved">✓ อนุมัติแล้ว</option>
+              <option value="rejected">✗ ไม่อนุมัติ</option>
+              <option value="revise">! แก้ไขด่วน</option>
+              <option value="checked">✓ ตรวจแล้ว</option>
+            </select>
+          </label>
+          <label class="block text-[10px] text-slate-400">รูปทรง
+            <select id="selectStampShape" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+              <option value="rect">สี่เหลี่ยม</option>
+              <option value="circle">วงกลม</option>
+              <option value="star">ดาว</option>
+              <option value="heart">หัวใจ</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
+            <input type="checkbox" id="inputStampDate" class="accent-amber-500" checked /> แสดงวันที่อัตโนมัติ
+          </label>
+        </div>
+
+        <!-- Export / Import (US-13) -->
+        <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800">
+          <button id="btnExportAnnots" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold" title="ดาวน์โหลด .annotations.json ของทั้งโปรเจกต์">
+            ส่งออก
+          </button>
+          <button id="btnImportAnnots" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold" title="นำเข้า .annotations.json (เพิ่มเข้าไป ไม่ทับของเดิม)">
+            นำเข้า
+          </button>
+        </div>
+        <input type="file" id="inputImportAnnots" accept=".json,application/json" class="hidden" />
       </div>
-      <div id="pageItemsList" class="flex-1 overflow-y-auto p-2 space-y-1.5 text-xs">
-        <div class="text-center text-slate-500 py-6 text-[11px]">ยังไม่มีรายการถอดแบบในหน้านี้</div>
+
+                        <div id="panelCountSettings" class="space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="circle-dot" class="w-4 h-4"></i> ตั้งค่านับอุปกรณ์</span>
+                      <button id="btnOpenMasterCatalog" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold">
+                        ฐานข้อมูลอุปกรณ์
+                      </button>
+                    </div>
+                    <div>
+                      <label class="block text-[10px] text-slate-400 mb-0.5">กรองหมวดอุปกรณ์ (工種)</label>
+                      <select id="selectCatalogCategoryFilter" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+                        <option value="">ทั้งหมด (All)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[10px] text-slate-400 mb-0.5">เลือกอุปกรณ์ (名称 / 仕様1-3)</label>
+                      <select id="selectCountEquipment" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-gothic"></select>
+                    </div>
+                    <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none bg-slate-900/70 border border-slate-800 rounded-lg px-2 py-1">
+                      <input type="checkbox" id="chkPenSnap" checked class="rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-0 cursor-pointer" />
+                      <span>ดูดจุดเข้าหาจุดเดิม (ปากกา / Shift)</span>
+                    </label>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] text-slate-300">จำนวนต่อ 1 คลิก (個/点):</span>
+                      <input type="number" id="inputCountPerClick" value="1" min="1" max="999" class="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-amber-400" />
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] text-slate-300">รูปทรงจุดนับ:</span>
+                      <select id="selectCountMarkerShape" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-300 font-bold">
+                        <option value="circle">● วงกลม</option>
+                        <option value="square">■ สี่เหลี่ยมด้านเท่า</option>
+                        <option value="rect">▬ สี่เหลี่ยมผืนผ้า</option>
+                        <option value="triangle">▲ สามเหลี่ยม</option>
+                        <option value="hexagon">⬢ หกเหลี่ยม</option>
+                        <option value="octagon">⬣ แปดเหลี่ยม</option>
+                        <option value="star">★ ดาว</option>
+                      </select>
+                    </div>
+                  </div><div id="panelWireSettings" class="hidden space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-sky-400 flex items-center gap-1.5"><i data-lucide="spline" class="w-4 h-4"></i> ตั้งค่าเดินสาย/ท่อ</span>
+                      <button id="btnOpenWireMasterDb" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold">
+                        ฐานข้อมูลสาย/ท่อ
+                      </button>
+                    </div>
+
+                    <!-- 1次側 / 回路 Separation -->
+                    <div class="p-2 rounded-lg bg-slate-900/90 border border-amber-500/30 space-y-1.5">
+                      <div class="flex items-center justify-between gap-1">
+                        <label class="text-[10px] font-bold text-amber-300">区分 (1次側 / 回路)</label>
+                        <select id="selectWireSideType" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-amber-300 font-bold font-gothic">
+                          <option value="一般">一般 (ทั่วไป/2次側)</option>
+                          <option value="1次側">1次側 (幹線・回路)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <input type="text" id="inputWireCircuitName" placeholder="ระบุวงจร เช่น 1T-1 ～ 2T-1 หรือ 回路1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic focus:border-amber-400 focus:outline-none" />
+                      </div>
+                    </div>
+
+                    <!-- Step 1: Select Wire Type, Size & Count -->
+                    <div>
+                      <label class="block text-[10px] text-slate-400 mb-0.5">ชนิดสาย (電線種別)</label>
+                      <div class="flex gap-1 items-center">
+                        <select id="selectWireType" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
+                        <button type="button" data-quickadd="wireTypes" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 font-bold flex items-center justify-center">+</button>
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-[10px] text-slate-400 mb-0.5">ขนาดสาย (サイズ)</label>
+                      <div class="flex gap-1 items-center">
+                        <select id="selectWireSize" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
+                        <button type="button" data-quickadd="wireSizes" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 font-bold flex items-center justify-center">+</button>
+                      </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label class="block text-[10px] text-slate-400 mb-0.5">จำนวนเส้นสาย (x)</label>
+                        <input type="number" id="inputWireCount" value="1" min="1" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-mono" />
+                      </div>
+                      <div>
+                        <label class="block text-[10px] text-slate-400 mb-0.5">จำนวนท่อ</label>
+                        <input type="number" id="inputConduitCount" value="0" min="0" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-400 font-mono font-bold" />
+                      </div>
+                    </div>
+
+                    <!-- Explicit Confirmation Buttons -->
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <button type="button" id="btnConfirmPrimaryWire" class="px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] flex items-center justify-center gap-1">
+                        <i data-lucide="check" class="w-3 h-3"></i> ตั้งเป็นสายหลัก
+                      </button>
+                      <button type="button" id="btnAddExtraWireToBundle" class="px-2 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px]">
+                        + เพิ่มสายร่วมท่อ
+                      </button>
+                    </div>
+
+                    <!-- Wiring Method (配線方法) -->
+                    <div>
+                      <label class="block text-[10px] text-slate-400 mb-0.5">วิธีติดตั้งสายไฟ (配線方法)</label>
+                      <select id="selectWiringMethod" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+                        <option value="ｺ">ｺ(ｺﾛｶﾞｼ)</option>
+                        <option value="ﾄﾞ">ﾄﾞ(土中)</option>
+                        <option value="ｶ">ｶ(配管内)</option>
+                        <option value="PF">PF(PF・CD管内)</option>
+                        <option value="ﾗ">ﾗ(ｹｰﾌﾞﾙﾗｯｸ)</option>
+                        <option value="ｻ">ｻ(ｻﾄﾞﾙ止め)</option>
+                        <option value="RW">RW(RW内・ﾚｰｽｳｪｲ内)</option>
+                      </select>
+                    </div>
+
+                    <!-- Shared Conduit (共用管): pipe methods ｶ / PF only -->
+                    <label id="sharedConduitRow" class="hidden flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none bg-slate-900/70 border border-slate-800 rounded-lg px-2 py-1">
+                      <input type="checkbox" id="chkUseSharedConduit" class="rounded bg-slate-800 border-slate-600 text-sky-500 focus:ring-0 cursor-pointer" />
+                      <span>ใช้งานท่อร่วม (ไม่ระบุชนิด/วิธีท่อต่อเส้น)</span>
+                    </label>
+
+                    <!-- Conduit Method (配管方法) & Conduit Type -->
+                    <div id="conduitConfigRow" class="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label class="block text-[10px] text-slate-400 mb-0.5">วิธีติดตั้งท่อ (配管方法)</label>
+                        <select id="selectConduitMethod" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs text-white font-gothic">
+                          <option value="ｲ">ｲ(隠蔽)</option>
+                          <option value="ﾛ">ﾛ(露出)</option>
+                          <option value="ﾛﾄ">ﾛﾄ(露出・塗装)</option>
+                          <option value="ﾄﾞ">ﾄﾞ(土中)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-[10px] text-slate-400 mb-0.5">ชนิดท่อ (管種)</label>
+                        <div class="flex gap-1 items-center">
+                          <select id="selectConduitType" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs text-white font-gothic"></select>
+                          <button type="button" data-quickadd="conduitTypes" class="shrink-0 w-6 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 font-bold flex items-center justify-center">+</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Confirmed Wire & Conduit Preset Box -->
+                    <div id="confirmedWirePresetBox" class="p-2 rounded-lg bg-slate-900/95 border border-amber-500/45 space-y-1.5">
+                      <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-bold text-amber-300">ชุดสาย/ท่อที่ยืนยันใช้งาน (กดยืนยันก่อนลาก)</span>
+                        <button type="button" id="btnClearConfirmedWirePreset" class="text-[10px] text-rose-400 hover:underline">ล้างค่า</button>
+                      </div>
+                      <div id="confirmedWirePresetContent" class="text-[10px] font-gothic text-slate-400 italic">
+                        ยังไม่ได้กดยืนยันชุดสาย — เลือกสเปคด้านบนแล้วกด "ตั้งเป็นสายหลัก" (ค่าที่ตั้งไว้จะคงอยู่ให้ลากต่อเนื่องได้จนกว่าจะกดล้างค่า)
+                      </div>
+                      <div id="extraWireBundleList" class="space-y-1 text-[10px] font-gothic"></div>
+                    </div>
+                  </div><div id="panelRackSettings" class="hidden space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-orange-400 inline-flex items-center gap-1">
+                        <svg viewBox="0 0 16 16" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                          <path d="M2 4h12M2 12h12M4.5 4v8M8 4v8M11.5 4v8" />
+                        </svg>
+                        ถอดปริมาณ ราง CR/RW (ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ)
+                      </span>
+                      <button id="btnOpenRackMasterDb" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-orange-300 text-[11px] font-semibold">
+                        ฐานข้อมูลราง/ข้อต่อ
+                      </button>
+                    </div>
+                    <div>
+                      <label class="block text-[10px] text-slate-400 mb-0.5">ชนิด / ขนาดราง (ﾗｯｸ種別・幅)</label>
+                      <div class="flex gap-1 items-center">
+                        <select id="selectRackSpec" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
+                        <button type="button" data-quickadd="rackSpecs" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-orange-400 font-bold flex items-center justify-center">+</button>
+                      </div>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] text-slate-300">จำนวนราง (x 段数 / 本):</span>
+                      <input type="number" id="inputRackCount" value="1" min="1" max="99" class="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-orange-400 font-mono" />
+                    </div>
+                    <div>
+                      <label class="block text-[10px] text-slate-400 mb-0.5">แนวการเดินรางเริ่มต้น</label>
+                      <div class="grid grid-cols-2 gap-1">
+                        <button type="button" id="btnRackModeHoriz" class="py-1 px-2 rounded-lg bg-orange-600 text-white text-[11px] font-bold flex items-center justify-center gap-1"><i data-lucide="minus" class="w-3 h-3"></i> 水平 (แนวราบ)</button>
+                        <button type="button" id="btnRackModeVert" class="py-1 px-2 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold flex items-center justify-center gap-1"><i data-lucide="arrow-up-down" class="w-3 h-3"></i> 垂直 (แนวดิ่ง)</button>
+                      </div>
+                    </div>
+                    <div class="p-2 rounded-lg bg-slate-900/90 border border-orange-500/30 space-y-1.5">
+                      <label class="block text-[10px] font-bold text-orange-300">ข้อต่อราง / ฟิตติ้ง (継手・ﾌｨｯﾃｨﾝｸﾞ)</label>
+                      <div class="flex gap-1 items-center">
+                        <select id="selectRackFitting" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+                          <option value="">-- ไม่มีข้อต่อ --</option>
+                        </select>
+                        <button type="button" data-quickadd="rackFittings" class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-orange-400 font-bold flex items-center justify-center">+</button>
+                      </div>
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] text-slate-300">จำนวนข้อต่อในเส้นนี้:</span>
+                        <input type="number" id="inputRackFittingQty" value="0" min="0" max="99" class="w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-orange-400" />
+                      </div>
+                    </div>
+                  </div>
+          </div>
+        </section>
+
+        <section class="tray-section"
+                 data-tray-section="colors">
+          <button type="button" class="tray-head" data-tray-toggle="colors"
+                  aria-expanded="false" aria-controls="trayBody-colors"
+                  title="เปิด/พับส่วนนี้">
+            <i data-lucide="palette" class="tray-head-icon w-4 h-4"></i>
+            <span class="tray-head-title">สีและโปร่งแสง</span>
+            
+            <span class="tray-chevron" aria-hidden="true"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></span>
+          </button>
+          <div id="trayBody-colors" class="tray-body" data-tray-body="colors">
+            <!-- 3. Favorite & Custom Translucent Colors + US-29 tag plate opacity -->
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-slate-200">สีที่ชอบ</span>
+                      <label for="inputAddFavoriteColor" class="relative cursor-pointer px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] text-amber-300 font-semibold flex items-center gap-1">
+                        <span>+ เพิ่มสีที่ชอบ</span>
+                        <input type="color" id="inputAddFavoriteColor" value="#10b981" class="w-4 h-4 rounded cursor-pointer border-0 bg-transparent p-0" title="เลือกสีที่ต้องการเพิ่ม" />
+                      </label>
+                    </div>
+                    <div id="favoriteColorsContainer" class="flex flex-wrap gap-1.5 items-center"></div>
+
+                    <!-- US-29: tag plate opacity. This one slider owns the white background
+                         under tag text only: lines, dots, tag text and annotation opacity
+                         are separate and stay exactly as they were. -->
+                    <div id="tagPlateOpacityBlock" class="tag-plate-block space-y-1">
+                      <div class="flex items-center justify-between gap-1">
+                        <label for="inputTagPlateOpacity" class="font-bold text-slate-200">ความโปร่งแสงพื้นหลังป้าย</label>
+                        <span id="tagPlateOpacityValue" class="tag-plate-value font-mono text-[11px]">80 %</span>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        <input type="range" id="inputTagPlateOpacity" min="0" max="100" step="5" value="80"
+                               class="flex-1 min-w-0 accent-amber-500" title="พื้นขาวใต้ข้อความป้าย tag (0-100%)" />
+                        <input type="number" id="inputTagPlateOpacityNumber" min="0" max="100" step="5" value="80"
+                               class="tag-plate-number w-14 shrink-0 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-mono text-[11px] text-white"
+                               title="พิมพ์เลข 0-100 แล้วกด Enter" />
+                        <button type="button" id="btnResetTagPlateOpacity"
+                                class="tag-plate-reset shrink-0 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-200 disabled:opacity-40 disabled:pointer-events-none"
+                                title="กลับค่าเริ่มต้น 80%">รีเซ็ต 80%</button>
+                      </div>
+                      <div id="tagPlateOpacityHelp" class="tag-plate-help text-[9.5px] leading-snug text-slate-500">
+                        ยิ่งมากยิ่งทึบ · 0% โปร่งใส ไม่มีพื้นหลัง · 100% ขาวทึบ
+                      </div>
+                    </div>
+                  </div>
+          </div>
+        </section>
+
+        <section class="tray-section"
+                 data-tray-section="layers">
+          <button type="button" class="tray-head" data-tray-toggle="layers"
+                  aria-expanded="false" aria-controls="trayBody-layers"
+                  title="เปิด/พับส่วนนี้">
+            <i data-lucide="layers" class="tray-head-icon w-4 h-4"></i>
+            <span class="tray-head-title">เลเยอร์บนแบบ</span>
+            <span id="trayLayerEye" class="tray-layer-eye" title="สถานะเลเยอร์"><i data-lucide="eye" class="w-3.5 h-3.5"></i><span class="sr-only">แสดง</span></span>
+            <span class="tray-chevron" aria-hidden="true"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></span>
+          </button>
+          <div id="trayBody-layers" class="tray-body" data-tray-body="layers">
+            <!-- 3B. Layer Visibility Panel (CAD-style eye dropdown, US-28) -->
+                  <div id="layerPanel" class="space-y-1.5">
+                    <button type="button" id="btnLayersEye" class="layer-toggle-row" aria-expanded="false" aria-controls="layerDropdownPanel" title="ซ่อน/แสดงเลเยอร์บนแบบ (T ทั้งหมด · E/W/R แยกชนิด)">
+                      <span id="layerEyeOn" class="layer-eye-wrap"><i data-lucide="eye" class="w-4 h-4"></i></span>
+                      <span id="layerEyeOff" class="layer-eye-wrap hidden"><i data-lucide="eye-off" class="w-4 h-4"></i></span>
+                      <span class="font-bold text-slate-200">เลเยอร์บนแบบ</span>
+                      <span class="text-[9px] text-slate-500 ml-auto">แสดง <span id="layerVisibleCount">7/7</span></span>
+                      <span class="layer-chevron" aria-hidden="true"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></span>
+                    </button>
+                    <div id="layerDropdownPanel" class="layer-dropdown-panel hidden space-y-1.5" role="group" aria-label="เลเยอร์บนแบบ">
+                    <div class="text-[9px] text-slate-500 px-0.5">คีย์ลัด: T แสดง/ซ่อนทั้งหมด · E/W/R แยกชนิด</div>
+                    <div class="flex gap-1">
+                      <button type="button" data-layerall="on" class="layer-all-btn flex-1 px-1.5 py-1 rounded-lg text-[10px] font-bold border bg-slate-800 border-slate-700 text-slate-200">แสดงทั้งหมด</button>
+                      <button type="button" data-layerall="off" class="layer-all-btn flex-1 px-1.5 py-1 rounded-lg text-[10px] font-bold border bg-slate-800 border-slate-700 text-slate-200">ซ่อนทั้งหมด</button>
+                    </div>
+
+                    <div class="layer-group" data-group="tag">
+                      <button type="button" data-layergroup="tag" aria-checked="true" class="layer-group-head" title="ซ่อน/แสดงแท็กทั้งกลุ่ม">
+                        <span class="layer-group-box" aria-hidden="true"></span><span class="font-bold">แท็ก</span><span class="text-[9px] text-slate-500">(E/W/R)</span>
+                      </button>
+                      <label class="layer-row"><input type="checkbox" data-layer="tagCount" checked><span>แท็กจุดนับอุปกรณ์</span></label>
+                      <label class="layer-row"><input type="checkbox" data-layer="tagWire" checked><span>แท็กสายไฟ</span></label>
+                      <label class="layer-row"><input type="checkbox" data-layer="tagRack" checked><span>แท็กราง</span></label>
+                    </div>
+
+                    <div class="layer-group" data-group="line">
+                      <button type="button" data-layergroup="line" aria-checked="true" class="layer-group-head" title="ซ่อน/แสดงเส้นทั้งกลุ่ม">
+                        <span class="layer-group-box" aria-hidden="true"></span><span class="font-bold">เส้น</span>
+                      </button>
+                      <label class="layer-row"><input type="checkbox" data-layer="lineWire" checked><span>เส้นสายไฟ</span></label>
+                      <label class="layer-row"><input type="checkbox" data-layer="lineRack" checked><span>เส้นราง</span></label>
+                    </div>
+
+                    <div class="layer-group" data-group="mark">
+                      <button type="button" data-layergroup="mark" aria-checked="true" class="layer-group-head" title="ซ่อน/แสดงจุดทั้งกลุ่ม">
+                        <span class="layer-group-box" aria-hidden="true"></span><span class="font-bold">จุด</span>
+                      </button>
+                      <label class="layer-row"><input type="checkbox" data-layer="count" checked><span>จุดนับอุปกรณ์</span></label>
+                      <label class="layer-row"><input type="checkbox" data-layer="riser" checked><span>จุดแนวดิ่ง</span></label>
+                    </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 pt-1">
+                      <label class="block text-[10px] text-slate-400">ขนาดหัวปากกา (เส้น/จุด/แท็ก)
+                        <select id="selectPenSize" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+                          <option value="0.1">0.1 (บางมาก)</option>
+                          <option value="0.3">0.3 (บาง)</option>
+                          <option value="0.5" selected>0.5 (มาตรฐาน)</option>
+                          <option value="0.7">0.7 (หนา)</option>
+                          <option value="1.0">1.0 (หนามาก)</option>
+                        </select>
+                      </label>
+                      <label class="block text-[10px] text-slate-400">ขนาดจุดนับ/จุดสายไฟ
+                        <input type="range" id="inputMarkerSize" min="1" max="40" step="0.5" value="9" class="w-full accent-amber-500" />
+                      </label>
+                      <label class="block text-[10px] text-slate-400">ขนาดแท็ก
+                        <input type="range" id="inputTagSize" min="4" max="48" step="0.5" value="10" class="w-full accent-rose-500" />
+                      </label>
+                    </div>
+                  </div>
+          </div>
+        </section>
+
+        <section class="tray-section"
+                 data-tray-section="plan">
+          <button type="button" class="tray-head" data-tray-toggle="plan"
+                  aria-expanded="false" aria-controls="trayBody-plan"
+                  title="เปิด/พับส่วนนี้">
+            <i data-lucide="layers-2" class="tray-head-icon w-4 h-4"></i>
+            <span class="tray-head-title">แบบแปลน & พื้นที่</span>
+            
+            <span class="tray-chevron" aria-hidden="true"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></span>
+          </button>
+          <div id="trayBody-plan" class="tray-body" data-tray-body="plan">
+            <!-- 1. PDF Files, Revision & Per-Page Scale -->
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="font-bold text-slate-200 flex items-center gap-1">
+                        <i data-lucide="file-text" class="w-3.5 h-3.5 text-amber-400"></i> แบบแปลน PDF
+                      </span>
+                      <div class="flex items-center gap-1">
+                        <label class="cursor-pointer px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px]" title="เพิ่มไฟล์ PDF">
+                          + เพิ่มไฟล์
+                          <input type="file" id="inputPdfFiles" accept="application/pdf" multiple class="hidden" />
+                        </label>
+                        <label class="cursor-pointer px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold text-[11px]" title="อัปเดตแบบแก้ไข (Revision)">
+                          Rev↑
+                          <input type="file" id="inputRevisionPdf" accept="application/pdf" class="hidden" />
+                        </label>
+                      </div>
+                    </div>
+
+                    <select id="selectActivePdf" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">
+                      <option value="">-- ยังไม่มีไฟล์ PDF --</option>
+                    </select>
+
+                    <div class="flex flex-wrap items-center justify-between gap-1">
+                      <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1 py-0.5 shrink-0">
+                        <button id="btnPrevPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold" title="หน้าก่อนหน้า (PageUp / Alt+←)">◀</button>
+                        <input id="pageInput" type="number" min="1" disabled class="w-11 bg-transparent text-center font-mono text-[11px] text-slate-200 rounded focus:outline-none focus:bg-slate-800 disabled:opacity-50" title="พิมพ์เลขหน้าที่ต้องการ แล้วกด Enter">
+                        <span id="pageTotalText" class="font-mono text-[11px] text-slate-400">/0</span>
+                        <button id="btnNextPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 font-bold" title="หน้าถัดไป (PageDown / Alt+→)">▶</button>
+                      </div>
+
+                      <div class="flex items-center gap-1 min-w-0">
+                        <select id="selectPageScale" class="bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-amber-300 font-bold" title="มาตราส่วนแยกอิสระรายหน้า">
+                          <option value="50">1:50</option>
+                          <option value="100" selected>1:100</option>
+                          <option value="150">1:150</option>
+                          <option value="200">1:200</option>
+                          <option value="250">1:250</option>
+                          <option value="300">1:300</option>
+                          <option value="custom">กำหนดเอง...</option>
+                        </select>
+                        <button id="btnCalibrate2Pt" type="button" class="shrink-0 whitespace-nowrap px-1.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-bold" title="วัดระยะอ้างอิง 2 จุด">
+                          <i data-lucide="ruler" class="w-3 h-3 inline-block align-[-2px] mr-0.5"></i>2จุด
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-[11px] text-slate-400" title="ความละเอียดของภาพแบบบนจอ">ความคมชัดแบบ</span>
+                      <select id="selectPdfRenderScale" class="bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-sky-300 font-bold" title="1x = วาดเท่าพิกเซลจอ (ลื่นที่สุด) · 2x = วาดละเอียดเป็นสองเท่า (คมขึ้นแต่กินแรงเครื่อง)">
+                        <option value="1">1x ลื่นสุด</option>
+                        <option value="1.5" selected>1.5x สมดุล</option>
+                        <option value="2">2x คมชัดสูง</option>
+                      </select>
+                    </div>
+                  </div><!-- 2. Site Area Setup -->
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-slate-200 flex items-center gap-1">
+                        <i data-lucide="building-2" class="w-3.5 h-3.5 text-emerald-400"></i> พื้นที่หน้างาน
+                      </span>
+                      <button id="btnOpenAreaSetup" class="text-[11px] text-emerald-400 hover:underline flex items-center gap-1"><i data-lucide="map-pin" class="w-3 h-3"></i> จัดการพื้นที่</button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1">
+                      <select id="selectSiteBuilding" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white" title="อาคาร/โซน (棟)">
+                        <option value="">棟 (ว่าง)</option>
+                      </select>
+                      <select id="selectSiteFloor" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white" title="ชั้น (階)">
+                        <option value="">階 (ว่าง)</option>
+                      </select>
+                      <select id="selectSiteZone" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white" title="แบ่งพื้นที่ (区分け)">
+                        <option value="">区分け (ว่าง)</option>
+                      </select>
+                    </div>
+                    <div class="flex items-center justify-between gap-1.5">
+                      <span id="pageFloorHintText" class="text-[10px] leading-snug text-slate-400">ชั้นของหน้านี้: -</span>
+                      <span class="flex shrink-0 items-center gap-1">
+                        <button id="btnUseSuggestedFloor" type="button" class="hidden px-1.5 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-bold" title="ใช้ชั้นที่เดาจากชื่อแบบ"></button>
+                        <button id="btnForgetPageFloor" type="button" class="hidden px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]" title="ลืมชั้นที่จำไว้ของหน้านี้">ลืม</button>
+                      </span>
+                    </div>
+                  </div>
+          </div>
+        </section>
+        </div>
       </div>
     </aside>
+    </div><!-- /workspace-row -->
+
 
     <!-- RIGHT COLLAPSIBLE AI CHAT DRAWER -->
     <aside id="aiChatDrawer" class="hidden w-72 sm:w-80 bg-slate-950/95 border-l border-purple-500/40 flex-col shrink-0 z-20 overflow-hidden text-xs">
@@ -1094,7 +1268,25 @@
     </aside>
   </div>
 
-  <!-- ==================== MODALS ==================== -->
+  
+  </div><!-- /workspaceColumn -->
+
+    <!-- MOBILE BOTTOM DOCK (US-30, <640px): the five takeoff tools. -->
+    <nav id="mobileDock" class="mobile-dock" aria-label="เครื่องมือหลัก (มือถือ)">
+      <div id="mobileDockTools" class="mobile-dock-inner"></div>
+    </nav>
+    <!-- MOBILE TOOLS SHEET: annotation + utility controls. -->
+    <div id="mobileToolsSheet" class="mobile-sheet hidden" role="dialog" aria-label="เครื่องมือวาด">
+      <div class="mobile-sheet-head">
+        <span class="font-bold">เครื่องมือวาด</span>
+        <button type="button" id="btnCloseMobileTools" class="mobile-sheet-close" title="ปิด (Esc)">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="mobileToolsBody" class="mobile-sheet-body"></div>
+    </div>
+
+<!-- ==================== MODALS ==================== -->
 
   <!-- 1. STARTUP / PROJECT MANAGEMENT MODAL -->
   <div id="modalProjects" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
@@ -1532,11 +1724,9 @@
                   <th class="py-2 px-2">区分 / 回路</th>
                   <th class="py-2 px-2">棟/階/区分け</th>
                   <th class="py-2 px-2">หน้า PDF</th>
-                  <th class="py-2 px-2">電線種別</th>
-                  <th class="py-2 px-2">サイズ1</th>
-                  <th class="py-2 px-2">電線種別</th>
-                  <th class="py-2 px-2">サイズ2</th>
-                  <th class="py-2 px-2">管種</th>
+                  <th class="py-2 px-2">電線仕様1</th>
+                  <th class="py-2 px-2">電線仕様2</th>
+                  <th class="py-2 px-2">配管仕様</th>
                   <th class="py-2 px-2">配線・配管方法</th>
                   <th class="py-2 px-2 text-right">実測長(m)</th>
                   <th class="py-2 px-2 text-right">立上り(m)</th>
@@ -1736,6 +1926,6 @@
   <div id="toastNotification" class="hidden fixed top-14 right-4 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-white shadow-2xl"></div>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261214perf1"></script>
+  <script type="module" src="script.js?v=20261216s26"></script>
 </body>
 </html>

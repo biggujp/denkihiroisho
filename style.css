@@ -196,6 +196,38 @@ body {
 .layer-row.layer-off span { color: rgb(100 116 139); text-decoration: line-through; }
 .layer-all-btn:hover { filter: brightness(1.25); }
 
+/* CAD-style eye toggle: one compact row, dropdown holds the full panel. */
+.layer-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid rgb(30 41 59);
+  border-radius: 0.5rem;
+  background: rgba(15, 23, 42, 0.6);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.layer-toggle-row:hover { background: rgba(51, 65, 85, 0.6); }
+.layer-eye-wrap { display: inline-flex; color: rgb(245 158 11); flex: none; }
+.layer-eye-wrap.hidden { display: none; }
+#layerPanel .layer-toggle-row .layer-chevron {
+  display: inline-flex;
+  color: rgb(148 163 184);
+  transition: transform 0.15s ease;
+  flex: none;
+}
+.layer-toggle-row[aria-expanded="true"] .layer-chevron { transform: rotate(180deg); }
+.layer-dropdown-panel {
+  border: 1px solid rgb(30 41 59);
+  border-radius: 0.5rem;
+  padding: 0.375rem;
+  background: rgba(2, 6, 23, 0.85);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
 /* ---- CAD context menu (right-click on the drawing) -------------------- */
 /* Offset from the pointer so the menu never covers the crosshair centre;
    the JS flips this to the other side when it would leave the viewport. */
@@ -342,3 +374,1081 @@ body {
   opacity: 0.55;
   pointer-events: none;
 }
+
+/* ---- US-29: tag plate opacity block --------------------------------- *
+ * One row: title + live percent, then slider + number + reset, then a help
+ * line. Kept visually apart from the favourite colours so nobody expects it
+ * to change the swatches (those are painted solid on purpose).
+ * -------------------------------------------------------------------- */
+.tag-plate-block {
+  margin-top: 0.375rem;
+  padding: 0.375rem 0.5rem 0.5rem;
+  border: 1px solid rgba(51, 65, 85, 0.9);
+  border-radius: 0.5rem;
+  background: rgba(2, 6, 23, 0.55);
+}
+.tag-plate-value {
+  color: rgb(251 191 36);
+  font-weight: 700;
+}
+.tag-plate-number:disabled { opacity: 0.5; }
+/* A very transparent plate makes the tag text hard to read on a busy plan;
+   warn in words rather than block the choice. */
+.tag-plate-help.tag-plate-help-warn {
+  color: rgb(251 191 36);
+}
+
+/* ==================================================================== *
+ * US-30 — SketchUp-style workspace shell (light chrome, drawing first)
+ *
+ * Scope rule for this block: it restyles the CHROME only (app bar, tool
+ * shelf, left rail, right tray, HUDs, floating palette). Colours that are
+ * painted into the overlay or exported into the PDF (wire/rack lines, count
+ * dots, tag plates, favourite swatches) are never touched here, so the
+ * export stays at 0px delta against the screen.
+ * ==================================================================== */
+:root {
+  --ws-appbar-bg: #F8FAFC;
+  --ws-panel-bg: #FFFFFF;
+  --ws-canvas-bg: #E9EEF3;
+  --ws-hover-bg: #EEF3F8;
+  --ws-border: #D7DEE6;
+  --ws-text: #1F2937;
+  --ws-muted: #64748B;
+  --ws-accent: #2563EB;
+  --ws-accent-soft: #E8F1FD;
+  --ws-brand: #F59E0B;
+  --ws-danger: #DC2626;
+  --ws-appbar-h: 44px;
+  --ws-shelf-h: 46px;
+  --ws-rail-w: 52px;
+  --ws-tray-w: 324px;
+  --ws-tray-collapsed-w: 40px;
+  --ws-tool-btn: 36px;
+  --ws-radius: 6px;
+}
+
+body.app-shell {
+  background: var(--ws-canvas-bg);
+  color: var(--ws-text);
+}
+
+/* ---- App bar ------------------------------------------------------- */
+#appBar {
+  min-height: var(--ws-appbar-h);
+  background: var(--ws-appbar-bg) !important;
+  border-bottom: 1px solid var(--ws-border) !important;
+  color: var(--ws-text);
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+#appBar .text-white,
+#appBar .text-slate-100,
+#appBar .text-slate-200,
+#appBar .text-slate-300 { color: var(--ws-text) !important; }
+#appBar .text-slate-400,
+#appBar .text-slate-500 { color: var(--ws-muted) !important; }
+#appBar .bg-slate-950,
+#appBar .bg-slate-900,
+#appBar .bg-slate-800 { background-color: var(--ws-panel-bg) !important; }
+#appBar .border-slate-800,
+#appBar .border-slate-700,
+#appBar .border-slate-600 { border-color: var(--ws-border) !important; }
+#appBar button {
+  color: var(--ws-text);
+  background: var(--ws-panel-bg);
+  border-color: var(--ws-border);
+  transition: background-color .12s ease, color .12s ease;
+}
+#appBar button:hover { background: var(--ws-hover-bg); }
+#appBar [id^="btn"]:focus-visible,
+#appBar select:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 1px; }
+/* Primary actions keep their identity colour, only darkened for contrast. */
+#appBar #btnOpenHiroisho { background: var(--ws-accent) !important; color: #fff !important; border-color: var(--ws-accent) !important; }
+#appBar #btnOpenHiroisho:hover { background: #1d4ed8 !important; }
+#appBar #btnOpenAiAssistant { background: #7c3aed !important; color: #fff !important; }
+#appBar #btnOpenCollab { background: #4f46e5 !important; color: #fff !important; }
+#appBar #btnOpenProjects { background: #FFF7ED !important; color: #9A3412 !important; border-color: #FED7AA !important; }
+#appBar #selectActiveSystem { color: #047857; background: transparent; }
+#appBar #headerMoreMenu { background: var(--ws-panel-bg) !important; border-color: var(--ws-border) !important; }
+#appBar #headerMoreMenu button { background: var(--ws-panel-bg); color: var(--ws-text); }
+#appBar #headerMoreMenu button:hover { background: var(--ws-hover-bg); }
+/* Undo / redo inside their little group. */
+#appBar [title="ย้อนกลับ / ทำซ้ำ"] { background: var(--ws-panel-bg) !important; border-color: var(--ws-border) !important; }
+#appBar [title="ย้อนกลับ / ทำซ้ำ"] button { border: 0; }
+#appBar button:disabled { opacity: .4; }
+
+/* ---- Tool shelf (one row, never wraps) ----------------------------- */
+#toolShelf {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--ws-shelf-h);
+  min-height: var(--ws-shelf-h);
+  padding: 0 6px;
+  background: var(--ws-panel-bg);
+  border-bottom: 1px solid var(--ws-border);
+  overflow: hidden;
+}
+.shelf-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+#shelfAnnotTools { overflow-x: auto; scrollbar-width: none; }
+#shelfAnnotTools::-webkit-scrollbar { height: 0; }
+.shelf-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--ws-border);
+  flex: none;
+  margin: 0 4px;
+}
+/* Every shelf control: 32px box, 18px icon, Thai label only where it fits. */
+#toolShelf button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--ws-radius);
+  color: var(--ws-text);
+  background: transparent;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color .12s ease, color .12s ease, border-color .12s ease;
+}
+#toolShelf button:hover { background: var(--ws-hover-bg); }
+#toolShelf button:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 1px; }
+/* Active colouring is set by syncAnnotToolButtons() with Tailwind classes;
+   this rule re-colours any of them to the light-theme accent. */
+#toolShelf button[class*="bg-sky-500"],
+#toolShelf button[class*="bg-amber-500"],
+#toolShelf button[class*="bg-purple-600"],
+#toolShelf button[class*="bg-emerald-500"] {
+  background: var(--ws-accent-soft) !important;
+  color: var(--ws-accent) !important;
+  border-color: #BFDBFE !important;
+  box-shadow: inset 0 -2px 0 var(--ws-accent);
+}
+#toolShelf .input-mode-btn { height: 26px; font-size: 11px; }
+#toolShelf #inputModeGroup {
+  background: var(--ws-panel-bg) !important;
+  border: 1px solid var(--ws-border) !important;
+  border-radius: var(--ws-radius);
+  padding: 1px;
+}
+#toolShelf .input-mode-btn:not([class*="bg-sky-500"]) { color: var(--ws-muted) !important; }
+#toolShelf .input-mode-btn[class*="bg-sky-500"] {
+  background: var(--ws-accent) !important;
+  color: #fff !important;
+}
+/* Under 1280px the rarely used controls fold behind "เพิ่มเติม ▾" so the
+   shelf keeps exactly one row. */
+@media (max-width: 1279px) {
+  #shelfUtility { display: none; }
+  #toolShelf.shelf-expanded #shelfUtility {
+    display: flex;
+    position: absolute;
+    left: 8px;
+    top: calc(var(--ws-appbar-h) + var(--ws-shelf-h) + 4px);
+    z-index: 40;
+    padding: 6px;
+    border: 1px solid var(--ws-border);
+    border-radius: var(--ws-radius);
+    background: var(--ws-panel-bg);
+    box-shadow: 0 8px 22px rgba(15, 23, 42, .16);
+  }
+}
+#btnShelfMore { display: none; }
+@media (max-width: 1279px) { #btnShelfMore { display: inline-flex; } }
+
+/* ---- Left rail ---------------------------------------------------- */
+#leftRail {
+  flex: none;
+  width: var(--ws-rail-w);
+  min-width: var(--ws-rail-w);
+  background: var(--ws-panel-bg);
+  border-right: 1px solid var(--ws-border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#railTools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 6px;
+}
+/* The five tools keep their data-tool and handler; only their box changes. */
+#leftRail .tool-btn {
+  position: relative;
+  width: 40px !important;
+  height: 40px;
+  min-width: 40px;
+  padding: 0 !important;
+  justify-content: center;
+  border-radius: var(--ws-radius);
+  background: transparent !important;
+  color: var(--ws-text) !important;
+  border: 1px solid transparent;
+}
+#leftRail .tool-btn:hover { background: var(--ws-hover-bg) !important; }
+#leftRail .tool-btn:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 1px; }
+#leftRail .tool-btn svg,
+#leftRail .tool-btn i { width: 20px; height: 20px; }
+/* Thai labels live in the tooltip / hover card, so the rail stays icon-only. */
+#leftRail .tool-btn span { display: none !important; }
+/* Hover/focus tooltip text is the Thai name that the old header button
+   showed as text, now in data-tip (set at boot). */
+/* Active tool: blue fill, white icon, amber marker on the left edge. */
+#leftRail .tool-btn[class*="bg-amber-500"] {
+  background: var(--ws-accent) !important;
+  color: #fff !important;
+  box-shadow: none;
+}
+#leftRail .tool-btn[class*="bg-amber-500"]::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ws-brand);
+}
+/* Hover card: Thai name + shortcut, to the right of the button. */
+#leftRail .tool-btn:hover::after,
+#leftRail .tool-btn:focus-visible::after {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 60;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #0F172A;
+  color: #F8FAFC;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  content: attr(data-tip);
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, .28);
+}
+#leftRail .tool-btn:not([data-tip])::after { display: none; }
+/* Amber marker for the active tool sits on the rail edge, not the button. */
+#leftRail .tool-btn[class*="bg-amber-500"]::before { content: ""; }
+
+/* Rail folded away: a 16px handle re-opens it. */
+.rail-handle {
+  display: none;
+  width: 16px;
+  background: var(--ws-panel-bg);
+  border: 0;
+  border-right: 1px solid var(--ws-border);
+  color: var(--ws-muted);
+  align-items: center;
+  justify-content: center;
+}
+.rail-handle:hover { background: var(--ws-hover-bg); color: var(--ws-accent); }
+body.rail-collapsed #leftRail { display: none; }
+body.rail-collapsed #railHandle { display: flex; }
+
+/* ---- Canvas -------------------------------------------------------- */
+#canvasWorkspace { background: var(--ws-canvas-bg); }
+/* A soft paper shadow around the sheet, outside the canvas itself so it can
+   never reach the export. */
+#canvasTransformLayer { box-shadow: 0 10px 26px rgba(15, 23, 42, .16); }
+#emptyPdfPrompt h3 { color: var(--ws-text); }
+#emptyPdfPrompt p { color: var(--ws-muted); }
+#emptyPdfPrompt .w-14 { background: #fff; border-color: var(--ws-border); color: var(--ws-brand); }
+
+/* HUDs: white, thin border, no blur. */
+#zoomHudBar {
+  background: var(--ws-panel-bg);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, .10);
+  color: var(--ws-text);
+  backdrop-filter: none !important;
+}
+#zoomHudBar #zoomLevelText { color: var(--ws-text); }
+#zoomHudBar #btnZoomFit { background: var(--ws-hover-bg); color: var(--ws-text); }
+#zoomHudBar button:hover { color: var(--ws-accent); }
+
+#penModeHud {
+  background: var(--ws-panel-bg);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, .14);
+  backdrop-filter: none !important;
+}
+#penModeHud [data-pen-tool],
+#penModeHud #btnPenUndoLast,
+#penModeHud #btnPenZoomBoost,
+#penModeHud #btnPenMagnet {
+  background: var(--ws-hover-bg) !important;
+  color: var(--ws-text) !important;
+}
+#penModeHud [data-pen-tool]:hover { background: var(--ws-accent-soft) !important; }
+#penModeHud .text-cyan-300 { color: var(--ws-accent) !important; }
+
+#wireTouchFloatingBar {
+  background: var(--ws-panel-bg);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .16);
+  backdrop-filter: none !important;
+}
+#wireTouchFloatingBar .border-b,
+#wireTouchFloatingBar .border-t { border-color: var(--ws-border) !important; }
+#wireTouchFloatingBar .text-sky-300 { color: var(--ws-accent) !important; }
+#wireTouchFloatingBar #liveWireLengthBadge {
+  background: var(--ws-hover-bg) !important;
+  border-color: var(--ws-border) !important;
+  color: #B45309 !important;
+}
+#wireTouchFloatingBar .bg-slate-800,
+#wireTouchFloatingBar .bg-slate-900,
+#wireTouchFloatingBar .bg-slate-950 {
+  background-color: var(--ws-hover-bg) !important;
+  color: var(--ws-text) !important;
+}
+
+#aiRegionBanner {
+  background: #FAF5FF;
+  border: 1px solid #D8B4FE;
+  border-radius: var(--ws-radius);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .14);
+  color: #4C1D95;
+}
+#aiRegionBanner .text-purple-200 { color: #5B21B6 !important; }
+#aiRegionBanner .bg-slate-900\/90,
+#aiRegionBanner .bg-slate-800 { background: #fff !important; color: var(--ws-text) !important; }
+#aiRegionBanner .zone-shape-btn:not([class*="bg-purple"]) { color: var(--ws-text) !important; }
+#aiRegionBanner #aiRegionDimBadge { color: #B45309 !important; border-color: #D8B4FE !important; }
+
+#canvasContextMenu {
+  background-color: var(--ws-panel-bg);
+  border: 1px solid var(--ws-border);
+  color: var(--ws-text);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, .18);
+  border-radius: var(--ws-radius);
+}
+#canvasContextMenu #ctxMenuTitle { color: var(--ws-muted); border-color: var(--ws-border); }
+#canvasContextMenu .ctx-item { color: var(--ws-text); text-shadow: none; }
+#canvasContextMenu .ctx-item:hover { background: var(--ws-hover-bg); }
+#canvasContextMenu .ctx-item .ctx-key { color: #B45309; }
+#canvasContextMenu .ctx-item.ctx-danger .ctx-key { color: var(--ws-danger); }
+#canvasContextMenu .border-slate-800 { border-color: var(--ws-border) !important; }
+
+/* Crosshair keeps its red/green identity but gains a white halo so it stays
+   visible on pale paper. */
+#cadCrosshairOverlay .cad-ch-line,
+#cadCrosshairOverlay .cad-ch-arm {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .95), 0 0 3px rgba(15, 23, 42, .35);
+}
+
+/* ---- Right tray --------------------------------------------------- */
+#rightSidebar.sidebar-right {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  width: var(--ws-tray-w);
+  min-width: var(--ws-tray-w);
+  max-width: var(--ws-tray-w);
+  background: var(--ws-panel-bg);
+  border-left: 1px solid var(--ws-border);
+  color: var(--ws-text);
+  overflow: hidden;
+}
+/* Collapsed: only the 40px icon rail is left, and the canvas gets the room. */
+#rightSidebar.sidebar-right.is-collapsed {
+  flex: none;
+  width: var(--ws-tray-collapsed-w);
+  min-width: var(--ws-tray-collapsed-w);
+  max-width: var(--ws-tray-collapsed-w);
+}
+#rightSidebar.sidebar-right.is-collapsed .tray-panel { display: none; }
+#rightSidebar.sidebar-right:not(.is-collapsed) .tray-rail { display: none; }
+
+.tray-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 40px;
+  min-width: 40px;
+  padding: 6px 0;
+  border-left: 1px solid var(--ws-border);
+  background: var(--ws-panel-bg);
+}
+.tray-rail-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: var(--ws-radius);
+  background: transparent;
+  color: var(--ws-muted);
+}
+.tray-rail-btn:hover { background: var(--ws-hover-bg); color: var(--ws-accent); }
+.tray-rail-btn:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 1px; }
+.tray-rail-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--ws-accent);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+.tray-rail-close { margin-top: auto; }
+
+.tray-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  background: var(--ws-panel-bg);
+  color: var(--ws-text);
+  font-size: 11px;
+}
+.tray-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--ws-border);
+  background: var(--ws-appbar-bg);
+}
+.tray-panel-title { font-weight: 700; font-size: 11.5px; color: var(--ws-text); }
+.tray-head-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  color: var(--ws-muted);
+  background: transparent;
+}
+.tray-head-btn:hover { background: var(--ws-hover-bg); color: var(--ws-accent); }
+
+.tray-sections {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Last card must clear the bottom edge: at 684px tall the "ขนาดจุด" card
+     used to be cut off by the scrollbar with no room to scroll past it. */
+  padding-bottom: 24px;
+  scrollbar-gutter: stable;
+}
+.tray-body { padding-bottom: 12px; }
+.tray-section { border-bottom: 1px solid var(--ws-border); }
+.tray-section-grow { display: flex; flex-direction: column; min-height: 0; }
+.tray-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px;
+  background: var(--ws-appbar-bg);
+  color: var(--ws-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: left;
+  border: 0;
+}
+.tray-head:hover { background: var(--ws-hover-bg); }
+.tray-head:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: -2px; }
+.tray-head-icon { color: var(--ws-accent); flex: none; }
+.tray-head-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray-badge {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+}
+.tray-badge-muted { color: var(--ws-muted); font-size: 10px; font-weight: 600; }
+.tray-chevron { display: inline-flex; color: var(--ws-muted); transition: transform .15s ease; flex: none; }
+.tray-head[aria-expanded="true"] .tray-chevron { transform: rotate(180deg); }
+.tray-body { display: none; padding: 8px; min-height: 0; }
+.tray-section.is-open > .tray-body { display: block; }
+.tray-section.is-open.tray-section-grow { flex: 1 1 auto; min-height: 120px; }
+.tray-section.is-open.tray-section-grow > .tray-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.tray-records-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius);
+  background: var(--ws-appbar-bg);
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+.tray-records-bar label { color: var(--ws-text); }
+.tray-records-list {
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.inspector-body { border-radius: var(--ws-radius); }
+
+/* Light-theme controls inside the tray (Tailwind classes are overridden
+   here, the same markup serves both before and after US-30). */
+#rightSidebar select,
+#rightSidebar input[type="text"],
+#rightSidebar input[type="number"],
+#rightSidebar input[type="password"] {
+  background: #fff !important;
+  border-color: var(--ws-border) !important;
+  color: var(--ws-text) !important;
+  border-radius: 5px;
+}
+#rightSidebar select:focus,
+#rightSidebar input:focus { outline: 2px solid var(--ws-accent); outline-offset: 0; }
+#rightSidebar .text-white,
+#rightSidebar .text-slate-100,
+#rightSidebar .text-slate-200,
+#rightSidebar .text-slate-300 { color: var(--ws-text) !important; }
+#rightSidebar .text-slate-400,
+#rightSidebar .text-slate-500 { color: var(--ws-muted) !important; }
+#rightSidebar .border-slate-800,
+#rightSidebar .border-slate-700 { border-color: var(--ws-border) !important; }
+#rightSidebar .bg-slate-900,
+#rightSidebar .bg-slate-950,
+#rightSidebar .bg-slate-800 { background-color: #F8FAFC !important; }
+#rightSidebar button:not(.tray-head):not(.tray-rail-btn):not(.tray-head-btn):not(.layer-group-head) {
+  background: #F1F5F9;
+  border: 1px solid var(--ws-border);
+  color: var(--ws-text);
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+#rightSidebar button:not(.tray-head):not(.tray-rail-btn):not(.tray-head-btn):hover {
+  background: var(--ws-hover-bg);
+  color: var(--ws-accent);
+}
+#rightSidebar button:disabled { opacity: .4; pointer-events: none; }
+/* Tool labels keep their per-tool accent so the panel is still scannable. */
+#rightSidebar #panelCountSettings > div > .text-amber-400 { color: #B45309 !important; }
+#rightSidebar #panelWireSettings > div > .text-sky-400 { color: #0369A1 !important; }
+#rightSidebar #panelRackSettings > div > .text-orange-400 { color: #C2410C !important; }
+/* Selection inspector: amber tint on white, not amber on black. */
+#rightSidebar #selectedItemInspector {
+  background: #FFFBEB !important;
+  border: 1px solid #FDE68A !important;
+  border-radius: var(--ws-radius);
+  color: var(--ws-text) !important;
+}
+#rightSidebar #selectedItemInspector .text-amber-300,
+#rightSidebar #selectedItemInspector .text-amber-200 { color: #92400E !important; }
+#rightSidebar #selectedItemInspector .border-amber-500\/25 { border-color: #FDE68A !important; }
+/* US-28 layer panel, re-coloured for the light chrome. */
+#rightSidebar .layer-group {
+  border-color: var(--ws-border);
+  background: #F8FAFC;
+}
+#rightSidebar .layer-group-head { color: var(--ws-text); }
+#rightSidebar .layer-group-head:hover { background: var(--ws-hover-bg); }
+#rightSidebar .layer-row { color: var(--ws-text); }
+#rightSidebar .layer-row:hover { background: var(--ws-hover-bg); }
+#rightSidebar .layer-row.layer-off span { color: var(--ws-muted); }
+#rightSidebar .layer-all-btn { background: #F1F5F9; border-color: var(--ws-border); color: var(--ws-text); }
+#rightSidebar .layer-toggle-row,
+#rightSidebar .layer-dropdown-panel {
+  background: #fff;
+  border-color: var(--ws-border);
+}
+#rightSidebar .layer-toggle-row { color: var(--ws-text); }
+/* Favourite-colour swatches are painted content: their colours stay exactly
+   as chosen; only the button chrome around them follows the theme. */
+#rightSidebar #favoriteColorsContainer button,
+#rightSidebar #inputAddFavoriteColor { background: inherit; }
+#rightSidebar .tag-plate-block { background: #F8FAFC; border-color: var(--ws-border); }
+#rightSidebar .tag-plate-number { background: #fff !important; color: var(--ws-text) !important; }
+/* Ranges and accent colours: one blue accent for the whole tray. */
+#rightSidebar input[type="range"] { accent-color: var(--ws-accent); }
+
+/* Tablet / phone: the tray rides over the canvas instead of shrinking it. */
+@media (max-width: 1279px) {
+  #rightSidebar.sidebar-right.is-overlay:not(.is-collapsed) {
+    position: absolute !important;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+    width: 320px;
+    min-width: 320px;
+    max-width: 320px;
+    box-shadow: -12px 0 28px rgba(15, 23, 42, .22);
+  }
+}
+@media (max-width: 639px) {
+  #rightSidebar.sidebar-right.is-overlay:not(.is-collapsed) {
+    width: 88vw;
+    min-width: 88vw;
+    max-width: 88vw;
+  }
+  /* On a phone the collapsed tray is a 40px strip at the edge. */
+  #rightSidebar.sidebar-right.is-collapsed {
+    position: absolute !important;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 44;
+  }
+}
+/* The dim only exists behind the tablet/phone overlay tray. With an expanded
+   inline tray on desktop it must stay fully invisible: a faint one dimmed the
+   whole drawing (PM review). */
+.tray-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  background: rgba(15, 23, 42, .28);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .15s ease, visibility .15s ease;
+}
+.tray-scrim.is-visible { opacity: 1; visibility: visible; pointer-events: auto; }
+@media (min-width: 640px) {
+  .tray-scrim, .tray-scrim.is-visible { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
+}
+
+/* ---- Annotation palette (markup list over the canvas) -------------- */
+.annot-palette {
+  position: absolute;
+  right: 12px;
+  bottom: 56px;
+  z-index: 32;
+  width: 280px;
+  max-height: 55vh;
+  overflow: auto;
+  padding: 8px;
+  background: var(--ws-panel-bg);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, .18);
+  color: var(--ws-text);
+  font-size: 11px;
+  pointer-events: auto;
+}
+.annot-palette.hidden { display: none; }
+.annot-palette .text-slate-300,
+.annot-palette .text-slate-400,
+.annot-palette .text-slate-500 { color: var(--ws-muted) !important; }
+.annot-palette .text-sky-400 { color: var(--ws-accent) !important; }
+.annot-palette .bg-slate-800 { background: #F1F5F9 !important; color: var(--ws-text) !important; }
+.annot-palette button { border-radius: 4px; }
+#toolShelf #btnAnnotPanel.is-active {
+  background: var(--ws-accent-soft) !important;
+  color: var(--ws-accent) !important;
+  border-color: #BFDBFE !important;
+}
+
+/* ---- Mobile dock + tools sheet ------------------------------------- */
+.mobile-dock { display: none; }
+.mobile-sheet { display: none; }
+.mobile-only { display: none; }
+
+@media (max-width: 639px) {
+  /* The left rail becomes a bottom dock; the shelf folds to one button. */
+  #leftRail, .rail-handle { display: none !important; }
+  #toolShelf #shelfAnnotTools,
+  #toolShelf #shelfUtility,
+  #toolShelf #btnShelfMore,
+  #toolShelf .shelf-sep { display: none !important; }
+  #toolShelf { height: 40px; min-height: 40px; justify-content: flex-end; }
+  #toolShelf .mobile-only { display: inline-flex; }
+  .mobile-dock {
+    display: block;
+    flex: none;
+    height: 56px;
+    background: var(--ws-panel-bg);
+    border-top: 1px solid var(--ws-border);
+  }
+  .mobile-dock-inner {
+    display: flex;
+    align-items: stretch;
+    justify-content: space-around;
+    height: 100%;
+  }
+  .dock-tool {
+    flex: 1 1 0;
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ws-muted);
+    background: transparent;
+    border: 0;
+  }
+  .dock-tool svg, .dock-tool i { width: 20px; height: 20px; }
+  .dock-tool.is-active { color: var(--ws-accent); background: var(--ws-accent-soft); }
+  .mobile-sheet {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 70;
+    max-height: 62vh;
+    background: var(--ws-panel-bg);
+    border-top: 1px solid var(--ws-border);
+    border-radius: 10px 10px 0 0;
+    box-shadow: 0 -10px 30px rgba(15, 23, 42, .22);
+  }
+  .mobile-sheet.hidden { display: none; }
+  .mobile-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--ws-border);
+    background: var(--ws-appbar-bg);
+    color: var(--ws-text);
+    font-size: 12px;
+  }
+  .mobile-sheet-close {
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    color: var(--ws-muted);
+  }
+  .mobile-sheet-close:hover { background: var(--ws-hover-bg); }
+  .mobile-sheet-body {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    padding: 8px;
+    overflow-y: auto;
+  }
+  .mobile-sheet-body .sheet-group {
+    display: contents;
+  }
+  .mobile-sheet-body button {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 44px;
+    padding: 4px 2px;
+    border: 1px solid var(--ws-border);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ws-text);
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1.15;
+    text-align: center;
+  }
+  /* The Thai label the shelf hides on a phone is shown here as a title. */
+  .mobile-sheet-body button[data-annot-tool] span,
+  .mobile-sheet-body button[id] span { display: none; }
+  .mobile-sheet-body button[data-annot-tool]::after {
+    content: attr(title);
+    max-width: 100%;
+    overflow: hidden;
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 9px;
+  }
+  .mobile-sheet-body button[class*="bg-amber-500"],
+  .mobile-sheet-body button[class*="bg-sky-500"] {
+    background: var(--ws-accent-soft) !important;
+    color: var(--ws-accent) !important;
+    border-color: #BFDBFE !important;
+  }
+  /* Tables and long content never force a sideways scroll on a phone. */
+  .annot-palette { right: 4px; left: 4px; width: auto; bottom: 64px; }
+}
+body.mobile-sheet-open { overscroll-behavior: none; }
+
+/* Tray head layer indicator: an eye that turns into eye-off when a layer is
+   hidden, mirroring the US-28 row that holds the 7/7 counter. */
+.tray-layer-eye {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ws-accent);
+  flex: none;
+}
+.tray-layer-eye.is-off { color: var(--ws-muted); }
+
+/* ---- Stacked workspace bands --------------------------------------- *
+ * The workspace is a column of two rows: the tool shelf, then rail +
+ * canvas + tray. Without this the shelf sat beside the canvas and stole
+ * its width (the canvas collapsed to 0px).
+ * ------------------------------------------------------------------- */
+.workspace-column {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.workspace-row {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+#canvasWorkspace { flex: 1 1 auto; min-width: 0; }
+
+/* ---- Fixes from PM review (1018x684 capture) ----------------------- *
+ * 1) The canvas carried `flex items-center justify-center` from the old
+ *    layout. With centring, the transform layer (an absolutely positioned
+ *    child) was laid out mid-row, leaving an ~88px dark gap between the left
+ *    rail and the sheet. The layer owns its own top/left transform, so the
+ *    workspace only needs to be a positioned block: no gap, no scroll.
+ * 2) The app bar must never wrap (two rows hid controls behind each other):
+ *    secondary labels fold to icons, and the ⋯ menu appears as soon as the
+ *    bar can no longer fit everything on one row.
+ * -------------------------------------------------------------------- */
+/* (No display/justify overrides here: those Tailwind utilities are compiled
+   at runtime and kept coming back, re-centring the absolutely positioned
+   sheet. The workspace keeps its flex display and the layer is centred by
+   its own transform, which renderPdfPage()/applyTransformNow() set. Pin the
+   layer to the top-left so no centring can move it.) */
+#canvasWorkspace { overflow: hidden; }
+#canvasWorkspace #canvasTransformLayer {
+  top: 0 !important;
+  left: 0 !important;
+}
+/* The empty-state card is centred on its own, since the workspace no longer
+   centres its children (that centring moved the sheet to the middle). */
+#emptyPdfPrompt {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  margin: 0;
+}
+
+/* App bar: one row, always. */
+#appBar { flex-wrap: nowrap !important; }
+#appBar > div { flex-wrap: nowrap !important; min-width: 0; }
+#appBar #headerRightCluster { margin-left: auto; }
+#appBar #headerMoreMenu { top: calc(100% + 4px); }
+
+/* Labels shrink to icons before anything is allowed to overflow. */
+@media (max-width: 1099px) {
+  #appBar #btnSaveGoogleDriveHeader span,
+  #appBar #btnSaveProjectJson span,
+  #appBar #btnOpenCollab span#collabBadgeText,
+  #appBar #btnOpenAiAssistant span { display: none !important; }
+  #appBar #btnSaveProjectJson,
+  #appBar #btnSaveGoogleDriveHeader,
+  #appBar #btnOpenAiAssistant { padding-left: 6px !important; padding-right: 6px !important; }
+}
+@media (max-width: 899px) {
+  #appBar #btnOpenHiroisho span,
+  #appBar #btnUndo span,
+  #appBar #btnRedo span,
+  #appBar #systemSwitcherGroup .text-\[10px\] { display: none !important; }
+  #appBar [title="ย้อนกลับ / ทำซ้ำ"] { gap: 0; }
+}
+/* Between 640 and 767 the left cluster needs a second line; the ⋯ menu keeps
+   every action reachable there, so the bar stays 44px. */
+@media (max-width: 767px) {
+  #appBar #btnOpenProjects span#headerProjectName { max-width: 76px; }
+}
+
+/* The collapsed oversized slot in the bar and the placeholder spans. */
+#headerMoreSlotBar { display: none; }
+.appbar-home { display: none; }
+/* Inside the ⋯ menu a folded button becomes a full-width row with its label. */
+#headerFoldedList [data-more-item] span,
+#headerMoreSlot [data-more-item] span { display: inline !important; }
+#headerFoldedList [data-more-item],
+#headerMoreSlot [data-more-item] {
+  display: flex !important;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 6px 8px !important;
+  background: #FFFFFF !important;
+  border: 1px solid var(--ws-border) !important;
+  color: var(--ws-text) !important;
+  gap: 8px;
+}
+#headerFoldedList [data-more-item]:hover { background: var(--ws-hover-bg) !important; }
+/* Keep "hidden" meaningful for Drive: its own rule wins over the row rule. */
+#headerFoldedList [data-more-item].hidden,
+#headerMoreSlot [data-more-item].hidden { display: none !important; }
+
+/* Tooltips: only buttons that actually carry data-tip get one, and hover on
+   a button that moves (Active/Selected) cannot leave a stale label. */
+[data-tip]:hover::after, [data-tip]:focus-visible::after { transition: none; }
+
+/* ---- Small-screen polish ------------------------------------------ */
+/* Toasts sat at top:14 (56px) which is above the app bar + shelf, so they
+   covered the project button. They now sit under both bars, full width on a
+   phone so they never run off the edge. */
+#toastNotification {
+  top: calc(var(--ws-appbar-h) + var(--ws-shelf-h) + 8px) !important;
+  z-index: 80;
+}
+@media (max-width: 639px) {
+  #toastNotification { left: 8px; right: 8px; max-width: none; text-align: center; }
+}
+/* Long option text (a PDF file name) must not push a select past the tray. */
+#rightSidebar select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+#rightSidebar .tray-body > div { min-width: 0; }
+#rightSidebar .tray-body > div > .grid { min-width: 0; }
+
+/* The phone-only shelf button must stay hidden above 640px; an id-less
+   `mobile-only` class lost the specificity fight with #toolShelf button. */
+#toolShelf .mobile-only { display: none !important; }
+@media (max-width: 639px) {
+  #toolShelf .mobile-only { display: inline-flex !important; }
+}
+
+/* ---- One-line Thai tooltips for every compact icon button ---------- *
+ * Uses data-tip only, so a button without a tip shows nothing instead of
+ * an empty box. The left rail and the phone dock both read it.
+ * ------------------------------------------------------------------- */
+[data-tip] { position: relative; }
+#mobileDockTools .dock-tool:hover::after,
+#mobileDockTools .dock-tool:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #0F172A;
+  color: #F8FAFC;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ---- App bar fit (US-30 follow-up) -------------------------------- *
+ * The bar used to overflow its own width around 1024-1100px, which pushed
+ * the rightmost control half off the screen. Rather than let flex-wrap open
+ * a second row, secondary buttons fold into the existing ⋯ menu below
+ * 1100px and the remaining labels switch to icon-only. Nothing is removed:
+ * the buttons keep their ids, so every handler still finds them.
+ * ------------------------------------------------------------------- */
+#appBar { overflow: visible; }
+#appBar .ws-hide-narrow { display: none; }
+#appBar .ws-drive-btn { display: none; }
+#appBar .ws-header-more { display: inline-flex; }
+@media (min-width: 1100px) {
+  #appBar .ws-hide-narrow { display: inline-flex; }
+  #appBar .ws-header-more { display: none; }
+}
+@media (min-width: 768px) {
+  #appBar .ws-header-more { display: none; }
+}
+@media (min-width: 768px) and (max-width: 1099.98px) {
+  #appBar .ws-header-more { display: inline-flex; }
+}
+/* Drive button appears once the account is connected; JS toggles .hidden,
+   so this only controls how wide it may get. */
+#appBar .ws-drive-btn:not(.hidden) { display: inline-flex; }
+
+/* ---- Right tray must reach its last card -------------------------- *
+ * .tray-sections was flex: 0 1 auto, so the scroll area stopped at its
+ * content height (~320px) inside a 594px column: anything below that was
+ * clipped and no scrollbar could reach it. flex:1 makes the body take the
+ * remaining height, and the padding keeps the last card clear of the edge.
+ * ------------------------------------------------------------------- */
+.tray-sections {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-bottom: 16px;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.tray-sections > :last-child { margin-bottom: 8px; }
+
+/* ---- Sheet gutter (US-30 follow-up) ------------------------------- *
+ * The sheet was centred in the workspace, which at fit-to-width zoom left a
+ * large dead strip between the left rail and the drawing (88px was measured
+ * on a 1018px window). A centred sheet is right when the drawing is smaller
+ * than the viewport, but when it fills or overflows the width the margin is
+ * wasted space, so it is capped at 8px and the extra room goes to the sheet.
+ * ------------------------------------------------------------------- */
+/* The sheet is placed only by its own transform (panX/panY set in
+   fitToScreen/applyTransformNow), so nothing here positions it. */
+#canvasWorkspace #canvasTransformLayer { position: absolute; left: 0; top: 0; }
+/* 8px gutter at most on the canvas, so the sheet hugs the left rail instead of
+   sitting 88px away from it (PM review). */
+/* The canvas workspace is a plain clipping box: its children are positioned by
+   the app, so it never needs its own scroll. A scrollbar here (the transform
+   layer is 8px wider than the content box at fit zoom) shaved ~8px off the
+   height and broke the fit-to-screen maths. */
+#canvasWorkspace {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+  overflow: hidden !important;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
+}
+
+/* ---- Tool shelf fit (US-30 follow-up) ----------------------------- *
+ * The shelf labels turned on at md (768px) but the shelf needs ~1290px to
+ * hold every tool with its label, so at 1280 it clipped 7px and the last
+ * button looked cut. Labels now wait for 1340px; below that the shelf is
+ * icon-only, which is the compact look this layout is going for anyway.
+ * ------------------------------------------------------------------- */
+@media (max-width: 1339.98px) {
+  #toolShelf button > span.shelf-label,
+  #toolShelf button span.hidden.md\:inline { display: none !important; }
+}
+@media (min-width: 1340px) {
+  #toolShelf button > span.shelf-label { display: inline !important; }
+}
+#toolShelf { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+#toolShelf::-webkit-scrollbar { height: 0; }

@@ -251,10 +251,14 @@ const state = {
   // A stored pixel size still wins, so an existing setup keeps its look.
   markerSize: Number(localStorage.getItem("hiroisho_marker_size")) || PEN_TO_PX[DEFAULT_PEN] || 9,
   tagSize: Number(localStorage.getItem("hiroisho_tag_size")) || PEN_TO_PX[DEFAULT_PEN] || 10,
+  // US-29: opacity of the white plate painted behind every tag label only.
+  // Stored per project too (project.tagPlateAlpha wins when present).
+  tagPlateAlpha: readTagPlateAlpha(),
   countPerClick: 1,
   inputMode: localStorage.getItem("hiroisho_input_mode") || "auto",
   lastPointerType: "mouse",
   penContact: false,
+  penNavOnlyPointer: null,
   penSeen: (() => { try { return Number(localStorage.getItem("hiroisho_pen_seen") || 0) > Date.now(); } catch (e) { return false; } })(),
   penUndo: [],
   spaceKey: false,
@@ -288,6 +292,10 @@ const state = {
   },
   drag: null,
   pointers: new Map(),
+  // Touches refused at pointerdown (a palm in pen-lock mode). Their pointerup
+  // must be ignored too, or the tool would run on a touch that was never
+  // accepted and the palm would still place/erase something.
+  blockedPointers: new Set(),
   pinch: null,
   mouse: null,
   history: { undo: [], redo: [] },
@@ -882,6 +890,12 @@ async function openSavedProject(id, dataOverride = null) {
   state.project.items = Array.isArray(state.project.items) ? state.project.items : [];
   state.project.pdfs = Array.isArray(state.project.pdfs) ? state.project.pdfs : [];
   state.project.annotations = Array.isArray(state.project.annotations) ? state.project.annotations : [];
+  // A project written before US-29 has no value: keep the stored one (80% default).
+  if (Number.isFinite(Number(state.project.tagPlateAlpha)) && state.project.tagPlateAlpha !== null
+      && state.project.tagPlateAlpha !== undefined && state.project.tagPlateAlpha !== "") {
+    state.tagPlateAlpha = clamp(Number(state.project.tagPlateAlpha), 0, 1);
+  }
+  syncTagPlateUI();
   state.selectedAnnotId = null;
   state.selectedId = null;
   state.pdfDocs.clear();
@@ -1440,15 +1454,41 @@ async function renderPdfPage(refit = false) {
     showToast(`แสดงแบบแปลนไม่สำเร็จ: ${e.message}`, "error");
   }
 }
+// Smallest breathing room between the sheet and the rail/tray edges.
+const SHEET_GUTTER = 8;
+const SHEET_HUG = 0;
 function fitToScreen() {
   const ws = $("canvasWorkspace");
   if (!ws || !state.baseW || !state.baseH) return;
-  const w = ws.clientWidth - 32;
-  const h = ws.clientHeight - 32;
-  const z = Math.min(w / state.baseW, h / state.baseH);
+  // The sheet is placed by panX/panY from the workspace's padding edge, so the
+  // usable box is the client box minus the 8px gutters on each side. Fitting
+  // to this box (instead of clientWidth-32, which was measured for a centred
+  // layout) keeps the whole sheet inside the canvas and puts its left edge on
+  // the gutter when it fills the width.
+  const cs = getComputedStyle(ws);
+  const padL = parseFloat(cs.paddingLeft) || 0;
+  const padT = parseFloat(cs.paddingTop) || 0;
+  const padR = parseFloat(cs.paddingRight) || 0;
+  const padB = parseFloat(cs.paddingBottom) || 0;
+  // clientWidth is the padding box; the sheet lives inside it, so one gutter
+  // is enough on each side. A 2px safety margin keeps the rounded zoom from
+  // pushing the sheet even 1px past the edge (it did poke out by 7px).
+  const boxW = Math.max(1, ws.clientWidth - padL - padR);
+  const boxH = Math.max(1, ws.clientHeight - padT - padB);
+  // No safety margin: the fit is computed from the exact box, and the 1px that
+  // was subtracted here only cost a whole zoom step (124% instead of 125% at
+  // 1440). Rounding is handled by the floor below.
+  const z = Math.min(boxW / state.baseW, boxH / state.baseH, 8);
   state.zoom = clamp(z, 0.03, 8);
-  state.panX = (ws.clientWidth - state.baseW * state.zoom) / 2;
-  state.panY = (ws.clientHeight - state.baseH * state.zoom) / 2;
+  // PM review: a sheet that fills the width hugs the left rail; a clearly
+  // smaller one stays centred. Both cases divide the leftover space evenly, so
+  // the sheet is always fully inside the canvas.
+  const sheetW = state.baseW * state.zoom;
+  const sheetH = state.baseH * state.zoom;
+  const freeW = boxW - sheetW;
+  const freeH = boxH - sheetH;
+  state.panX = padL + Math.max(0, freeW) / 2;
+  state.panY = padT + Math.max(0, freeH) / 2;
   applyTransform();
 }
 // Apply pan/zoom once per animation frame (pan fires a pointermove per pixel).
@@ -1461,13 +1501,16 @@ function applyTransform() {
   }, 16);
 }
 function applyTransformNow() {
+  const zl = $("zoomLevelText");
+  if (zl) zl.textContent = `${Math.round(state.zoom * 100)}%`;
+  // The workspace no longer centres its content, and fitToScreen() puts panX
+  // at the 8px gutter whenever the sheet fills the width, so the sheet always
+  // hugs the left rail (PM review: it sat 88px away).
   const layer = $("canvasTransformLayer");
   if (layer) {
     layer.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
     layer.style.transformOrigin = "0 0";
   }
-  const zl = $("zoomLevelText");
-  if (zl) zl.textContent = `${Math.round(state.zoom * 100)}%`;
   // New view: repaint the PDF and the overlay for it once the user pauses.
   scheduleViewRender();
 }
@@ -2673,8 +2716,29 @@ const TAG_MIN_PX = 4, TAG_MAX_PX = 48;
 // pen tip next to ENDPOINT_RADIUS_PT, with a minimum radius purely so the dot
 // keeps its round shape instead of rasterising as a block.
 // Plate painted behind a tag so a wire running through it stays readable and
-// does not steal the click.
-const TAG_BG_ALPHA = 0.82, TAG_BG_PAD = 1.5;
+// does not steal the click. US-29: the plate opacity is a user setting
+// (state.tagPlateAlpha, 0..1, default 0.80), so the padding stays a constant
+// but the alpha is read per draw. Lines, dots, tag text and annotation
+// opacity are deliberately NOT tied to this value.
+const TAG_BG_PAD = 1.5;
+const TAG_PLATE_DEFAULT = 0.80;
+const TAG_PLATE_LS_KEY = "hiroisho_tag_plate_alpha";
+// These two run while the state object is still being built, so they keep their
+// default as a literal: any const declared later in the file would throw
+// "Cannot access ... before initialization" at start-up.
+function tagPlateAlpha() {
+  const n = Number(state && state.tagPlateAlpha);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.8;
+}
+// Read once at start-up; a missing key (older install) means the 80% default.
+function readTagPlateAlpha() {
+  try {
+    const raw = localStorage.getItem("hiroisho_tag_plate_alpha");
+    if (raw === null || raw === "") return 0.8;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.8;
+  } catch (_) { return 0.8; }
+}
 /* ---- Layer visibility --------------------------------------------- *
  * One place decides whether a built-from-parts piece of a plan item is
  * drawn, clickable and exported. Screen, hit test and PDF export all call
@@ -2842,9 +2906,10 @@ function labelBox(ctx, cx, cy, text) {
   // label read as part of the line and clicking it picked the wrong item. A
   // light plate behind the text lifts it off the drawing without hiding the
   // plan underneath.
-  if (w > 0 && TAG_BG_ALPHA > 0) {
+  const plateAlpha = tagPlateAlpha();
+  if (w > 0 && plateAlpha > 0) {
     const pad = TAG_BG_PAD;
-    ctx.fillStyle = `rgba(255,255,255,${TAG_BG_ALPHA})`;
+    ctx.fillStyle = `rgba(255,255,255,${plateAlpha})`;
     ctx.fillRect(cx - w / 2 - pad, cy - size - pad * 0.5, w + pad * 2, size + pad * 1.5);
     ctx.font = tagFont(size);
     ctx.textAlign = "center";
@@ -3144,9 +3209,10 @@ function drawDraft(ctx) {
       const c = d.type === "rack" ? "#f97316" : "#0284c7";
       ctx.save();
       ctx.globalAlpha = DRAFT_DOT_ALPHA;
+      // US-26: the start point is a hollow ring only, so the line and any
+      // wire/conduit underneath stay visible and clickable.
       ctx.beginPath(); ctx.arc(p.x, p.y, DRAFT_DOT_RADIUS, 0, Math.PI * 2);
-      ctx.fillStyle = c; ctx.fill();
-      ctx.lineWidth = 1.4; ctx.strokeStyle = c; ctx.stroke();
+      ctx.lineWidth = 1.2; ctx.strokeStyle = c; ctx.stroke();
       ctx.restore();
     }
     return;
@@ -3177,14 +3243,15 @@ function drawDraft(ctx) {
     const p = toBase(pt.x, pt.y);
     ctx.beginPath();
     ctx.arc(p.x, p.y, DRAFT_DOT_RADIUS, 0, Math.PI * 2);
-    ctx.fillStyle = dotColor;
-    ctx.fill();
-    // The first point is a hollow ring instead of a solid disc, so the start of
-    // the run stays readable without relying on being opaque.
     if (i === 0) {
-      ctx.lineWidth = 1.4;
+      // US-26: the start point is a hollow ring instead of a solid disc, so
+      // the run start stays readable without burying the line or the plan.
+      ctx.lineWidth = 1.2;
       ctx.strokeStyle = dotColor;
       ctx.stroke();
+    } else {
+      ctx.fillStyle = dotColor;
+      ctx.fill();
     }
   });
   // The live end of the run is bigger and white-ringed: it follows the cursor
@@ -3564,9 +3631,11 @@ function hitTest(pt) {
     // visible label can pick it.
     if ((item.type === "count" || item.type === "riser") && shapeVisible(item)) {
       const d = Math.hypot((item.x - pt.x) * state.baseW, (item.y - pt.y) * state.baseH);
-      // Picking radius stays comfortable even when the dot is drawn at 1px, so
-      // a shrunk marker is still easy to tap on a tablet.
-      const pick = Math.max(14, markerRadius(item) + 6);
+      // Picking radius tracks the drawn dot (US-26): just past its edge,
+      // with a 6px floor so a shrunk marker stays tappable on a tablet.
+      // The old flat 14px floor swallowed clicks meant for wires/conduits
+      // placed right next to a marker.
+      const pick = Math.max(6, markerRadius(item) + 2);
       if (d < pick && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
     } else if (item.points && item.points.length >= 2 && shapeVisible(item)) {
       for (let i = 0; i < item.points.length; i++) {
@@ -3663,6 +3732,37 @@ function penModeActive() {
 function penNavActive() {
   return penModeActive() || state.inputMode === "mouse";
 }
+/**
+ * In pen-lock mode a single-finger touch while the pen is down is a palm.
+ * It used to be let through so a two-finger pinch could still zoom, but the
+ * pointerdown had already placed a marker/riser/wire point by then, and the
+ * pointerup check could only cancel the gesture, not undo the placement (an
+ * eraser would already have deleted something real). Refuse it here instead;
+ * in this mode the pen is the primary input, so losing that pinch is fine.
+ */
+function fingerBlockedInPenMode(e) {
+  if (state.inputMode !== "pen") return false;
+  if (e.pointerType !== "touch") return false;
+  // A second finger on the glass is a pinch, not a palm: let it through so
+  // zoom still works. The first finger is refused below and its pointerup is
+  // skipped, so a palm on its own can never place or erase anything.
+  if (state.pointers.size >= 1) return false;
+  // Only a real palm is refused. This used to refuse the first touch always,
+  // which also killed an intended one-finger pan right after the pen had been
+  // used (the pen-nib flag is already cleared by then, so there is no palm
+  // signal left). Criteria US-31 #2 requires that finger pan to work.
+  return isPalmSignal();
+}
+/** ปากกาอยู่บนจอ/เพิ่งออก = นิ้วที่เขามาตอนนี้คือฝ่ามือ */
+function isPalmSignal() {
+  if (state.penContact) return true;
+  return penWindowActive();
+}
+/** ปุ่มข้างปากกา (ซูม) ไม่ใช่การเขียน: ไม่ควรเปิดหน้าต่างจับฝ่ามือ */
+function notePenNavOnly() {
+  state.penContact = false;
+  state.penContactAt = Date.now() - Palm.REJECT_MS;
+}
 /** ฝ่ามือ: นิ้วที่แตะจอในจังหวะเดียวกับปากกา (หรือตอนปากกาล็อกโหมดไว้) */
 /** ช่วงเวลาที่ยังถือว่า "ปากกาเพิ่งลงจอ" (เกิน 10 ms กันเหตุการณ์ในจังหวะเดียวกัน) */
 function penWindowActive() {
@@ -3682,7 +3782,28 @@ function isPalmContact(e) {
 function panGestureActive(e) {
   if (state.drag?.pan) return true;
   if (state.spaceKey) return true;
+  // In an annotation tool a pen or mouse drag draws. This used to return true
+  // for any pen/mouse whenever pen mode was on, so the canvas panned before
+  // the annot block could run: freehand, line, rectangle and text could not be
+  // drawn with a pen at all (the button promises pen-pressure support).
+  // Panning stays available: two fingers, a pen side button, space-drag, or
+  // the select tool.
+  // A pen's side button (barrel key) is the one-handed zoom gesture, so it
+  // must pan/zoom even inside an annot tool: only the primary button draws.
+  if (isAnnotTool() && !penSecondaryButton(e) && (isPenPointer(e) || e.pointerType === "mouse")) return false;
   return penNavActive() && (isPenPointer(e) || e.pointerType === "mouse");
+}
+// True when a pen press came from a button other than the nib (side/barrel key).
+// Chrome reports the barrell button in `button` and the pressed mask in
+// `buttons`, which arrives as 3 while the nib is reported as 0 / mask 1.
+function penSecondaryButton(e) {
+  if (!isPenPointer(e)) return false;
+  const btns = typeof e.buttons === "number" ? e.buttons : 1;
+  const btn = typeof e.button === "number" ? e.button : 0;
+  if (btn !== 0 && btn !== -1) return true;
+  // Chrome can report a barell press as button 0 with buttons 2 or 3 (the nib
+  // bit plus the barrell bit), so anything above the primary nib bit counts.
+  return btns > 1;
 }
 function notePenSeen() {
   if (state.penSeen) return;
@@ -3693,6 +3814,17 @@ function notePenSeen() {
 function notePenRelease() {
   clearTimeout(notePenRelease._t);
   notePenRelease._t = setTimeout(() => { state.penContact = false; }, Palm.REJECT_MS);
+}
+/** ล้างธงปากกาเมื่อปลายปากกาออกจากจอ — ต้องเรียกทุกเส้นทางออกจาก pointerup */
+function releasePenContact(e) {
+  if (!isPenPointer(e)) return;
+  state.penContact = false;
+  // Closing the window, not reopening it: this timestamp used to be set to
+  // "now", which kept penWindowActive() true for another 700 ms after every
+  // pen-up. A finger arriving just after a stroke or a zoom was then refused
+  // as a palm, so one-finger panning looked broken (US-31 #2).
+  state.penContactAt = Date.now() - Palm.REJECT_MS;
+  notePenRelease();
 }
 function penMagnetEnabled() {
   const el = $("chkPenSnap");
@@ -3835,8 +3967,8 @@ const CROSSHAIR_MIN_PX = 0.5;
 // Draft (in-progress) wire points. Kept translucent and small so the run being
 // drawn stays visible through them; a solid disc read as a blob over its own
 // line and over the plan underneath.
-const DRAFT_DOT_ALPHA = 0.45;
-const DRAFT_DOT_RADIUS = 2.2;
+const DRAFT_DOT_ALPHA = 0.4;
+const DRAFT_DOT_RADIUS = 1.8;
 const DRAFT_LIVE_RADIUS = 3.2;
 // Tools where a crosshair genuinely helps aim. Select/drag keeps the normal
 // cursor because the arrow already tells the user what is about to be grabbed.
@@ -4058,6 +4190,10 @@ function setTool(tool) {
   $("panelWireSettings")?.classList.toggle("hidden", !(tool === "wire" || tool === "riser"));
   $("panelRackSettings")?.classList.toggle("hidden", tool !== "rack");
   $("panelAnnotSettings")?.classList.toggle("hidden", !isAnnotTool(tool));
+  // US-30: mirror the tool onto the phone dock and open the tray's tool
+  // section the first time a drawing tool is chosen.
+  if (typeof syncDockActive === "function") syncDockActive();
+  if (typeof followToolInTray === "function") followToolInTray(tool);
   $("wireTouchFloatingBar")?.classList.add("hidden");
   state.annotDraft = null;
   state.annotDrag = null;
@@ -4214,7 +4350,7 @@ function syncAnnotToolButtons() {
 }
 // The per-page list of markup (US-12): click a row to select and jump to it.
 function syncAnnotListPanel() {
-  const hidden = $("panelAnnotList")?.classList.contains("hidden");
+  const hidden = $("annotListPanel")?.classList.contains("hidden");
   if (hidden) return;
   renderAnnotList();
 }
@@ -4677,19 +4813,29 @@ function bindCanvas() {
       notePenSeen();
     }
     // ฝ่ามือ/นิ้วแตะจอทันทีหลังปากกา → ทิ้ง (กันจุดหลอก)
-    // ยกเว้น 1: มีนิ้วอื่นค้างอยู่แล้ว = กำลังจะซูม 2 นิ้ว ให้ผ่านไปซูมได้
-    // ยกเว้น 2: โหมดล็อกปากกาแล้ว ให้ลองซูมด้วย 2 นิ้วก่อน แล้วค่อยทิ้งตอนยกนิ้ว (ดู endPointer)
-    if (isPalmContact(e) && state.pointers.size < 1 && state.inputMode !== "pen") { e.preventDefault(); return; }
+    // ยกเว้น: มีนิ้วอื่นค้างอยู่แล้ว = กำลังจะซูม 2 นิ้ว ให้ผ่านไปซูมได้
+    // โหมดล็อกปากกาเคยปล่อยผ่านไปЧтобыให้ซูมด้วย 2 นิ้วได้ แล้วไปลบทีหลังตอน pointerup
+    // แต่ pointerdown ไปวาง marker/riser/draft ไปแล้วก่อนถึงจุดนั้น — การย้อนลบทีหลัง
+    // ทำไม่ได้ครบ (eraser ไปลบของจริงไปแล้ว) ฝ่ามือจึงต้องถูกกันที่ pointerdown เลย
+    // และยอมทิ้งการซูมด้วย 2 นิ้วในโหมดนี้ (โหมดล็อกปากกาตั้งใจให้ปากกาเป็นตัวหลัก)
+    const palmInPen = isPalmContact(e) && state.pointers.size < 1 && fingerBlockedInPenMode(e);
+    if (state.blockedPointers.has(e.pointerId)) { e.preventDefault(); return; }
     e.preventDefault();
     state.lastPointerType = e.pointerType || "mouse";
     safeCapture(canvas, e.pointerId);
     const pt = eventPoint(e);
+    // A palm in pen-lock mode still joins the pointer list, so a real second
+    // finger can pair with it for a pinch, but it is flagged as blocked: it
+    // must never reach a tool (that is what placed a second marker before)
+    // and its pointerup will be skipped below.
+    if (palmInPen) state.blockedPointers.add(e.pointerId);
     if (state.calib) { handleCalibrationClick(pt); return; }
     if (state.pointers.size === 1) {
       const [other] = state.pointers.values();
       state.pinch = { d: Math.hypot(e.clientX - other.x, e.clientY - other.y), zoom: state.zoom };
     }
     state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (palmInPen) return;
     if (state.pointers.size === 2) {
       state.drag = null;
       state.draft = null;
@@ -4701,8 +4847,19 @@ function bindCanvas() {
     // ---- โหมดปากกา: ลากปากกา 1 จุด = เลื่อนภาพ ----
     //   ใช้ "แตะ=วางจุด, ลาก=เลื่อนภาพ": จุดจะถูกวางจริงตอน pointerup
     //   ถ้าปลายปากกาไม่ขยับเกิน Pen.PAN_THRESHOLD พิกเซล
+    // Remember at press time: on pointerup `buttons` is 0, so the barrel bit is
+    // gone and penSecondaryButton() would report a normal nib release.
+    state.penNavOnlyPointer = panGestureActive(e) && penSecondaryButton(e) ? e.pointerId : null;
+    if (state.penNavOnlyPointer !== null) notePenNavOnly();
     if (panGestureActive(e)) {
       state.drag = null;
+      // A side-button zoom can start in the middle of a stroke: drop the
+      // unfinished annotation so zooming never leaves a stray line behind.
+      if (state.annotDrag || state.annotDraft) {
+        state.annotDrag = null;
+        state.annotDraft = null;
+        drawOverlay();
+      }
       state.touchPan = {
         pointerId: e.pointerId,
         startX: e.clientX,
@@ -4711,7 +4868,23 @@ function bindCanvas() {
         panY: state.panY,
         pt,
         event: { pointerType: e.pointerType, shiftKey: e.shiftKey },
+        secondary: penSecondaryButton(e),
         moved: false
+      };
+      canvas.style.cursor = "crosshair";
+      return;
+    }
+    // Touch is navigation only: one intended finger pans even inside an
+    // annotation tool, where a pen or mouse press draws instead. Without this
+    // the finger fell through to the annot branch and drew a stray shape.
+    if (isTouchPointer(e) && state.inputMode === "pen") {
+      state.drag = null;
+      state.touchPan = {
+        pointerId: e.pointerId,
+        startX: e.clientX, startY: e.clientY,
+        panX: state.panX, panY: state.panY,
+        pt, event: { pointerType: e.pointerType, shiftKey: e.shiftKey },
+        secondary: false, moved: false, touch: true
       };
       canvas.style.cursor = "crosshair";
       return;
@@ -4807,7 +4980,11 @@ function bindCanvas() {
     }
   });
   canvas.addEventListener("pointermove", (e) => {
-    if (isPenPointer(e)) { state.penContact = true; state.penContactAt = Date.now(); notePenSeen(); }
+    // A side-button zoom is still a pen on the glass, but it is navigation, not
+    // writing: it must not keep the palm window open (that refused the intended
+    // one-finger pan for 700 ms after every zoom).
+    const penNavOnly = state.penNavOnlyPointer === e.pointerId && penSecondaryButton(e);
+    if (isPenPointer(e) && !penNavOnly) { state.penContact = true; state.penContactAt = Date.now(); notePenSeen(); }
     if (state.pointers.has(e.pointerId)) state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (state.pointers.size === 2 && state.pinch) {
       const pts = [...state.pointers.values()];
@@ -4898,6 +5075,15 @@ function bindCanvas() {
     btn.addEventListener("click", () => runContextCommand(btn));
   });
   const endPointer = (e) => {
+    // A touch that was refused at pointerdown must not run any tool logic now,
+    // but it still has to leave the pointer list or the next pinch would pair
+    // against a finger that is no longer on the glass.
+    if (state.blockedPointers.has(e.pointerId)) {
+      state.blockedPointers.delete(e.pointerId);
+      state.pointers.delete(e.pointerId);
+      if (state.pointers.size < 2) { state.pinch = null; state.pinchMoved = false; }
+      return;
+    }
     const touch = state.pointers.get(e.pointerId);
     // นิ้วที่แตะโดด ๆ (ไม่ใช่การซูม 2 นิ้ว) ไม่มีสิทธิ์วางจุด:
     //  - มีนิ้วอื่นค้างอยู่ = กำลังซูม
@@ -4929,6 +5115,10 @@ function bindCanvas() {
       }
       if (e.type === "pointerup") endAnnotDrag(norm);
       else { state.annotDrag = null; state.annotDraft = null; drawOverlay(); }
+      // This used to return before the pen-release flag was cleared, so after
+      // the first stroke `penContact` stayed true for good and a finger could
+      // no longer pan in pen mode (only pinching still worked).
+      releasePenContact(e);
       canvas.style.cursor = "";
       return;
     }
@@ -4936,16 +5126,22 @@ function bindCanvas() {
     const tp = state.touchPan;
     if (tp && tp.pointerId === e.pointerId) {
       state.touchPan = null;
-      if (!tp.moved && e.type === "pointerup") handlePenTap(tp.pt, { pointerType: tp.event.pointerType, shiftKey: tp.event.shiftKey });
+      // A side-button zoom is navigation, not a pen-down: clear the palm-window
+      // timestamp so the next intended one-finger pan is not mistaken for a
+      // palm. Without this a finger stayed refused for 700 ms after a zoom.
+      if ((tp.secondary || state.penNavOnlyPointer === e.pointerId) && isPenPointer(e)) {
+        notePenNavOnly();
+      }
+      state.penNavOnlyPointer = null;
+      // Only a pen nib that stayed still counts as a tool tap. A finger tap and
+      // a side-button gesture only ever navigate.
+      if (!tp.moved && e.type === "pointerup" && !tp.secondary && !tp.touch) handlePenTap(tp.pt, { pointerType: tp.event.pointerType, shiftKey: tp.event.shiftKey });
+      // The nib is off the glass now, wherever the gesture went.
+      releasePenContact(e);
       return;
     }
-    if (palmStray) return;
-    if (isPenPointer(e)) {
-      state.penContact=false;
-      state.penContactAt = Date.now();
-      notePenRelease();
-      canvas.style.cursor = "";
-    }
+    if (palmStray) { releasePenContact(e); return; }
+    releasePenContact(e);
     if (state.aiZone) {
       const z = state.aiZone;
       state.aiZone = null;
@@ -5198,10 +5394,40 @@ function syncLayerPanel() {
   });
   const count = $("layerVisibleCount");
   if (count) count.textContent = `${LAYER_KEYS.filter(k => layerOn(k)).length}/${LAYER_KEYS.length}`;
+  // US-28: the eye in the toggle row reflects whether anything is hidden.
+  const anyOff = LAYER_KEYS.some(k => !layerOn(k));
+  const eyeOn = $("layerEyeOn"), eyeOff = $("layerEyeOff");
+  if (eyeOn) eyeOn.classList.toggle("hidden", anyOff);
+  if (eyeOff) eyeOff.classList.toggle("hidden", !anyOff);
+  // US-30: the tray section head shows the same eye state, so a collapsed
+  // section still tells you that something is hidden.
+  const headEye = $("trayLayerEye");
+  if (headEye) {
+    headEye.classList.toggle("is-off", anyOff);
+    headEye.innerHTML = `<i data-lucide="${anyOff ? "eye-off" : "eye"}" class="w-3.5 h-3.5"></i><span class="sr-only">${anyOff ? "มีเลเยอร์ซ่อน" : "แสดงทุกเลเยอร์"}</span>`;
+    if (window.lucide?.createIcons) window.lucide.createIcons();
+  }
+}
+let layerPanelOpen = false;
+function setLayerPanelOpen(on) {
+  layerPanelOpen = !!on;
+  const panel = $("layerDropdownPanel");
+  const btn = $("btnLayersEye");
+  if (panel) panel.classList.toggle("hidden", !layerPanelOpen);
+  if (btn) btn.setAttribute("aria-expanded", String(layerPanelOpen));
 }
 function initLayerPanel() {
   const root = $("layerPanel");
   if (!root) return;
+  // US-28: eye toggle opens/closes the dropdown; closed by default.
+  $("btnLayersEye")?.addEventListener("click", () => setLayerPanelOpen(!layerPanelOpen));
+  document.addEventListener("pointerdown", e => {
+    if (layerPanelOpen && !root.contains(e.target)) setLayerPanelOpen(false);
+  }, true);
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && layerPanelOpen) setLayerPanelOpen(false);
+  });
+  setLayerPanelOpen(false);
   root.addEventListener("change", e => {
     const cb = e.target.closest("input[type=checkbox][data-layer]");
     if (!cb) return;
@@ -5228,6 +5454,10 @@ function refreshPageItemsList() {
   const items = pageItems();
   const badge = $("rightSidebarCountBadge");
   if (badge) badge.textContent = String(items.length);
+  // US-30: the collapsed rail shows the same count.
+  const railBadge = $("trayRailRecordsBadge");
+  if (railBadge) railBadge.textContent = String(items.length);
+  if (typeof syncTrayBadges === "function") syncTrayBadges();
   if (!items.length) {
     list.innerHTML = `<div class="text-center text-slate-500 py-6 text-[11px]">ยังไม่มีรายการถอดแบบในหน้านี้</div>`;
     updateCheckedUI();
@@ -5280,6 +5510,9 @@ function refreshPageItemsList() {
     });
   });
   updateCheckedUI();
+  if (typeof syncTrayBadges === "function") syncTrayBadges();
+  const counter = $("layerVisibleCount");
+  if (counter) counter.textContent = `${LAYER_KEYS.filter(k => layerOn(k)).length}/${LAYER_KEYS.length}`;
 }
 function updateCheckedUI() {
   const set = state.checkedItemIds || new Set();
@@ -5294,8 +5527,10 @@ function updateInspector() {
   const box = $("selectedItemInspector");
   if (!box) return;
   const item = selectedItem();
-  if (!item) { box.classList.add("hidden"); box.__sig = ""; return; }
+  if (!item) { box.classList.add("hidden"); box.__sig = ""; if (typeof followSelectionInTray === "function") followSelectionInTray(); return; }
   box.classList.remove("hidden");
+  // US-30: reveal the "ข้อมูลที่เลือก" tray section when something is picked.
+  if (typeof followSelectionInTray === "function") followSelectionInTray();
   // During a drag this runs on every pointermove. Rebuild the panel only when
   // the selected item really changed.
   const sig = JSON.stringify(item);
@@ -5399,6 +5634,20 @@ function renderHiroishoFilters() {
 function pageLabelOf(item) {
   return `${item.page}`;
 }
+// US-25: combined spec text with lowercase x, e.g. EM-IE2.0mmx6 / EP25x2.
+// A count of 1 shows no suffix; never x0 or x1. Text/counts only — lengths
+// are never multiplied by these counts.
+function wireSpecLabel(type, size, count) {
+  const base = `${type || ""}${size || ""}`;
+  if (!base) return "";
+  const n = Math.max(1, Number(count) || 1);
+  return n > 1 ? `${base}x${n}` : base;
+}
+function conduitSpecLabel(type, count) {
+  if (!type) return "";
+  const n = Math.max(0, Number(count) || 0);
+  return n > 1 ? `${type}x${n}` : type;
+}
 function hiroishoData() {
   const sys = $("selectHiroishoSystemFilter")?.value || "__ALL__";
   const pg = $("selectHiroishoPageFilter")?.value || "__ALL_PAGES__";
@@ -5432,12 +5681,17 @@ function hiroishoData() {
       const extra = item.extras?.[0] || {};
       const key = [item.system, item.pdfId, item.page, item.area?.building, item.area?.floor, item.area?.zone,
         item.side, item.circuit, item.wireType, item.wireSize, extra.wireType, extra.wireSize,
-        item.conduitType, item.wiringMethod, item.conduitMethod].join("|");
+        item.conduitType, item.wiringMethod, item.conduitMethod,
+        Math.max(1, Number(item.wireCount) || 1), Math.max(1, Number(extra.wireCount) || 1),
+        Math.max(0, Number(item.conduitCount) || 0)].join("|");
       const row = wires.get(key) || {
         system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
         building: item.area?.building || "", floor: item.area?.floor || "", zone: item.area?.zone || "",
         pdfId: item.pdfId, pageNo: item.page, side: item.side, circuit: item.circuit,
         type1: item.wireType, size1: item.wireSize, type2: extra.wireType || "", size2: extra.wireSize || "",
+        wireCount: Math.max(1, Number(item.wireCount) || 1),
+        extraCount: Math.max(1, Number(extra.wireCount) || 1),
+        conduitCount: Math.max(0, Number(item.conduitCount) || 0),
         conduit: item.conduitType, method: `${item.wiringMethod || ""}${item.conduitMethod ? "/" + item.conduitMethod : ""}`,
         meters: 0, risers: 0, points: 0, metersVals: [], riserVals: []
       };
@@ -5496,7 +5750,7 @@ function renderHiroishoTable() {
   const wireBody = $("hiroishoWireTableBody");
   if (wireBody) {
     if (!data.wires.length) {
-      wireBody.innerHTML = `<tr><td colspan="13" class="py-5 text-center text-slate-500">ยังไม่มีรายการเดินสาย/ท่อ</td></tr>`;
+      wireBody.innerHTML = `<tr><td colspan="11" class="py-5 text-center text-slate-500">ยังไม่มีรายการเดินสาย/ท่อ</td></tr>`;
     } else {
       wireBody.innerHTML = data.wires.map(r => `
         <tr class="hover:bg-slate-800/40">
@@ -5504,17 +5758,15 @@ function renderHiroishoTable() {
           <td class="py-1.5 px-1.5">${escapeHtml(r.side)} ${escapeHtml(r.circuit || "")}</td>
           <td class="py-1.5 px-1.5">${escapeHtml(r.area)}</td>
           <td class="py-1.5 px-1.5">${escapeHtml(r.page)}</td>
-          <td class="py-1.5 px-1.5">${escapeHtml(r.type1)}</td>
-          <td class="py-1.5 px-1.5">${escapeHtml(r.size1)}</td>
-          <td class="py-1.5 px-1.5">${escapeHtml(r.type2)}</td>
-          <td class="py-1.5 px-1.5">${escapeHtml(r.size2)}</td>
-          <td class="py-1.5 px-1.5">${escapeHtml(r.conduit)}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(wireSpecLabel(r.type1, r.size1, r.wireCount))}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(wireSpecLabel(r.type2, r.size2, r.extraCount))}</td>
+          <td class="py-1.5 px-1.5">${escapeHtml(conduitSpecLabel(r.conduit, r.conduitCount) || "-")}</td>
           <td class="py-1.5 px-1.5">${escapeHtml(r.method)}</td>
           <td class="py-1.5 px-1.5 text-right text-sky-300">${formatMeters(r.meters)}</td>
           <td class="py-1.5 px-1.5 text-right text-emerald-300">${formatMeters(r.risers)}</td>
           <td class="py-1.5 px-1.5 text-right">${r.points}</td>
         </tr>`).join("") +
-        totalRow(13, `รวม ${formatMeters(data.wires.reduce((s, r) => s + r.meters, 0))} m · 立上 ${formatMeters(data.wires.reduce((s, r) => s + r.risers, 0))} m`);
+        totalRow(11, `รวม ${formatMeters(data.wires.reduce((s, r) => s + r.meters, 0))} m · 立上 ${formatMeters(data.wires.reduce((s, r) => s + r.risers, 0))} m`);
     }
   }
   const rackBody = $("hiroishoRackTableBody");
@@ -5523,7 +5775,7 @@ function renderHiroishoTable() {
       rackBody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-slate-500">ยังไม่มีรายการราง CR/RW</td></tr>`;
     } else {
       rackBody.innerHTML = data.racks.map(r => {
-        const fit = [...r.fittings.entries()].map(([k, v]) => `${k} ×${v}`).join(", ");
+        const fit = [...r.fittings.entries()].map(([k, v]) => `${k}x${v}`).join(", ");
         return `<tr class="hover:bg-slate-800/40">
           <td class="py-1.5 px-2">${escapeHtml(r.system)}</td>
           <td class="py-1.5 px-2">${escapeHtml(r.area)}</td>
@@ -5574,20 +5826,20 @@ function exportExcel() {
   ws1["!cols"] = [{ wch: 10 }, { wch: 18 }, { wch: 22 }, { wch: 14 }, { wch: 22 }, { wch: 30 }, { wch: 10 }];
   XLSX.utils.book_append_sheet(wb, ws1, "個数");
 
-  const wireAoa = [["ระบบ", "区分/回路", "棟/階/区分け", "หน้า PDF", "電線種別1", "サイズ1", "電線種別2", "サイズ2", "管種", "配線・配管方法", "実測長(m)", "立上り(m)", "箇所"]];
-  data.wires.forEach(r => wireAoa.push([r.system, [r.side, r.circuit].filter(Boolean).join(" "), r.area, Number(r.page), r.type1, r.size1, r.type2, r.size2, r.conduit, r.method, Number(formatMeters(r.meters)), Number(formatMeters(r.risers)), r.points]));
-  wireAoa.push(["", "", "", "", "", "", "", "", "", "รวม", Number(formatMeters(data.wires.reduce((s, r) => s + r.meters, 0))), Number(formatMeters(data.wires.reduce((s, r) => s + r.risers, 0))), data.wires.reduce((s, r) => s + r.points, 0)]);
+  const wireAoa = [["ระบบ", "区分/回路", "棟/階/区分け", "หน้า PDF", "電線仕様1", "電線仕様2", "配管仕様", "配線・配管方法", "実測長(m)", "立上り(m)", "箇所"]];
+  data.wires.forEach(r => wireAoa.push([r.system, [r.side, r.circuit].filter(Boolean).join(" "), r.area, Number(r.page), wireSpecLabel(r.type1, r.size1, r.wireCount), wireSpecLabel(r.type2, r.size2, r.extraCount), conduitSpecLabel(r.conduit, r.conduitCount), r.method, Number(formatMeters(r.meters)), Number(formatMeters(r.risers)), r.points]));
+  wireAoa.push(["", "", "", "", "", "", "", "รวม", Number(formatMeters(data.wires.reduce((s, r) => s + r.meters, 0))), Number(formatMeters(data.wires.reduce((s, r) => s + r.risers, 0))), data.wires.reduce((s, r) => s + r.points, 0)]);
   const ws2 = XLSX.utils.aoa_to_sheet(wireAoa);
   data.wires.forEach((r, i) => {
-    setNumFormat(ws2, i + 1, 10); setNumFormat(ws2, i + 1, 11);
-    const mCell = sumFormulaCell(r.metersVals, 1); if (mCell) ws2[XLSX.utils.encode_cell({ r: i + 1, c: 10 })] = mCell;
-    const rCell = sumFormulaCell(r.riserVals, 1); if (rCell) ws2[XLSX.utils.encode_cell({ r: i + 1, c: 11 })] = rCell;
+    setNumFormat(ws2, i + 1, 8); setNumFormat(ws2, i + 1, 9);
+    const mCell = sumFormulaCell(r.metersVals, 1); if (mCell) ws2[XLSX.utils.encode_cell({ r: i + 1, c: 8 })] = mCell;
+    const rCell = sumFormulaCell(r.riserVals, 1); if (rCell) ws2[XLSX.utils.encode_cell({ r: i + 1, c: 9 })] = rCell;
   });
-  ws2["!cols"] = Array.from({ length: 13 }, (_, i) => ({ wch: i === 9 ? 18 : 12 }));
+  ws2["!cols"] = Array.from({ length: 11 }, (_, i) => ({ wch: i === 7 ? 18 : 12 }));
   XLSX.utils.book_append_sheet(wb, ws2, "ケーブル");
 
   const rackAoa = [["ระบบ", "棟/階/区分け", "หน้า PDF", "ラック種別", "水平長(m)", "垂直長(m)", "立上り箇所", "継手"]];
-  data.racks.forEach(r => rackAoa.push([r.system, r.area, Number(r.page), r.spec, Number(formatMeters(r.horizontal)), Number(formatMeters(r.vertical)), r.risers, [...r.fittings.entries()].map(([k, v]) => `${k} ×${v}`).join(", ")]));
+  data.racks.forEach(r => rackAoa.push([r.system, r.area, Number(r.page), r.spec, Number(formatMeters(r.horizontal)), Number(formatMeters(r.vertical)), r.risers, [...r.fittings.entries()].map(([k, v]) => `${k}x${v}`).join(", ")]));
   rackAoa.push(["", "", "", "รวม", Number(formatMeters(data.racks.reduce((s, r) => s + r.horizontal, 0))), Number(formatMeters(data.racks.reduce((s, r) => s + r.vertical, 0))), 0, ""]);
   const ws3 = XLSX.utils.aoa_to_sheet(rackAoa);
   data.racks.forEach((r, i) => {
@@ -5599,7 +5851,7 @@ function exportExcel() {
   XLSX.utils.book_append_sheet(wb, ws3, "ラック");
   // Item 12: every number in the workbook shows one decimal place.
   applyOneDecimal(ws1, [6]);
-  applyOneDecimal(ws2, [10, 11]);
+  applyOneDecimal(ws2, [8, 9]);
   applyOneDecimal(ws3, [4, 5]);
   const safe = (state.project.name || "hiroisho").replace(/[\\/:*?"<>|]/g, "_");
   XLSX.writeFile(wb, `${safe}_拾い書.xlsx`);
@@ -5633,7 +5885,14 @@ async function buildMarkedPdfFiles() {
       const items = state.project.items.filter(i => i.pdfId === pdf.id && Number(i.page) === n);
       const pdfjsPage = await pdfjsDoc.getPage(n);
       const vp = pdfjsPage.getViewport({ scale: 1 });
-      const overlayScale = 2;
+      // US-27: target ~4x raster (288 DPI effective) so text, lines and count
+      // points stay crisp in print and at high zoom, capped by total pixels
+      // and canvas side so A-series sheets stay within safe limits. The same
+      // drawPageLayers() renderer is used, so layout stays 0px-delta vs screen.
+      const EXPORT_MAX_PX = 64000000, EXPORT_MAX_SIDE = 16000;
+      const overlayScale = Math.min(4,
+        Math.sqrt(EXPORT_MAX_PX / Math.max(1, vp.width * vp.height)),
+        EXPORT_MAX_SIDE / Math.max(1, Math.max(vp.width, vp.height)));
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(vp.width * overlayScale);
       canvas.height = Math.round(vp.height * overlayScale);
@@ -5644,6 +5903,7 @@ async function buildMarkedPdfFiles() {
       drawItemsToContext(ctx, items, vp.width, vp.height, overlayScale, { pdfId: pdf.id, page: n });
       const png = await new Promise(res => canvas.toBlob(res, "image/png"));
       const pngBytes = new Uint8Array(await png.arrayBuffer());
+      canvas.width = canvas.height = 0; // release the (now larger) raster promptly
       const img = await outDoc.embedPng(pngBytes);
       const page = outDoc.getPages()[0];
       const { width, height } = page.getSize();
@@ -5789,6 +6049,11 @@ async function importProjectFile(file) {
     state.project.areas = { buildings: [], floors: [], zones: [], ...(data.areas || {}) };
     state.project.activeArea = { building: "", floor: "", zone: "", ...(data.activeArea || {}) };
     state.project.items = Array.isArray(data.items) ? data.items : [];
+    if (Number.isFinite(Number(data.tagPlateAlpha)) && data.tagPlateAlpha !== null
+        && data.tagPlateAlpha !== undefined && data.tagPlateAlpha !== "") {
+      state.tagPlateAlpha = clamp(Number(data.tagPlateAlpha), 0, 1);
+      syncTagPlateUI();
+    }
     state.pdfDocs.clear();
     state.selectedId = null;
     state.history.undo = []; state.history.redo = [];
@@ -6984,13 +7249,79 @@ function syncPalmButton() {
   b.classList.toggle("bg-sky-600", state.palmRejection);
   b.classList.toggle("text-white", state.palmRejection);
 }
+/* ---- US-29: tag plate opacity (white background behind tag labels) ---- *
+ * This slider owns ONE thing: the white plate under the tag text. Wires,
+ * count dots, tag text colour and annotation opacity are separate settings
+ * and are never touched from here, so the 0.5 mm line rule and the export
+ * match the screen exactly (same renderer, same state value).
+ * --------------------------------------------------------------------- */
+function syncTagPlateUI() {
+  const pct = Math.round(tagPlateAlpha() * 100);
+  const slider = $("inputTagPlateOpacity");
+  const num = $("inputTagPlateOpacityNumber");
+  const val = $("tagPlateOpacityValue");
+  const help = $("tagPlateOpacityHelp");
+  const reset = $("btnResetTagPlateOpacity");
+  if (slider && document.activeElement !== slider) slider.value = String(pct);
+  if (num && document.activeElement !== num) num.value = String(pct);
+  if (val) val.textContent = `${pct} %`;
+  if (help) help.classList.toggle("tag-plate-help-warn", pct < 40);
+  // Reset is only meaningful when something differs from the 80% default.
+  if (reset) reset.disabled = pct === Math.round(TAG_PLATE_DEFAULT * 100);
+}
+// a is 0..1. Nothing else in the drawing reads this value.
+function setTagPlateAlpha(a, { persist = true } = {}) {
+  const next = clamp(Number(a), 0, 1);
+  state.tagPlateAlpha = Number.isFinite(next) ? next : TAG_PLATE_DEFAULT;
+  state.project.tagPlateAlpha = state.tagPlateAlpha;
+  if (persist) {
+    try { localStorage.setItem(TAG_PLATE_LS_KEY, String(state.tagPlateAlpha)); } catch (_) {}
+    schedulePersist();
+  }
+  syncTagPlateUI();
+  // Screen preview is immediate: overlay and the exported layer share this.
+  drawOverlayNow();
+}
+function bindTagPlateOpacity() {
+  const commit = (raw) => {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return;
+    setTagPlateAlpha(clamp(Math.round(n), 0, 100) / 100);
+  };
+  const slider = $("inputTagPlateOpacity");
+  // "input" previews live while dragging; the value is stored on every step,
+  // which is cheap (one localStorage write per step of 5%).
+  slider?.addEventListener("input", (e) => commit(e.target.value));
+  const num = $("inputTagPlateOpacityNumber");
+  num?.addEventListener("change", (e) => {
+    const n = Number(e.target.value);
+    // Out of range (typed 500 or -3) is clamped, not rejected, so the field
+    // never keeps a number the slider cannot show.
+    commit(Number.isFinite(n) ? clamp(Math.round(n), 0, 100) : Math.round(tagPlateAlpha() * 100));
+    num.value = String(Math.round(tagPlateAlpha() * 100));
+  });
+  // Enter commits at once instead of waiting for the blur.
+  num?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); num.blur(); commit(num.value); }
+  });
+  $("btnResetTagPlateOpacity")?.addEventListener("click", () => setTagPlateAlpha(TAG_PLATE_DEFAULT));
+}
 function setupHeaderMore() {
   const slot = $("headerMoreSlot");
   if (!slot) return;
   slot.innerHTML = "";
+  // The folded app-bar buttons live in this slot as well, in their own list so
+  // the extra commands below never move them.
+  const folded = document.createElement("div");
+  folded.id = "headerFoldedList";
+  folded.className = "space-y-1.5";
+  slot.appendChild(folded);
   const actions = [
     ["folder-kanban", "โครงการ", () => { renderSavedProjects(); openModal("modalProjects"); }],
     ["clipboard-list", "拾い書", () => openHiroisho()],
+    // These two fold into this menu below 1100px; the rows above are the
+    // always-present shortcuts, so the real buttons are reached by id.
+    ["sparkles", "ผู้ช่วย AI", () => $("btnOpenAiAssistant")?.click()],
     ["users", "แชร์ห้อง", () => { renderCollabUI(); openModal("modalCollab"); }],
     ["ruler", "Ortho", () => toggleOrtho()],
     ["hand", "กันฝ่ามือ", () => togglePalm()],
@@ -7028,18 +7359,420 @@ function renderAll() {
   setRackMode(state.rackMode || "horizontal");
 }
 
+/* ===================================================================== *
+ * US-30 — SketchUp-style workspace shell
+ *
+ * Only layout moves here. Every button keeps its id, data attribute and
+ * handler: the five takeoff tools are MOVED (not cloned) from the header
+ * into the left rail, the annotation tools into the tool shelf, and the
+ * right sidebar becomes an accordion tray. Drawing, hit test, export and
+ * the project schema are untouched.
+ * ===================================================================== */
+const US30_LS_PREFIX = "hiroisho_us30_";
+const TRAY_SECTIONS = ["records", "selection", "tool", "colors", "layers", "plan"];
+
+function us30Stored(key, fallback) {
+  try {
+    const raw = localStorage.getItem(US30_LS_PREFIX + key);
+    return raw === null ? fallback : raw;
+  } catch (_) { return fallback; }
+}
+function us30Store(key, value) {
+  try { localStorage.setItem(US30_LS_PREFIX + key, value); } catch (_) {}
+}
+
+/* ---- Right tray: expand / collapse + accordion ---------------------- *
+ * Wide desktop starts expanded; tablet and mobile start collapsed and the
+ * tray opens as an overlay sheet with a scrim, so it never squeezes the
+ * drawing area on a small screen.
+ * -------------------------------------------------------------------- */
+function trayIsPhone() { return window.innerWidth < 640; }
+function trayIsTablet() { return window.innerWidth >= 640 && window.innerWidth < 1024; }
+function trayDefaultExpanded() { return window.innerWidth >= 1280; }
+
+function traySectionOpen(sid) {
+  const sec = document.querySelector(`[data-tray-section="${sid}"]`);
+  return !!sec && sec.classList.contains("is-open");
+}
+// State is kept per section in localStorage so a reload opens the same parts.
+function applyTraySectionState() {
+  for (const sid of TRAY_SECTIONS) {
+    const sec = document.querySelector(`[data-tray-section="${sid}"]`);
+    if (!sec) continue;
+    const btn = sec.querySelector("[data-tray-toggle]");
+    // layers/plan/tool stay closed until the user opens them (SketchUp tray).
+    const saved = us30Stored("sec_" + sid, sid === "records" ? "1" : "0");
+    const open = saved === "1";
+    sec.classList.toggle("is-open", open);
+    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+}
+function setTraySection(sid, open) {
+  const sec = document.querySelector(`[data-tray-section="${sid}"]`);
+  if (!sec) return;
+  sec.classList.toggle("is-open", !!open);
+  const btn = sec.querySelector("[data-tray-toggle]");
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  us30Store("sec_" + sid, open ? "1" : "0");
+}
+function toggleTraySection(sid) { setTraySection(sid, !traySectionOpen(sid)); }
+
+// Open a section without closing the others, the way a tray behaves.
+function ensureTraySectionOpen(sid) {
+  if (!traySectionOpen(sid)) setTraySection(sid, true);
+}
+
+function trayExpanded() {
+  const sb = $("rightSidebar");
+  return !!sb && !sb.classList.contains("is-collapsed");
+}
+function setTrayExpanded(expand) {
+  const sb = $("rightSidebar");
+  if (!sb) return;
+  const want = !!expand;
+  sb.classList.remove("hidden");
+  sb.classList.toggle("is-collapsed", !want);
+  sb.classList.toggle("is-overlay", want && !(window.innerWidth >= 1280));
+  // The dim only exists for the small-screen overlay tray. Between 1024 and
+  // 1279 the tray is still an overlay, but dimming the drawing there is wrong
+  // (it hid the sheet), so the scrim is limited to the phone layout.
+  $("trayScrim")?.classList.toggle("is-visible", want && window.innerWidth < 640);
+  document.body.classList.toggle("tray-open-overlay", want && window.innerWidth < 1024);
+  us30Store("tray_expanded", want ? "1" : "0");
+  // A drawer that grows back needs the sheet re-fitted to the new size.
+  requestAnimationFrame(() => { try { fitToScreen(); } catch (_) {} });
+  if (window.lucide?.createIcons) window.lucide.createIcons();
+}
+function toggleTray() { setTrayExpanded(!trayExpanded()); }
+// Rail icon on a collapsed tray: expand, then open that section.
+function openTraySectionFromRail(sid) {
+  if (!trayExpanded()) setTrayExpanded(true);
+  ensureTraySectionOpen(sid);
+  const sec = document.querySelector(`[data-tray-section="${sid}"]`);
+  sec?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+/* ---- Left rail: the five takeoff tools ----------------------------- */
+function leftRailCollapsed() {
+  return document.body.classList.contains("rail-collapsed");
+}
+function setLeftRailCollapsed(collapsed) {
+  document.body.classList.toggle("rail-collapsed", !!collapsed);
+  us30Store("rail_collapsed", collapsed ? "1" : "0");
+  requestAnimationFrame(() => { try { fitToScreen(); } catch (_) {} });
+}
+
+/* ---- Moving the controls (never cloning) --------------------------- */
+function bootShell() {
+  // 1. The five takeoff tools: header cluster -> left rail.
+  const cluster = $("headerToolCluster");
+  const rail = $("railTools");
+  if (cluster && rail) {
+    // Every button is moved by reference: listeners and ids survive.
+    [...cluster.querySelectorAll("button")].forEach((btn) => {
+      btn.classList.add("rail-tool");
+      // The Thai label moves from the button text into a hover card, so the
+      // rail stays 52px wide without losing the name.
+      const label = btn.querySelector("span")?.textContent?.trim() || "";
+      const tip = `${label}${btn.title && /คีย์ลัด:/.test(btn.title) ? " (" + (btn.title.match(/คีย์ลัด:\s*([^)\s]+)/) || ["", ""])[1] + ")" : ""}`;
+      if (label) btn.dataset.tip = tip;
+      // aria-label keeps the name for screen readers after the span is hidden.
+      if (label) btn.setAttribute("aria-label", label);
+      rail.appendChild(btn);
+    });
+    cluster.remove();
+  }
+  // 2. Annotation tools + utility toggles already live in the shelf markup,
+  //    which is where they end up; only their classes are tagged here.
+  document.querySelectorAll("#shelfAnnotTools button").forEach((b) => b.classList.add("shelf-tool"));
+
+  // 3. Tray/rail state, then the shortcut-visible aria labels.
+  applyTraySectionState();
+  const expandPref = us30Stored("tray_expanded", trayDefaultExpanded() ? "1" : "0");
+  setTrayExpanded(expandPref === "1");
+  if (us30Stored("rail_collapsed", "0") === "1") setLeftRailCollapsed(true);
+
+  buildMobileDock();
+  fillMobileSheet();
+  layoutAppBar();
+  bindAppBarLayout();
+  syncShellForWidth();
+}
+
+/* ---- Mobile dock + sheet ------------------------------------------ */
+function buildMobileDock() {
+  const dock = $("mobileDockTools");
+  const rail = $("railTools");
+  if (!dock || !rail) return;
+  dock.innerHTML = "";
+  for (const btn of rail.querySelectorAll("button")) {
+    // A visual mirror of the rail tool for the bottom dock. It calls the same
+    // rail button, so there is still exactly one handler per tool.
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "dock-tool";
+    copy.dataset.dockTool = btn.dataset.tool || "";
+    copy.title = btn.title || "";
+    copy.innerHTML = btn.innerHTML;
+    // Thai short name from the rail tooltip ("นับอุปกรณ์ (2)" -> "นับอุปกรณ์").
+    copy.setAttribute("aria-label", (btn.dataset.tip || btn.title || "").replace(/\s*\(.*\)$/, ""));
+    copy.dataset.tip = copy.getAttribute("aria-label");
+    copy.querySelectorAll("span").forEach((s) => s.remove());
+    copy.addEventListener("click", () => btn.click());
+    dock.appendChild(copy);
+  }
+  syncDockActive();
+}
+function syncDockActive() {
+  const tool = state.tool;
+  document.querySelectorAll("#mobileDockTools [data-dock-tool]").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.dockTool === tool);
+  });
+}
+
+// The phone sheet holds the same shelf controls, moved in and out of the
+// sheet, so again nothing is duplicated.
+function fillMobileSheet() {
+  const body = $("mobileToolsBody");
+  const annot = $("shelfAnnotTools");
+  const util = $("shelfUtility");
+  if (!body || !annot || !util) return;
+  body.innerHTML = "";
+  const wrapA = document.createElement("div");
+  wrapA.className = "sheet-group";
+  wrapA.dataset.sheetGroup = "annot";
+  const wrapU = document.createElement("div");
+  wrapU.className = "sheet-group";
+  wrapU.dataset.sheetGroup = "util";
+  body.appendChild(wrapA);
+  body.appendChild(wrapU);
+}
+function moveShelfIntoSheet() {
+  const body = $("mobileToolsBody");
+  if (!body || body.dataset.filled === "1") return;
+  const annot = $("shelfAnnotTools");
+  const util = $("shelfUtility");
+  const wa = body.querySelector('[data-sheet-group="annot"]');
+  const wu = body.querySelector('[data-sheet-group="util"]');
+  if (annot && wa) wa.appendChild(annot);
+  if (util && wu) wu.appendChild(util);
+  body.dataset.filled = "1";
+}
+function moveShelfBack() {
+  const shelf = $("toolShelf");
+  const annot = $("shelfAnnotTools");
+  const util = $("shelfUtility");
+  const body = $("mobileToolsBody");
+  if (!shelf) return;
+  const sep = shelf.querySelector(".shelf-sep");
+  if (annot && annot.parentElement !== shelf) shelf.insertBefore(annot, sep || $("btnShelfMore"));
+  if (util && util.parentElement !== shelf) shelf.appendChild(util);
+  if (body) body.dataset.filled = "0";
+}
+function setMobileSheetOpen(open) {
+  const sheet = $("mobileToolsSheet");
+  if (!sheet) return;
+  if (open) moveShelfIntoSheet(); else moveShelfBack();
+  sheet.classList.toggle("hidden", !open);
+  $("btnMobileTools")?.setAttribute("aria-expanded", open ? "true" : "false");
+  document.body.classList.toggle("mobile-sheet-open", !!open);
+  if (window.lucide?.createIcons) window.lucide.createIcons();
+}
+function toggleMobileSheet() {
+  setMobileSheetOpen($("mobileToolsSheet")?.classList.contains("hidden"));
+}
+
+/* ---- Width reactions ---------------------------------------------- */
+/* ---- App bar: fold, never clip (PM review) ------------------------- *
+ * Above 1099px every secondary action sits on the bar. Below that the four
+ * that matter least (AI, share, save, Drive) move into the ⋯ menu, which
+ * appears at the same moment. Moving the BUTTONS (not copies) keeps their
+ * ids, handlers and the Drive "hidden" rule intact, and the bar can never
+ * push its rightmost control off the screen.
+ * -------------------------------------------------------------------- */
+function layoutAppBar() {
+  const bar = $("appBar");
+  const slot = $("headerMoreSlot");
+  const more = $("btnHeaderMore");
+  if (!bar || !slot || !more) return;
+  const compact = window.innerWidth < 1100;
+  const items = [...bar.querySelectorAll("[data-more-item]")];
+  for (const btn of items) {
+    if (compact) {
+      // A placeholder holds the exact spot on the bar while the real button
+      // moves into the ⋯ menu: ids, handlers and CSS follow the node.
+      let home = btn.previousElementSibling;
+      if (!home || !home.classList.contains("appbar-home") || home.dataset.for !== btn.id) {
+        home = document.createElement("span");
+        home.className = "appbar-home";
+        home.dataset.for = btn.id;
+        home.hidden = true;
+        btn.parentElement.insertBefore(home, btn);
+      }
+      ($("headerFoldedList") || slot).appendChild(btn);
+    } else {
+      const holder = [...bar.querySelectorAll(".appbar-home")].find(h => h.dataset.for === btn.id);
+      if (holder) holder.after(btn);
+    }
+  }
+  more.style.display = compact ? "inline-flex" : "none";
+  more.setAttribute("aria-expanded", "false");
+  if (!compact) $("headerMoreMenu")?.classList.add("hidden");
+}
+
+function bindAppBarLayout() {
+  let t = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(t);
+    t = setTimeout(() => { layoutAppBar(); syncShellForWidth(); }, 120);
+  });
+  window.addEventListener("load", layoutAppBar);
+}
+
+function syncShellForWidth() {
+  const sb = $("rightSidebar");
+  if (!sb) return;
+  // Below 1280 the tray is an overlay; it must not stay "expanded" in the
+  // flex row or the canvas would shrink instead.
+  if (window.innerWidth < 1280) {
+    sb.classList.add("is-overlay");
+  } else if (trayExpanded()) {
+    sb.classList.remove("is-overlay");
+  }
+  // A dim behind the tray is only for the overlay mode (tablet/phone). On a
+  // desktop the tray sits inline and dimming the drawing is wrong.
+  $("trayScrim")?.classList.toggle("is-visible",
+    trayExpanded() && window.innerWidth < 640);
+  if (window.innerWidth >= 640) $("trayScrim")?.classList.remove("is-visible");
+  // Narrow screens keep the tools in the dock: an open sheet there would
+  // cover the drawing for no reason.
+  if (window.innerWidth >= 1024) setMobileSheetOpen(false);
+  syncDockActive();
+  requestAnimationFrame(() => { try { fitToScreen(); } catch (_) {} });
+}
+
+/* ---- Section followers: selection, tool, records ------------------- */
+// Selecting an item on the canvas opens the selection section without
+// closing anything else. updateInspector() runs on every selection change.
+function followSelectionInTray() {
+  const inspector = $("selectedItemInspector");
+  const empty = $("traySelectionEmpty");
+  const has = !!inspector && !inspector.classList.contains("hidden");
+  if (empty) empty.classList.toggle("hidden", has);
+  if (has && trayExpanded()) ensureTraySectionOpen("selection");
+}
+// Switching to a drawing tool opens the tool settings; the user can still
+// close it by hand afterwards.
+function followToolInTray(tool) {
+  const count = $("panelCountSettings"), wire = $("panelWireSettings"), rack = $("panelRackSettings");
+  const annot = $("panelAnnotSettings");
+  const own = (tool === "count" && count) || ((tool === "wire" || tool === "riser") && wire)
+    || (tool === "rack" && rack) || (typeof isAnnotTool === "function" && isAnnotTool(tool) && annot);
+  const empty = $("trayToolSettingsEmpty");
+  if (empty) empty.classList.toggle("hidden", !!own);
+  if (own && trayExpanded() && tool !== state.us30LastTool) ensureTraySectionOpen("tool");
+  state.us30LastTool = tool;
+}
+// Keep the tray record badge and the rail badge in step with the page list.
+function syncTrayBadges() {
+  // Same count the records head shows (items on the current page), so the two
+  // badges can never disagree.
+  const n = pageItems().length;
+  // The layer counter lives in the tray; refresh it here too so a page-item or
+  // page change never leaves a stale 7/7 behind.
+
+  const a = $("rightSidebarCountBadge");
+  const b = $("trayRailRecordsBadge");
+  if (a) a.textContent = String(n);
+  if (b) b.textContent = String(n);
+}
+
+/* ---- Annotation palette ------------------------------------------- */
+// The list now floats over the canvas. Its open/closed state is remembered,
+// and a click outside it or Esc closes it.
+function syncAnnotPalettePosition() {
+  const el = $("annotListPanel");
+  if (!el || el.classList.contains("hidden")) return;
+  // Anchored above the zoom HUD, inside the canvas, never over the tray.
+  const main = $("canvasWorkspace");
+  if (!main) return;
+  const r = main.getBoundingClientRect();
+  el.style.maxHeight = Math.max(200, Math.min(r.height * 0.55, 520)) + "px";
+}
+
+// Open/close the floating markup list. force === undefined toggles.
+function toggleAnnotPalette(force) {
+  const el = $("annotListPanel");
+  if (!el) return;
+  const show = force === undefined ? el.classList.contains("hidden") : !!force;
+  el.classList.toggle("hidden", !show);
+  $("btnAnnotPanel")?.classList.toggle("is-active", show);
+  if (show) { renderAnnotList(); syncAnnotPalettePosition(); }
+}
+
+function bindShellUI() {
+  // Tray collapse / expand (header, panel head, rail shortcut).
+  $("btnTrayCollapse")?.addEventListener("click", () => setTrayExpanded(false));
+  $("btnTrayClose")?.addEventListener("click", () => setTrayExpanded(false));
+  $("trayScrim")?.addEventListener("click", () => setTrayExpanded(false));
+  // Accordion heads.
+  document.querySelectorAll("[data-tray-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => toggleTraySection(btn.dataset.trayToggle));
+  });
+  // Collapsed-rail icons open their section.
+  document.querySelectorAll("[data-tray-rail]").forEach((btn) => {
+    btn.addEventListener("click", () => openTraySectionFromRail(btn.dataset.trayRail));
+  });
+  // Left rail collapse.
+  $("railHandle")?.addEventListener("click", () => setLeftRailCollapsed(false));
+  // "เพิ่มเติม ▾": the shelf scrolls to the utility controls instead of
+  // stacking a second row (the shelf must stay one row high).
+  $("btnShelfMore")?.addEventListener("click", () => {
+    const shelf = $("toolShelf");
+    if (!shelf) return;
+    const on = shelf.classList.toggle("shelf-expanded");
+    $("btnShelfMore")?.setAttribute("aria-expanded", on ? "true" : "false");
+    const u = $("shelfUtility");
+    if (u) u.scrollIntoView({ block: "nearest", inline: "end", behavior: "smooth" });
+  });
+  // Phone tools sheet.
+  $("btnMobileTools")?.addEventListener("click", toggleMobileSheet);
+  $("btnCloseMobileTools")?.addEventListener("click", () => setMobileSheetOpen(false));
+  // Esc closes the sheet, the palette and the overlay tray.
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if ($("mobileToolsSheet") && !$("mobileToolsSheet").classList.contains("hidden")) {
+      setMobileSheetOpen(false);
+    } else if ($("annotListPanel") && !$("annotListPanel").classList.contains("hidden")) {
+      toggleAnnotPalette(false);
+    } else if (trayExpanded() && window.innerWidth < 1024) {
+      setTrayExpanded(false);
+    }
+  });
+  // A click outside the palette closes it, like a CAD palette.
+  document.addEventListener("pointerdown", (e) => {
+    const pal = $("annotListPanel");
+    if (!pal || pal.classList.contains("hidden")) return;
+    if (pal.contains(e.target) || e.target.closest("#btnAnnotPanel")) return;
+    toggleAnnotPalette(false);
+  }, true);
+  // Width changes: tablet/mobile overlays follow the viewport.
+  let rzTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(rzTimer);
+    rzTimer = setTimeout(() => { syncShellForWidth(); syncAnnotPalettePosition(); }, 140);
+  });
+}
+
 /* ------------------------------------------------------------------ *
  * 18. Bind all UI
  * ------------------------------------------------------------------ */
 function bindUI() {
   // header
-  $("btnToggleLeftSidebar")?.addEventListener("click", () => $("leftSidebar")?.classList.toggle("hidden"));
-  $("btnToggleRightSidebar")?.addEventListener("click", () => {
-    const sb = $("rightSidebar");
-    if (!sb) return;
-    if (sb.classList.contains("hidden")) { sb.classList.remove("hidden"); sb.classList.add("flex"); }
-    else sb.classList.add("hidden");
-  });
+  // US-30: the old left sidebar is retired; this button now folds the tool rail.
+  $("btnToggleLeftSidebar")?.addEventListener("click", () => { setLeftRailCollapsed(!leftRailCollapsed()); syncShellForWidth(); });
+  // US-30: the tray collapses to a 40px icon rail instead of hiding.
+  $("btnToggleRightSidebar")?.addEventListener("click", () => { toggleTray(); syncShellForWidth(); });
   $("btnOpenProjects")?.addEventListener("click", () => { renderSavedProjects(); openModal("modalProjects"); });
   $("btnManageSystems")?.addEventListener("click", () => { renderManageSystems(); openModal("modalManageSystems"); });
   $("selectActiveSystem")?.addEventListener("change", (e) => {
@@ -7154,14 +7887,14 @@ function bindUI() {
     syncAnnotSettingsInputs();
   });
   $("selectStampShape")?.addEventListener("change", (e) => applyAnnotStyle({ stampShape: e.target.value }));
+  // US-29: tag plate opacity (slider + number + reset), 80% default.
+  bindTagPlateOpacity();
+  syncTagPlateUI();
   // ---- Annotation list panel (US-12) ----
-  const toggleAnnotList = (force) => {
-    const el = $("panelAnnotList");
-    if (!el) return;
-    const show = force === undefined ? el.classList.contains("hidden") : force;
-    el.classList.toggle("hidden", !show);
-    if (show) renderAnnotList();
-  };
+  // US-30: the list floats on the canvas (annotListPanel). The old in-sidebar
+  // wrapper (panelAnnotList) is gone, so the toggle drives the palette instead
+  // and keeps the same button ids and the L shortcut.
+  const toggleAnnotList = (force) => toggleAnnotPalette(force);
   $("btnAnnotPanel")?.addEventListener("click", () => toggleAnnotList());
   $("btnCloseAnnotList")?.addEventListener("click", () => toggleAnnotList(false));
   // One delegated handler for every row, including rows drawn later.
@@ -7228,7 +7961,8 @@ function bindUI() {
     const drawer = $("aiChatDrawer");
     drawer?.classList.remove("hidden");
     drawer?.classList.add("flex");
-    $("rightSidebar")?.classList.add("hidden");
+    // US-30: give the AI drawer the room by folding the tray to its icon rail.
+    if (typeof setTrayExpanded === "function") setTrayExpanded(false);
   });
   $("btnOpenHiroisho")?.addEventListener("click", openHiroisho);
   $("btnOpenCollab")?.addEventListener("click", async () => {
@@ -7866,6 +8600,10 @@ async function boot() {
   await renderPdfPage(true);
   renderAll();
   updatePageFloorHint();
+  // US-30 shell: move the tools into rail/shelf, restore tray state.
+  bootShell();
+  bindShellUI();
+  setTool(state.tool);
 
   window.__hiroishoBooted = true;
   window.__hiroishoState = state;
@@ -7909,10 +8647,21 @@ async function boot() {
     tags: { tagAnchorFor, pointInTag, polyTagAnchor, countTagAnchor, tagMetrics, labelBox },
     undo, redo, pushUndo, applySnapshot, snapshotItems, persistProject,
     setTool,
+    // US-29: read/set the tag plate opacity (0..1) from the console.
+    tagPlate: { get: tagPlateAlpha, set: (a) => { setTagPlateAlpha(a); return tagPlateAlpha(); },
+                sync: syncTagPlateUI, DEFAULT: TAG_PLATE_DEFAULT },
     buildMarkedPdfFiles, drawItemsToContext, drawPageLayers,
     applyPenSize, strokeWidthFor, penScale,
     // Crosshair + right-click menu, exposed so their behaviour can be driven
     // from the console without a real mouse hovering over the sheet.
+    // US-30: shell helpers, exposed so the tray, palette and dock can be
+    // driven from the console without hunting for the right element.
+    shell: { setTrayExpanded, toggleTray, setTraySection, toggleTraySection, trayExpanded,
+             openTraySectionFromRail, setLeftRailCollapsed, leftRailCollapsed,
+             toggleAnnotPalette, setMobileSheetOpen, syncShellForWidth, refreshPageItemsList,
+             // Sheet framing, exposed so the gutter rule can be checked without
+             // hunting for the right button in the toolbar.
+             fitToScreen, layoutAppBar },
     crosshair: { wanted: crosshairWanted, sync: syncCrosshair, show: setCrosshairVisible,
                  move: moveCrosshair, snapNear: crosshairSnapNear, shown: () => !!state.crosshairShown },
     ctx: { open: openContextMenu, close: closeContextMenu, items: contextMenuItems,
