@@ -734,6 +734,8 @@ function importCatalogCsv(file) {
     for (const r of rows) {
       const [category = "", name = "", spec1 = "", spec2 = "", spec3 = ""] = r.map(v => v.trim());
       if (!name) continue;
+      // Skip CSV header row if present
+      if ((category === "工種" || category.toLowerCase() === "category") && (name === "名称" || name.toLowerCase() === "name")) continue;
       if (state.masterDb.catalog.some(c => c.name === name && c.category === category && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3)) continue;
       state.masterDb.catalog.push({ id: uid("cat"), category, name, spec1, spec2, spec3, updatedAt: Date.now() });
       added++;
@@ -755,6 +757,7 @@ function importWireCsv(file) {
     const rows = parseCsv(text);
     let n = 0;
     for (const r of rows) {
+      if ((r[0] === "電線種別" || String(r[0]).toLowerCase() === "wire type") && (r[1] === "サイズ" || String(r[1]).toLowerCase() === "size")) continue;
       [r[0], r[1], r[2]].forEach((v, i) => {
         const field = ["wireTypes", "wireSizes", "conduitTypes"][i];
         const val = String(v || "").trim();
@@ -780,6 +783,7 @@ function importRackCsv(file) {
     for (const r of rows) {
       const spec = String(r[0] || "").trim();
       const fit = String(r[1] || "").trim();
+      if ((spec === "ﾗｯｸ種別・幅" || spec === "ラック種別・幅" || spec.toLowerCase() === "rack spec") && (fit === "継手・ﾌｨｯﾃｨﾝｸﾞ" || fit === "継手・フィッティング" || fit.toLowerCase() === "fitting")) continue;
       if (spec && !state.masterDb.rackSpecs.includes(spec)) { state.masterDb.rackSpecs.push(spec); n++; }
       if (fit && !state.masterDb.rackFittings.includes(fit)) { state.masterDb.rackFittings.push(fit); n++; }
     }
@@ -2800,21 +2804,22 @@ function applyPenSize(pen) {
   afterChange();
 }
 function strokeWidthFor(item) {
-  // A real width in points, independent of the pen slider: a wire is a 0.5 mm
-  // pen line and a rack is drawn twice as heavy. Multiplying by penScale here
+  // A real width in points, independent of the pen slider: a wire is drawn
+  // with 2.5 pt line width to match count/riser markers for crisp visibility,
+  // and a rack is drawn twice as heavy. Multiplying by penScale here
   // is what used to let the marker slider fatten every line on the sheet.
   //
   // US-38: a horizontal wire may carry its own thickness (item.lineWidthPt),
   // frozen when it was placed, so changing the setting later never restyles
-  // existing work. Racks and non-wire items keep exactly the old formula, and
-  // annotations never come through here at all.
+  // existing work. Racks and non-wire items keep their formulas.
   if (item && item.type === "rack") return clamp(PEN_TIP_PT * RACK_WEIGHT, 0.25, 12);
   if (item && item.type === "wire") {
     const own = Number(item.lineWidthPt);
-    if (Number.isFinite(own) && own > 0) return clamp(own, 0.25, 12);
-    // A wire saved before US-38 has no width of its own: it keeps the 0.5 mm.
+    if (Number.isFinite(own) && own > 0 && Math.abs(own - PEN_TIP_PT) > 0.01) return clamp(own, 0.25, 12);
+    // Wire default stroke width: 2.5 pt to render clearly alongside count/riser points (2.5 pt).
+    return 2.5;
   }
-  return clamp(PEN_TIP_PT, 0.25, 12);
+  return 2.5;
 }
 
 /* ---- US-38: horizontal wire thickness ------------------------------- *
@@ -2959,10 +2964,9 @@ function markerRadius(item) {
 // Wire and rack endpoints follow the marker size instead of a fixed 2.4px dot,
 // which ignored the slider completely.
 function endpointRadius(item) {
-  // Locked to the same 0.5 mm pen tip as the line, so the dot marks where a
-  // run starts and ends instead of growing with the marker slider. The floor
-  // keeps it a circle: a sub-point arc rasterises as a square block.
-  return Math.max(ENDPOINT_RADIUS_PT, ENDPOINT_RADIUS_MIN_PT);
+  // Locked to the line tip, with a minimum so the dot marks where a run
+  // starts and ends clearly and keeps its circular shape.
+  return Math.max(ENDPOINT_RADIUS_PT, ENDPOINT_RADIUS_MIN_PT, 2.0);
 }
 function tagSizePx() {
   return clamp(Number(state.tagSize) || 10, TAG_MIN_PX, TAG_MAX_PX);
@@ -3166,7 +3170,7 @@ function drawMarkerItem(ctx, item, showSelection) {
     ctx.beginPath();
     ctx.fillStyle = hexA(color, 0.42);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 2.5;
     shapePath(ctx, p.x, p.y, r, normalizeCountShape(item.shape), item.rotation || 0);
     ctx.fill(); ctx.stroke();
     // The quantity is carried by the tag above the point only. Repeating it
@@ -3208,14 +3212,14 @@ function drawMarkerItem(ctx, item, showSelection) {
     ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
     ctx.fillStyle = hexA(color, 0.35);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 2.5;
     ctx.fill(); ctx.stroke();
     // The arrow turns with the marker, so a vertical run can point along the
     // conduit instead of always straight up.
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(rot);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = "#000000";
     ctx.font = "700 11px Inter, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -3655,7 +3659,7 @@ function newWireItem(points, cfg) {
 function finishDraft() {
   const d = state.draft;
   state.draft = null;
-  $("wireTouchFloatingBar")?.classList.add("hidden");
+  hideWireTouchBar();
   $("liveWireLengthBadge") && ($("liveWireLengthBadge").textContent = "0.0 m");
   if (!d || d.points.length < 2) { drawOverlay(); return; }
   // US-40: closing on purpose is allowed, and a deliberate close usually leaves
@@ -4197,7 +4201,7 @@ function addDraftPoint(pt, e) {
   const last = state.draft.points[state.draft.points.length - 1];
   if (last && Math.hypot((last.x - pt.x) * state.baseW, (last.y - pt.y) * state.baseH) < 2) return;
   state.draft.points.push({ x: pt.x, y: pt.y });
-  $("wireTouchFloatingBar")?.classList.remove("hidden");
+  showWireTouchBar();
   const title = $("wireFloatingModeTitle");
   if (title) title.textContent = type === "rack" ? "ถอดราง CR/RW" : "เดินสายแนวราบ";
   drawOverlay();
@@ -4467,6 +4471,26 @@ function endRiserDrag() {
   return d;
 }
 
+/**
+ * US-34 (2nd fix): the phone tray narrows only while the riser bar is on
+ * screen, so the bar gets a readable column instead of a sliver. The bar is
+ * shown and hidden from six places, so its visibility is mirrored onto the
+ * body here and re-checked after any change instead of at each call site.
+ */
+function syncRiserBarOpenClass() {
+  const bar = $("wireTouchFloatingBar");
+  const open = !!bar && !bar.classList.contains("hidden");
+  document.body.classList.toggle("riser-bar-open", open);
+}
+function showWireTouchBar() {
+  $("wireTouchFloatingBar")?.classList.remove("hidden");
+  syncRiserBarOpenClass();
+}
+function hideWireTouchBar() {
+  $("wireTouchFloatingBar")?.classList.add("hidden");
+  syncRiserBarOpenClass();
+}
+
 /** ตั้งทิศแนวดิ่งแล้วอัปเดตหน้าตาแผงทันที */
 /** US-34: ค่าเริ่มต้นของแนวดิ่ง (↑ / 3 m) ใช้เมื่อออกจากโหมด riser */
 function resetRiserDefaults() {
@@ -4525,7 +4549,7 @@ function runContextCommand(btn) {
       break;
     case "cancel":
       state.draft = null;
-      $("wireTouchFloatingBar")?.classList.add("hidden");
+      hideWireTouchBar();
       $("liveWireLengthBadge") && ($("liveWireLengthBadge").textContent = "0.0 m");
       drawOverlay();
       showToast("ยกเลิกเส้นแล้ว", "info");
@@ -4576,8 +4600,8 @@ function setTool(tool) {
   // US-34: the floating bar also carries #verticalRiserControls, so hiding it in
   // riser mode would hide the direction buttons and the length box with it.
   // That was why the panel could never be seen even after unhiding it.
-  if (tool === "riser") $("wireTouchFloatingBar")?.classList.remove("hidden");
-  else $("wireTouchFloatingBar")?.classList.add("hidden");
+  if (tool === "riser") showWireTouchBar();
+  else hideWireTouchBar();
   // In riser mode only the vertical step is meaningful: the horizontal button
   // row belongs to a run that does not exist yet.
   $("wireHorizontalControls")?.classList.toggle("hidden", tool === "riser");
@@ -9107,7 +9131,7 @@ function bindUI() {
     if (state.draft?.points.length) { state.draft.points.pop(); drawOverlay(); }
     if (state.draft && !state.draft.points.length) state.draft = null;
   });
-  $("btnWireCancelAll")?.addEventListener("click", () => { state.draft = null; $("wireTouchFloatingBar")?.classList.add("hidden"); drawOverlay(); });
+  $("btnWireCancelAll")?.addEventListener("click", () => { state.draft = null; hideWireTouchBar(); drawOverlay(); });
   $("btnWireFinishHorizontal")?.addEventListener("click", finishDraft);
   // The label says "จบราบ + ดิ่งขึ้น". It used to switch the tool and silently
   // drop the horizontal run it was meant to keep, so both this button and the

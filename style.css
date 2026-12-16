@@ -1063,10 +1063,48 @@ body.rail-collapsed #railHandle { display: flex; }
     max-width: calc(100vw - 344px);
   }
 }
+/* US-34 (2nd fix): on a phone the expanded tray is 88vw wide, is anchored to
+   the right edge and runs the full height of the canvas, so it covers far more
+   than the 320px the rule above reserves. At 390px it starts at x=47 and left
+   the riser bar 208px underneath it: the bar's own buttons still hit (z-60) but
+   the tray behind them could not be read or used.
+   The bar now stays in the narrow strip the tray leaves free. The strip is
+   narrow, so the bar's horizontal padding is trimmed and its labels wrap onto
+   two lines, which keeps every riser control on screen without covering the
+   tray. Nothing is hidden and the bar keeps z-60 above the scrim. */
 @media (max-width: 639px) {
+  /* The tray gives up its 88vw only while the riser bar is on screen, so the
+     bar gets a real column instead of a 48px sliver. */
+  body.tray-open-overlay.riser-bar-open #rightSidebar.sidebar-right.is-overlay:not(.is-collapsed) {
+    width: 62vw;
+    min-width: 62vw;
+    max-width: 62vw;
+  }
   body.tray-open-overlay #wireTouchFloatingBar {
-    right: 8px;
-    max-width: calc(100vw - 16px);
+    left: 6px !important;
+    right: auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: calc(38vw - 18px) !important;
+    top: 6px !important;
+    bottom: auto !important;
+    max-height: calc(100% - 12px);
+    padding: 7px !important;
+  }
+  body.tray-open-overlay #wireTouchFloatingBar > div { flex-wrap: wrap !important; gap: 5px !important; }
+  body.tray-open-overlay #wireTouchFloatingBar button {
+    padding: 5px 4px !important;
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    text-align: center;
+  }
+  body.tray-open-overlay #wireTouchFloatingBar input,
+  body.tray-open-overlay #wireTouchFloatingBar select {
+    width: 100% !important;
+    min-width: 0 !important;
+    font-size: 11px !important;
   }
 }
 
