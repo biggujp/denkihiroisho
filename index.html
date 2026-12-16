@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261216s7" />
+  <link rel="stylesheet" href="style.css?v=20261216s10" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#020617" />
 </head>
@@ -72,16 +72,16 @@
       <button data-tool="select" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-amber-500 text-slate-950" title="คีย์ลัด: 1 (เลือกและย้ายจุดนับ/เส้นสาย/ป้าย Tag)">
         <i data-lucide="mouse-pointer-2" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">เลือก/เลื่อน</span>
       </button>
-      <button data-tool="count" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 2 (นับอุปกรณ์)">
+      <button data-tool="count" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 2 (นับอุปกรณ์) Esc: กลับไปเครื่องมือเลือก/เลื่อน">
         <i data-lucide="circle-dot" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">นับอุปกรณ์</span>
       </button>
-      <button data-tool="wire" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 3 (เดินสายแนวราบ)">
+      <button data-tool="wire" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 3 (เดินสายแนวราบ) Esc: กลับไปเครื่องมือเลือก/เลื่อน">
         <i data-lucide="spline" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">เดินสายแนวราบ</span>
       </button>
-      <button data-tool="riser" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 4 (เดินสายแนวดิ่ง ↑/↓)">
+      <button data-tool="riser" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 4 (เดินสายแนวดิ่ง ↑/↓) Esc: กลับไปเครื่องมือเลือก/เลื่อน">
         <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">แนวดิ่ง ↑/↓</span>
       </button>
-      <button data-tool="rack" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 5 (ถอดปริมาณ ราง CR/RW — ｹｰﾌﾞﾙﾗｯｸ / ﾚｰｽｳｪｲ)">
+      <button data-tool="rack" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 5 (ถอดปริมาณ ราง CR/RW — ｹｰﾌﾞﾙﾗｯｸ / ﾚｰｽｳｪｲ) Esc: กลับไปเครื่องมือเลือก/เลื่อน">
         <svg viewBox="0 0 16 16" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
           <path d="M2 4h12M2 12h12M4.5 4v8M8 4v8M11.5 4v8" />
         </svg><span class="hidden md:inline">ราง CR/RW</span>
@@ -1092,9 +1092,9 @@
 
 
     <!-- RIGHT COLLAPSIBLE AI CHAT DRAWER -->
-    <aside id="aiChatDrawer" class="hidden w-72 sm:w-80 bg-slate-950/95 border-l border-purple-500/40 flex-col shrink-0 z-20 overflow-hidden text-xs">
+    <aside id="aiChatDrawer" class="ai-float hidden bg-slate-950/95 border border-purple-500/40 flex-col overflow-hidden text-xs rounded-2xl shadow-2xl">
       <div class="px-2.5 py-2 border-b border-slate-800 flex items-center justify-between bg-slate-950 shrink-0">
-        <div class="flex items-center gap-1.5 min-w-0">
+        <div class="flex items-center gap-1.5 min-w-0" title="ลากเพื่อย้ายหน้าต่าง">
           <span class="text-sm"><i data-lucide="bot" class="w-4 h-4 text-purple-300"></i></span>
           <span class="font-bold text-purple-300 truncate">ผู้ช่วย AI ถอดแบบ</span>
         </div>
@@ -1542,7 +1542,7 @@
 
   <!-- 6. SHARED MASTER COUNT CATALOG MODAL -->
   <div id="modalMasterCatalog" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-slate-200">
       <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-950">
         <div>
           <h3 class="text-sm font-bold text-amber-400">ฐานข้อมูลกลางอุปกรณ์นับ (Shared Count Catalog)</h3>
@@ -1592,7 +1592,7 @@
               <th class="py-2 px-2 text-right">จัดการ</th>
             </tr>
           </thead>
-          <tbody id="masterCatalogTableBody" class="divide-y divide-slate-800"></tbody>
+          <tbody id="masterCatalogTableBody" class="divide-y divide-slate-800 text-slate-200"></tbody>
         </table>
       </div>
     </div>
@@ -1600,7 +1600,7 @@
 
   <!-- 7. SHARED MASTER WIRE & CONDUIT MODAL -->
   <div id="modalWireMasterDb" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden text-slate-200">
       <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-950">
         <div>
           <h3 class="text-sm font-bold text-sky-400">ฐานข้อมูลกลางสายไฟและท่อร้อยสาย (ป้องกันซ้ำ & ซิงค์ Cloud)</h3>
@@ -1629,7 +1629,7 @@
             <button data-addwiredb="wireTypes" class="shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold">+</button>
             <button data-cancelwiredb="wireTypes" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold" title="ยกเลิกการแก้ไข">✕</button>
           </div>
-          <div id="listWireTypesDb" class="space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
+          <div id="listWireTypesDb" class="text-slate-200 space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
         </div>
         <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
           <div class="font-bold text-slate-200">ขนาดสาย (サイズ)</div>
@@ -1638,7 +1638,7 @@
             <button data-addwiredb="wireSizes" class="shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold">+</button>
             <button data-cancelwiredb="wireSizes" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold" title="ยกเลิกการแก้ไข">✕</button>
           </div>
-          <div id="listWireSizesDb" class="space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
+          <div id="listWireSizesDb" class="text-slate-200 space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
         </div>
         <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
           <div class="font-bold text-slate-200">ชนิดท่อ (管種)</div>
@@ -1647,7 +1647,7 @@
             <button data-addwiredb="conduitTypes" class="shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold">+</button>
             <button data-cancelwiredb="conduitTypes" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold" title="ยกเลิกการแก้ไข">✕</button>
           </div>
-          <div id="listConduitTypesDb" class="space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
+          <div id="listConduitTypesDb" class="text-slate-200 space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
         </div>
       </div>
     </div>
@@ -1669,7 +1669,7 @@
 
   <!-- 8. HIROISHO TABLE & EXPORT MODAL -->
   <div id="modalHiroisho" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-slate-200">
       <div class="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950">
         <div class="flex items-center gap-3">
           <h3 class="text-sm font-bold text-emerald-400 flex items-center gap-1.5"><i data-lucide="clipboard-list" class="w-4 h-4"></i> ตารางสรุปงานถอดแบบ (拾い書)</h3>
@@ -1681,7 +1681,7 @@
           </select>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button id="btnExportExcelHiroisho" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5">
+          <button id="btnExportExcelHiroisho" class="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5">
             <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export Excel (.xlsx)
           </button>
           <button id="btnExportNonFlattenPdf" title="แยกไฟล์ PDF ตามเลขหน้า ตั้งชื่อไฟล์เป็นเลขหน้าให้อัตโนมัติ" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5">
@@ -1708,7 +1708,7 @@
                   <th class="py-2 px-2.5 text-right">รวม (個)</th>
                 </tr>
               </thead>
-              <tbody id="hiroishoCountTableBody" class="divide-y divide-slate-800"></tbody>
+              <tbody id="hiroishoCountTableBody" class="divide-y divide-slate-800 text-slate-200"></tbody>
             </table>
           </div>
         </div>
@@ -1733,7 +1733,7 @@
                   <th class="py-2 px-2 text-right">箇所</th>
                 </tr>
               </thead>
-              <tbody id="hiroishoWireTableBody" class="divide-y divide-slate-800"></tbody>
+              <tbody id="hiroishoWireTableBody" class="divide-y divide-slate-800 text-slate-200"></tbody>
             </table>
           </div>
         </div>
@@ -1755,7 +1755,7 @@
                   <th class="py-2 px-2.5">ข้อต่อราง (継手・数量)</th>
                 </tr>
               </thead>
-              <tbody id="hiroishoRackTableBody" class="divide-y divide-slate-800"></tbody>
+              <tbody id="hiroishoRackTableBody" class="divide-y divide-slate-800 text-slate-200"></tbody>
             </table>
           </div>
         </div>
@@ -1765,7 +1765,7 @@
 
   <!-- 8B. CABLE RACK & FITTINGS MASTER DATABASE MODAL -->
   <div id="modalRackMasterDb" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden text-slate-200">
       <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-950">
         <div>
           <h3 class="text-sm font-bold text-orange-400">ฐานข้อมูลกลางรางเดินสายไฟ (ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ = CR/RW) และข้อต่อราง</h3>
@@ -1793,7 +1793,7 @@
             <button id="btnCancelEditRackSpec" type="button" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold">✕</button>
             <button id="btnSaveRackSpecDb" data-addrackdb="rackSpecs" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
           </div>
-          <div id="listRackSpecsDb" class="space-y-1 max-h-56 overflow-y-auto font-gothic"></div>
+          <div id="listRackSpecsDb" class="text-slate-200 space-y-1 max-h-56 overflow-y-auto font-gothic"></div>
         </div>
         <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
           <div class="font-bold text-slate-200">ข้อต่อราง / ฟิตติ้ง (継手・ﾌｨｯﾃｨﾝｸﾞ)</div>
@@ -1802,7 +1802,7 @@
             <button id="btnCancelEditRackFitting" type="button" class="hidden shrink-0 px-2 py-1 rounded bg-slate-700 text-slate-200 font-bold">✕</button>
             <button id="btnSaveRackFittingDb" data-addrackdb="rackFittings" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
           </div>
-          <div id="listRackFittingsDb" class="space-y-1 max-h-56 overflow-y-auto font-gothic"></div>
+          <div id="listRackFittingsDb" class="text-slate-200 space-y-1 max-h-56 overflow-y-auto font-gothic"></div>
         </div>
       </div>
     </div>
@@ -1926,6 +1926,6 @@
   <div id="toastNotification" class="hidden fixed top-14 right-4 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-white shadow-2xl"></div>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261216s26"></script>
+  <script type="module" src="script.js?v=20261216s28"></script>
 </body>
 </html>

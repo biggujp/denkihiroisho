@@ -1452,3 +1452,55 @@ body.mobile-sheet-open { overscroll-behavior: none; }
 }
 #toolShelf { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 #toolShelf::-webkit-scrollbar { height: 0; }
+
+/* ---- US-33: AI assistant as a floating, draggable chat window -------- *
+ * Out of the layout flow: opening it never squeezes #canvasWorkspace.
+ * Sits above the workspace and tray (z 40) but under every modal (z 50).
+ * Position (left/top) is written inline by script.js; the 8px viewport
+ * clamp keeps every edge on screen at 390-1920px. Width never exceeds
+ * the viewport minus the two 8px gutters, so the head bar stays reachable.
+ * -------------------------------------------------------------------- */
+#aiChatDrawer.ai-float {
+  position: fixed;
+  left: 8px;
+  top: 8px;
+  z-index: 40;
+  width: min(380px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  max-height: min(560px, calc(100dvh - 16px));
+  overflow: hidden;
+}
+#aiChatDrawer.ai-float.flex { display: flex; }
+@media (max-width: 639.98px) {
+  #aiChatDrawer.ai-float {
+    width: min(360px, calc(100vw - 16px));
+    max-height: min(560px, calc(100dvh - 16px));
+  }
+}
+#aiChatDrawer.ai-float > :first-child { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+#aiChatDrawer.ai-float.dragging > :first-child,
+#aiChatDrawer.ai-float.is-dragging > :first-child { cursor: grabbing; }
+#aiChatDrawer.ai-float > :first-child button,
+#aiChatDrawer.ai-float > :first-child select,
+#aiChatDrawer.ai-float > :first-child input { cursor: pointer; touch-action: auto; }
+/* Tiny grip mark on the right of the title: the affordance that the window
+   can be dragged (it follows the header, it is not a control). */
+#aiChatDrawer.ai-float > :first-child > div:first-child::after {
+  content: "";
+  width: 10px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin-left: 2px;
+  opacity: .55;
+  background: radial-gradient(circle, #c4b5fd 1px, transparent 1.5px) 0 0 / 5px 5px;
+}
+#aiChatDrawer.ai-float.dragging { box-shadow: 0 24px 60px rgba(2, 6, 23, .65); will-change: left, top; }
+/* The floating AI window always rides above the tray, on every width:
+   - phones: the collapsed tray strip sits at z 44;
+   - 640-1279px: the expanded overlay tray sits at z 45.
+   Modals stay above (z 50). Keeping the AI window underneath the tray
+   made half of it unreachable while the tray was open (PM review). */
+@media (max-width: 1279px) {
+  #aiChatDrawer.ai-float { z-index: 46; }
+}

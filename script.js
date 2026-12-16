@@ -540,7 +540,7 @@ function deleteDbValue(field, value) {
 }
 function rowHtml(field, value) {
   return `<div class="flex items-center justify-between gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-800">
-    <span class="truncate">${escapeHtml(value)}</span>
+    <span class="truncate text-slate-200">${escapeHtml(value)}</span>
     <span class="flex items-center gap-1 shrink-0">
       <button type="button" class="text-sky-400 hover:text-sky-300" data-db-edit="${field}" data-db-value="${escapeHtml(value)}" title="แก้ไข">✏️</button>
       <button type="button" class="text-rose-400 hover:text-rose-300" data-db-del="${field}" data-db-value="${escapeHtml(value)}" title="ลบ">✕</button>
@@ -562,7 +562,7 @@ function renderDbLists() {
     const values = state.masterDb[field] || [];
     el.innerHTML = values.length
       ? values.map(v => rowHtml(field, v)).join("")
-      : `<div class="text-[11px] text-slate-500 italic px-1">ยังไม่มีข้อมูล</div>`;
+      : `<div class="text-[11px] text-slate-400 italic px-1">ยังไม่มีข้อมูล</div>`;
     el.querySelectorAll("[data-db-edit]").forEach(btn => {
       btn.addEventListener("click", () => startEditDbValue(field, btn.dataset.dbValue));
     });
@@ -793,10 +793,10 @@ function renderAreaLists() {
     if (!el) return;
     el.innerHTML = values.length
       ? values.map(v => `<div class="flex items-center justify-between gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-800">
-          <span class="truncate">${escapeHtml(v)}</span>
+          <span class="truncate text-slate-200">${escapeHtml(v)}</span>
           <button type="button" class="shrink-0 text-rose-400 hover:text-rose-300" data-area-del="${field}" data-area-value="${escapeHtml(v)}">✕</button>
         </div>`).join("")
-      : `<div class="text-[10px] text-slate-500 italic">${placeholder}</div>`;
+      : `<div class="text-[10px] text-slate-400 italic">${placeholder}</div>`;
     el.querySelectorAll("[data-area-del]").forEach(btn => {
       btn.addEventListener("click", () => removeAreaValue(field, btn.dataset.areaValue));
     });
@@ -855,7 +855,7 @@ function renderSavedProjects() {
   if (!body) return;
   const list = readJSON("hiroisho_saved_projects", []);
   if (!list.length) {
-    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">ยังไม่มีโครงการที่บันทึกไว้</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">ยังไม่มีโครงการที่บันทึกไว้</td></tr>`;
     return;
   }
   body.innerHTML = list.map(p => `
@@ -5288,7 +5288,8 @@ function bindKeyboard() {
       else if (state.selectedAnnotId) { state.selectedAnnotId = null; syncAnnotPanelToSelection(); drawOverlay(); }
       if (state.ai.mode) { state.ai.mode = null; closeAiBar(); }
       // Escape also leaves the measurement mode, so drop the crosshair with it.
-      syncCrosshair();
+      // When Esc is pressed inside count/wire/riser/rack, switch to select tool immediately
+      if (state.tool !== "select") setTool("select");
       drawOverlay();
     }
     if (key === "Enter" && state.draft) { e.preventDefault(); finishDraft(); }
@@ -5733,7 +5734,7 @@ function renderHiroishoTable() {
   const countBody = $("hiroishoCountTableBody");
   if (countBody) {
     if (!data.counts.length) {
-      countBody.innerHTML = `<tr><td colspan="7" class="py-5 text-center text-slate-500">ยังไม่มีรายการนับอุปกรณ์</td></tr>`;
+      countBody.innerHTML = `<tr><td colspan="7" class="py-5 text-center text-slate-400">ยังไม่มีรายการนับอุปกรณ์</td></tr>`;
     } else {
       countBody.innerHTML = data.counts.map(r => `
         <tr class="hover:bg-slate-800/40">
@@ -5750,7 +5751,7 @@ function renderHiroishoTable() {
   const wireBody = $("hiroishoWireTableBody");
   if (wireBody) {
     if (!data.wires.length) {
-      wireBody.innerHTML = `<tr><td colspan="11" class="py-5 text-center text-slate-500">ยังไม่มีรายการเดินสาย/ท่อ</td></tr>`;
+      wireBody.innerHTML = `<tr><td colspan="11" class="py-5 text-center text-slate-400">ยังไม่มีรายการเดินสาย/ท่อ</td></tr>`;
     } else {
       wireBody.innerHTML = data.wires.map(r => `
         <tr class="hover:bg-slate-800/40">
@@ -5772,7 +5773,7 @@ function renderHiroishoTable() {
   const rackBody = $("hiroishoRackTableBody");
   if (rackBody) {
     if (!data.racks.length) {
-      rackBody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-slate-500">ยังไม่มีรายการราง CR/RW</td></tr>`;
+      rackBody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-slate-400">ยังไม่มีรายการราง CR/RW</td></tr>`;
     } else {
       rackBody.innerHTML = data.racks.map(r => {
         const fit = [...r.fittings.entries()].map(([k, v]) => `${k}x${v}`).join(", ");
@@ -7715,6 +7716,11 @@ function bindShellUI() {
   $("btnTrayCollapse")?.addEventListener("click", () => setTrayExpanded(false));
   $("btnTrayClose")?.addEventListener("click", () => setTrayExpanded(false));
   $("trayScrim")?.addEventListener("click", () => setTrayExpanded(false));
+  // The collapsed icon rail has no expand button of its own on narrow
+  // screens: tapping the rail (not its icons) opens the tray again.
+  $("rightSidebar")?.addEventListener("click", (e) => {
+    if (!trayExpanded() && (e.target === e.currentTarget)) setTrayExpanded(true);
+  });
   // Accordion heads.
   document.querySelectorAll("[data-tray-toggle]").forEach((btn) => {
     btn.addEventListener("click", () => toggleTraySection(btn.dataset.trayToggle));
@@ -7957,13 +7963,169 @@ function bindUI() {
   document.querySelectorAll(".tool-btn").forEach(b => {
     b.addEventListener("click", () => setTool(b.dataset.tool));
   });
+  // US-33: the AI assistant is a floating chat window. Opening it puts it at
+  // the bottom-right (or its last dragged position), never resizes the
+  // workspace and never folds the tray - it simply sits above the canvas.
   $("btnOpenAiAssistant")?.addEventListener("click", () => {
     const drawer = $("aiChatDrawer");
-    drawer?.classList.remove("hidden");
-    drawer?.classList.add("flex");
-    // US-30: give the AI drawer the room by folding the tray to its icon rail.
-    if (typeof setTrayExpanded === "function") setTrayExpanded(false);
+    if (!drawer) return;
+    drawer.classList.remove("hidden");
+    drawer.classList.add("flex");
+    aiFloatPlace(drawer, true);
+    // The chat list grows with messages (or the API panel opens), so the
+    // window can get taller than when it was placed. Re-clamp once it has
+    // laid out, so the bottom never slides off a small screen.
+    requestAnimationFrame(() => {
+      if (drawer.classList.contains("hidden")) return;
+      const r = drawer.getBoundingClientRect();
+      const c = aiFloatClamp(drawer, r.left, r.top);
+      if (c.x !== Math.round(r.left) || c.y !== Math.round(r.top)) aiFloatApply(drawer, c.x, c.y);
+    });
   });
+  // ---- US-33 floating AI chat window ----------------------------------
+  // Drag by the header bar only (mouse / touch / pen via Pointer Events with
+  // pointer capture). Clamped to the viewport with >= 8px on every edge, on
+  // drag, on open and on window resize. Last position lives in
+  // localStorage (hiroisho_ai_panel_pos); if it is off-screen (smaller
+  // viewport, rotated, zoomed) it is reset to the default bottom-right.
+  const AI_POS_KEY = "hiroisho_ai_panel_pos";
+  const aiFloatClamp = (drawer, x, y) => {
+    const m = 8;
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const w = drawer.offsetWidth || Math.min(360, vw - 2 * m);
+    const h = drawer.offsetHeight || Math.min(560, vh - 2 * m);
+    return {
+      x: Math.round(Math.min(Math.max(m, x), Math.max(m, vw - w - m))),
+      y: Math.round(Math.min(Math.max(m, y), Math.max(m, vh - h - m)))
+    };
+  };
+  const aiFloatDefault = (drawer) => {
+    const m = 8;
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const w = drawer.offsetWidth || Math.min(360, vw - 2 * m);
+    const h = drawer.offsetHeight || Math.min(560, vh - 2 * m);
+    return { x: Math.max(m, vw - w - m), y: Math.max(m, vh - h - m) };
+  };
+  const aiFloatApply = (drawer, x, y) => {
+    drawer.style.left = x + "px";
+    drawer.style.top = y + "px";
+    drawer.style.right = "auto";
+    drawer.style.bottom = "auto";
+  };
+  const aiFloatRead = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(AI_POS_KEY) || "null");
+      if (raw && Number.isFinite(+raw.x) && Number.isFinite(+raw.y)) return { x: +raw.x, y: +raw.y };
+    } catch (err) { /* ignore corrupt value */ }
+    return null;
+  };
+  const aiFloatSave = (drawer) => {
+    const m = 8;
+    const walker = (x, y) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      if (x < m - 1 || y < m - 1 || x + drawer.offsetWidth > vw - m + 1 || y + drawer.offsetHeight > vh - m + 1) return null;
+      return { x: Math.round(x), y: Math.round(y) };
+    };
+    const p = walker(+drawer.style.left.replace("px", ""), +drawer.style.top.replace("px", ""));
+    try { localStorage.setItem(AI_POS_KEY, JSON.stringify(p)); } catch (err) { /* storage blocked */ }
+  };
+  // `allowSaved`: reopen should restore the last dragged spot, but if the
+  // viewport has shrunk so it no longer fits fully on screen, reset to the
+  // default bottom-right corner.
+  const aiFloatPlace = (drawer, allowSaved) => {
+    void drawer.offsetWidth; // force layout so the measured size is real
+    let pos = null;
+    if (allowSaved) {
+      const saved = aiFloatRead();
+      if (saved) {
+        const m = 8, vw = window.innerWidth, vh = window.innerHeight;
+        const w = drawer.offsetWidth, h = drawer.offsetHeight;
+        const fits = saved.x >= m - 1 && saved.y >= m - 1 && saved.x + w <= vw - m + 1 && saved.y + h <= vh - m + 1;
+        pos = fits ? { x: saved.x, y: saved.y } : null;
+        if (!fits) { try { localStorage.removeItem(AI_POS_KEY); } catch (err) {} }
+      }
+    }
+    if (!pos) {
+      // keep the last position if it is still reachable, otherwise bottom-right
+      const cur = drawer.style.left ? { x: parseFloat(drawer.style.left), y: parseFloat(drawer.style.top) } : null;
+      pos = cur && Number.isFinite(cur.x) && Number.isFinite(cur.y) ? cur : aiFloatDefault(drawer);
+    }
+    const c = aiFloatClamp(drawer, pos.x, pos.y);
+    aiFloatApply(drawer, c.x, c.y);
+  };
+  const aiFloatInit = (drawer) => {
+    if (!drawer || drawer.dataset.aiFloatInit) return;
+    drawer.dataset.aiFloatInit = "1";
+    const head = drawer.firstElementChild;
+    if (!head) return;
+    let drag = null;
+    head.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (e.target.closest("button, select, input, textarea, a, label")) return; // buttons keep working
+      const r = drawer.getBoundingClientRect();
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false };
+      try { head.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    head.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      if (!drag.moved) {
+        if (Math.abs(dx) + Math.abs(dy) < 3) return; // ignore jitter, let taps pass
+        drag.moved = true;
+        drawer.classList.add("dragging");
+      }
+      const c = aiFloatClamp(drawer, drag.ox + dx, drag.oy + dy);
+      aiFloatApply(drawer, c.x, c.y);
+      drawer.dataset.aiPos = `${c.x},${c.y}`;
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      try { head.releasePointerCapture(e.pointerId); } catch (err) {}
+      const moved = drag.moved;
+      drag = null;
+      drawer.classList.remove("dragging");
+      if (moved) aiFloatSave(drawer);
+    };
+    head.addEventListener("pointerup", end);
+    head.addEventListener("pointercancel", end);
+    head.addEventListener("lostpointercapture", (e) => { if (drag && e.pointerId === drag.id) end(e); });
+  };
+  const aiChatDrawerEl = $("aiChatDrawer");
+  if (aiChatDrawerEl) {
+    aiFloatInit(aiChatDrawerEl);
+    // Keep the whole window on screen when its height changes: new chat
+    // bubbles, the API settings panel opening, attachments bar.
+    const aiKeepOnScreen = () => {
+      if (aiChatDrawerEl.classList.contains("hidden")) return;
+      const r = aiChatDrawerEl.getBoundingClientRect();
+      const c = aiFloatClamp(aiChatDrawerEl, r.left, r.top);
+      if (c.x !== Math.round(r.left) || c.y !== Math.round(r.top)) aiFloatApply(aiChatDrawerEl, c.x, c.y);
+    };
+    if (typeof ResizeObserver === "function") {
+      try { new ResizeObserver(aiKeepOnScreen).observe(aiChatDrawerEl); } catch (err) {}
+    }
+    window.addEventListener("resize", () => {
+      if (aiChatDrawerEl.classList.contains("hidden")) return;
+      const r = aiChatDrawerEl.getBoundingClientRect();
+      const c = aiFloatClamp(aiChatDrawerEl, r.left, r.top);
+      aiFloatApply(aiChatDrawerEl, c.x, c.y);
+      if (aiChatDrawerEl.dataset.aiPos) {
+        // window shrank: the saved spot may no longer be fully on screen
+        const vw = window.innerWidth, vh = window.innerHeight;
+        if (c.x + aiChatDrawerEl.offsetWidth > vw - 7 || c.y + aiChatDrawerEl.offsetHeight > vh - 7) {
+          try { localStorage.removeItem(AI_POS_KEY); } catch (err) {}
+          aiChatDrawerEl.dataset.aiPos = "";
+        } else {
+          aiChatDrawerEl.dataset.aiPos = `${c.x},${c.y}`;
+        }
+      }
+    });
+  }
+
   $("btnOpenHiroisho")?.addEventListener("click", openHiroisho);
   $("btnOpenCollab")?.addEventListener("click", async () => {
     renderCollabUI();
@@ -8194,7 +8356,13 @@ function bindUI() {
   });
 
   // AI
-  $("btnCloseAiChatDrawer")?.addEventListener("click", () => $("aiChatDrawer")?.classList.add("hidden"));
+  $("btnCloseAiChatDrawer")?.addEventListener("click", () => {
+    const drawer = $("aiChatDrawer");
+    if (!drawer) return;
+    if (drawer.dataset.aiPos) aiFloatSave(drawer);
+    drawer.classList.add("hidden");
+    drawer.classList.remove("flex");
+  });
   $("btnToggleAiApiSettings")?.addEventListener("click", () => {
     $("aiApiSettingsPanel")?.classList.toggle("hidden");
     toggleAiCustomEndpoint();
