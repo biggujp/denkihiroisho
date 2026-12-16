@@ -551,8 +551,7 @@ body.app-shell {
 /* Under 1280px the rarely used controls fold behind "เพิ่มเติม ▾" so the
    shelf keeps exactly one row. */
 @media (max-width: 1279px) {
-  #shelfUtility { display: none; }
-  #toolShelf.shelf-expanded #shelfUtility {
+  #toolShelf #shelfUtility {
     display: flex;
     position: absolute;
     left: 8px;
@@ -565,8 +564,6 @@ body.app-shell {
     box-shadow: 0 8px 22px rgba(15, 23, 42, .16);
   }
 }
-#btnShelfMore { display: none; }
-@media (max-width: 1279px) { #btnShelfMore { display: inline-flex; } }
 
 /* ---- Left rail ---------------------------------------------------- */
 #leftRail {
@@ -717,6 +714,10 @@ body.rail-collapsed #railHandle { display: flex; }
   border-color: var(--ws-border) !important;
   color: #B45309 !important;
 }
+/* US-35: the riser hint is an amber callout; on the light bar its dark-theme
+   colour left it unreadable, so it gets the documented amber-on-cream pair. */
+#wireTouchFloatingBar .text-amber-300 { color: #92400E !important; }
+#wireTouchFloatingBar .text-amber-200 { color: #78350F !important; }
 #wireTouchFloatingBar .bg-slate-800,
 #wireTouchFloatingBar .bg-slate-900,
 #wireTouchFloatingBar .bg-slate-950 {
@@ -978,6 +979,11 @@ body.rail-collapsed #railHandle { display: flex; }
 }
 #rightSidebar #selectedItemInspector .text-amber-300,
 #rightSidebar #selectedItemInspector .text-amber-200 { color: #92400E !important; }
+/* US-35: the inspector's small heading was still painted emerald-300 (a dark
+   theme colour) on the light inspector card, giving 1.47:1. Same role, so it
+   takes the same dark amber as the other labels there. */
+#rightSidebar #selectedItemInspector .text-emerald-300 { color: #92400E !important; }
+#rightSidebar #selectedItemInspector .text-emerald-200 { color: #92400E !important; }
 #rightSidebar #selectedItemInspector .border-amber-500\/25 { border-color: #FDE68A !important; }
 /* US-28 layer panel, re-coloured for the light chrome. */
 #rightSidebar .layer-group {
@@ -1034,6 +1040,36 @@ body.rail-collapsed #railHandle { display: flex; }
     z-index: 44;
   }
 }
+/* US-34: the riser bar must stay usable while the tray is open. z-30 lost to
+   the overlay tray (z-index 45), so its ↓ button, length box and "บันทึกแนว
+   ดิ่ง" button became dead clicks at 390 px and 1018 px. The bar is a modal
+   drawing control (its buttons are the only way into riser mode), so it goes
+   above both the tray and the scrim, and on small screens it is pulled left of
+   the 320px tray so nothing hides underneath it. */
+#wireTouchFloatingBar {
+  z-index: 60 !important;
+  /* The bar is a flex column of variable height (riser mode adds a hint and a
+     second button row); without this its own height capped the content and the
+     "บันทึกแนวดิ่ง" button was cut in half at every width. */
+  height: auto !important;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+}
+@media (max-width: 1279px) {
+  body.tray-open-overlay #wireTouchFloatingBar,
+  body:has(#rightSidebar.is-overlay:not(.is-collapsed)) #wireTouchFloatingBar {
+    left: 8px !important;
+    right: 332px;
+    max-width: calc(100vw - 344px);
+  }
+}
+@media (max-width: 639px) {
+  body.tray-open-overlay #wireTouchFloatingBar {
+    right: 8px;
+    max-width: calc(100vw - 16px);
+  }
+}
+
 /* The dim only exists behind the tablet/phone overlay tray. With an expanded
    inline tray on desktop it must stay fully invisible: a faint one dimmed the
    whole drawing (PM review). */
@@ -1093,7 +1129,6 @@ body.rail-collapsed #railHandle { display: flex; }
   #leftRail, .rail-handle { display: none !important; }
   #toolShelf #shelfAnnotTools,
   #toolShelf #shelfUtility,
-  #toolShelf #btnShelfMore,
   #toolShelf .shelf-sep { display: none !important; }
   #toolShelf { height: 40px; min-height: 40px; justify-content: flex-end; }
   #toolShelf .mobile-only { display: inline-flex; }
@@ -1275,7 +1310,21 @@ body.mobile-sheet-open { overscroll-behavior: none; }
 /* App bar: one row, always. */
 #appBar { flex-wrap: nowrap !important; }
 #appBar > div { flex-wrap: nowrap !important; min-width: 0; }
-#appBar #headerRightCluster { margin-left: auto; }
+#appBar #headerRightCluster { margin-left: auto; min-width: 0; }
+/* Phone: the bar is a single 44px row on a 390px screen, so the project name
+   and the system switcher must give way instead of wrapping. Before this the
+   right cluster (undo/redo, 拾い書, tray, ⋯) started at x=236 while the left
+   cluster still ran to x=281, which pushed the ⋯ button to 414 and left the
+   whole document 24px sideways-scrollable on a 390px phone (US-30/US-33 AC4). */
+@media (max-width: 639px) {
+  #appBar { gap: 4px; padding-left: 6px !important; padding-right: 6px !important; }
+  #appBar #headerRightCluster { flex: none; gap: 4px; }
+  #appBar #headerProjectName { max-width: 62px !important; }
+  #appBar #systemSwitcherGroup { min-width: 0; max-width: 88px; }
+  #appBar #selectActiveSystem { min-width: 0; max-width: 62px !important; }
+  #appBar #btnManageSystems { display: none; }
+  #appBar #btnToggleLeftSidebar { display: none; }
+}
 #appBar #headerMoreMenu { top: calc(100% + 4px); }
 
 /* Labels shrink to icons before anything is allowed to overflow. */
@@ -1504,3 +1553,20 @@ body.mobile-sheet-open { overscroll-behavior: none; }
 @media (max-width: 1279px) {
   #aiChatDrawer.ai-float { z-index: 46; }
 }
+
+/* ---- US-35: page-item rows must not be dark-on-dark --------------- *
+ * The tray runs on a light theme (--ws-text #1F2937) and nothing remapped
+ * the row's bg-slate-900/70, so every label in #pageItemsList measured
+ * 2.21:1. Rows now take the tray surface, which is what the text colour
+ * was written for; the selected row keeps its amber tint on a light ground.
+ * ------------------------------------------------------------------ */
+#rightSidebar #pageItemsList .page-item-row {
+  background-color: var(--ws-panel-bg, #FFFFFF) !important;
+  border-color: var(--ws-border, #E2E8F0) !important;
+}
+#rightSidebar #pageItemsList .page-item-row:hover { background-color: var(--ws-hover-bg, #F1F5F9) !important; }
+#rightSidebar #pageItemsList .page-item-row[class*="border-amber-500"] {
+  background-color: #FFFBEB !important;
+  border-color: #F59E0B !important;
+}
+#rightSidebar #pageItemsList .page-item-row .text-amber-100 { color: #B45309 !important; }

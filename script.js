@@ -222,6 +222,19 @@ function readLayers() {
 const PEN_TO_PX = {
   0.1: 2, 0.3: 5, 0.5: 9, 0.7: 13, 1.0: PEN_SIZE_PX
 };
+// US-44: one validation point for count-marker shapes. Anything missing or
+// not in the known set becomes a circle; valid stored shapes are preserved.
+const COUNT_SHAPES = new Set(["circle", "square", "rect", "triangle", "hexagon", "octagon", "star"]);
+function normalizeCountShape(shape) {
+  return COUNT_SHAPES.has(shape) ? shape : "circle";
+}
+function normalizeCountItemShapes(items) {
+  if (!Array.isArray(items)) return items;
+  for (const item of items) {
+    if (item?.type === "count") item.shape = normalizeCountShape(item.shape);
+  }
+  return items;
+}
 const state = {
   tool: "select",
   selectedId: null,
@@ -229,6 +242,10 @@ const state = {
   crosshairShown: false,
   ctxMenuOpen: false,
   selectedColor: "#ef4444",
+  // US-34: the vertical-run direction and length are real UI state now. They
+  // used to live only in the buttons, so placeRiser() always fell back to ↑
+  // and the length box was never reachable.
+  riserDir: "↑",
   favoriteColors: readJSON("hiroisho_fav_colors", ["#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
   // Visibility is one object with seven independent layers. Older builds kept
   // three shared flags, so the old values seed the new keys once; after that
@@ -246,7 +263,7 @@ const state = {
   // Live move/resize/rotate gesture, and the inline text editor box.
   annotEdit: null,
   annotInline: null,
-  countShape: localStorage.getItem("hiroisho_marker_shape") || "circle",
+  countShape: normalizeCountShape(localStorage.getItem("hiroisho_marker_shape")),
   // Pen sizes are the drawing-office way of saying "how heavy is this line".
   // A stored pixel size still wins, so an existing setup keeps its look.
   markerSize: Number(localStorage.getItem("hiroisho_marker_size")) || PEN_TO_PX[DEFAULT_PEN] || 9,
@@ -254,6 +271,8 @@ const state = {
   // US-29: opacity of the white plate painted behind every tag label only.
   // Stored per project too (project.tagPlateAlpha wins when present).
   tagPlateAlpha: readTagPlateAlpha(),
+  // US-38: thickness for NEW horizontal wires; remembered across projects.
+  wireWidthMm: readWireWidthMm(),
   countPerClick: 1,
   inputMode: localStorage.getItem("hiroisho_input_mode") || "auto",
   lastPointerType: "mouse",
@@ -391,7 +410,7 @@ function loadCurrentProject() {
     state.project = { ...freshProject(), ...saved };
     state.project.areas = { buildings: [], floors: [], zones: [], ...(saved.areas || {}) };
     state.project.activeArea = { building: "", floor: "", zone: "", ...(saved.activeArea || {}) };
-    state.project.items = Array.isArray(saved.items) ? saved.items : [];
+    state.project.items = normalizeCountItemShapes(Array.isArray(saved.items) ? saved.items : []);
     state.project.pdfs = Array.isArray(saved.pdfs) ? saved.pdfs : [];
     state.project.annotations = Array.isArray(saved.annotations) ? saved.annotations : [];
   }
@@ -409,13 +428,49 @@ function currentCatalogItem() {
   if (!sel || !sel.value) return null;
   return state.masterDb.catalog.find(c => c.id === sel.value) || null;
 }
+/* ---- US-39: equipment catalog auto-order --------------------------- *
+ * One comparator, one sorter. Called after every add / edit / import /
+ * delete and before every render or CSV export, so the table, the filter
+ * dropdown and the file can never disagree. Sorting is in place on the
+ * same array and never drops, duplicates or re-ids an entry: a duplicated
+ * entry could only come from an insert path, and those paths are unchanged.
+ * ------------------------------------------------------------------ */
+function catalogText(v) {
+  return String(v ?? "").normalize("NFC");
+}
+function compareCatalogText(a, b) {
+  // Thai reads correctly under Intl with a Thai collator; Japanese categories
+  // (照明器具, 配管...) fall back to a plain code-unit order, which is the
+  // order the users already see for kana/kanji. Numeric-aware so 器具2 comes
+  // before 器具10, which a plain string compare gets wrong.
+  return catalogText(a).localeCompare(catalogText(b), "th", { numeric: true, sensitivity: "base" });
+}
+function compareCatalogEntry(a, b) {
+  return compareCatalogText(a.category, b.category)
+    || compareCatalogText(a.name, b.name)
+    || compareCatalogText(a.spec1, b.spec1)
+    || compareCatalogText(a.spec2, b.spec2)
+    || compareCatalogText(a.spec3, b.spec3)
+    // Last resort keeps the order stable for exact duplicates.
+    || compareCatalogText(a.id, b.id);
+}
+function sortCatalog() {
+  if (!Array.isArray(state.masterDb.catalog)) return;
+  state.masterDb.catalog.sort(compareCatalogEntry);
+}
+function sortedCatalogCategories() {
+  return [...new Set(state.masterDb.catalog.map(c => c.category).filter(Boolean))]
+    .sort((a, b) => compareCatalogText(a, b));
+}
+
 function refreshCatalogSelects() {
   const filter = $("selectCatalogCategoryFilter");
   const catSel = $("selectCountEquipment");
   if (!filter || !catSel) return;
+  sortCatalog();
   const prevFilter = filter.value;
   const prevItem = catSel.value;
-  const cats = [...new Set(state.masterDb.catalog.map(c => c.category).filter(Boolean))];
+  const cats = sortedCatalogCategories();
   filter.innerHTML = `<option value="">ทั้งหมด (All)</option>` +
     cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
   filter.value = cats.includes(prevFilter) ? prevFilter : "";
@@ -437,8 +492,9 @@ function refreshCatalogSelects() {
 function renderMasterCatalogTable() {
   const body = $("masterCatalogTableBody");
   if (!body) return;
+  sortCatalog();
   if (!state.masterDb.catalog.length) {
-    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">ยังไม่มีอุปกรณ์ในฐานข้อมูล</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-300">ยังไม่มีอุปกรณ์ในฐานข้อมูล</td></tr>`;
     return;
   }
   body.innerHTML = state.masterDb.catalog.map(c => `
@@ -682,11 +738,14 @@ function importCatalogCsv(file) {
       state.masterDb.catalog.push({ id: uid("cat"), category, name, spec1, spec2, spec3, updatedAt: Date.now() });
       added++;
     }
+    sortCatalog();
     saveMasterDb(); refreshMasterDbUI();
     showToast(`นำเข้าอุปกรณ์ ${added} รายการ`, added ? "success" : "warn");
   });
 }
 function exportCatalogCsv() {
+  // US-39: the file follows the same order as the table on screen.
+  sortCatalog();
   const rows = [["工種", "名称", "仕様1", "仕様2", "仕様3"]];
   for (const c of state.masterDb.catalog) rows.push([c.category, c.name, c.spec1, c.spec2, c.spec3]);
   downloadBlob(new Blob(["\ufeff" + rows.map(r => r.map(csvEscape).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }), "catalog.csv");
@@ -887,7 +946,7 @@ async function openSavedProject(id, dataOverride = null) {
   state.project = { ...freshProject(), ...JSON.parse(JSON.stringify(data)) };
   state.project.areas = { buildings: [], floors: [], zones: [], ...(state.project.areas || {}) };
   state.project.activeArea = { building: "", floor: "", zone: "", ...(state.project.activeArea || {}) };
-  state.project.items = Array.isArray(state.project.items) ? state.project.items : [];
+  state.project.items = normalizeCountItemShapes(Array.isArray(state.project.items) ? state.project.items : []);
   state.project.pdfs = Array.isArray(state.project.pdfs) ? state.project.pdfs : [];
   state.project.annotations = Array.isArray(state.project.annotations) ? state.project.annotations : [];
   // A project written before US-29 has no value: keep the stored one (80% default).
@@ -1611,9 +1670,16 @@ function isAnnotTool(tool = state.tool) {
 function annotType(tool = state.tool) {
   return String(tool || "").split(":")[1] || "";
 }
-// Markup that paints a translucent band over the sheet (highlight / underline /
-// strike). All three share one shape: a box, drawn differently.
+// Markup tools share a box drag and differ in what is painted inside it.
+// US-43: only highlight stays translucent; underline/strike are opaque lines.
 const MARKUP_TYPES = new Set(["highlight", "underline", "strike"]);
+function effectiveAnnotOpacity(a) {
+  if (!a || a.type === "highlight") return clamp(Number(a?.opacity ?? 0.35), 0.05, 1);
+  return 1;
+}
+function effectiveAnnotFillOpacity(a) {
+  return a?.fillOpacityUserSet ? clamp(Number(a.fillOpacity ?? 1), 0, 1) : 1;
+}
 const STAMP_KINDS = {
   approved: { label: "อนุมัติแล้ว", color: "#16a34a", mark: "✓" },
   rejected: { label: "ไม่อนุมัติ", color: "#dc2626", mark: "✗" },
@@ -1643,7 +1709,9 @@ function annotStyle() {
     pressure: s.pressure !== false,
     stampKind: STAMP_KINDS[s.stampKind] ? s.stampKind : "approved",
     stampShape: STAMP_SHAPES[s.stampShape] ? s.stampShape : "rect",
-    stampDate: s.stampDate !== false
+    stampDate: s.stampDate !== false,
+    fillOpacity: s.fillOpacityUserSet ? clamp(Number(s.fillOpacity ?? 1), 0, 1) : 1,
+    fillOpacityUserSet: !!s.fillOpacityUserSet
   };
 }
 function annotationsForPage(pdfId = state.project.activePdfId, page = annotationNumber()) {
@@ -1664,16 +1732,26 @@ function makeAnnotation(type, patch) {
     updatedAt: now,
     ...patch
   };
-  // Markup is a highlighter, not a pen: a solid red box would hide the very
-  // linework the user is pointing at. Unless they chose otherwise, markup gets
-  // a translucent yellow default.
-  if (MARKUP_TYPES.has(type)) {
+  // US-43: highlight is the only translucent annotation. A highlighter needs
+  // a translucent yellow default so it does not hide the linework beneath it;
+  // every other type is created fully opaque, regardless of saved style.
+  if (type === "highlight") {
     if (patch?.color === undefined && (!state.annotStyle?.color || state.annotStyle.color === "#ef4444")) {
       base.color = "#facc15";
     }
     if (patch?.opacity === undefined && (state.annotStyle?.opacity ?? 1) >= 0.9) {
       base.opacity = 0.35;
     }
+  } else {
+    base.opacity = 1;
+  }
+  if (type === "rect" || type === "ellipse") {
+    const fillUserSet = !!(patch?.fillOpacityUserSet || state.annotStyle?.fillOpacityUserSet);
+    const chosenFill = patch?.fillOpacityUserSet ? patch.fillOpacity
+      : state.annotStyle?.fillOpacityUserSet ? state.annotStyle.fillOpacity
+      : undefined;
+    base.fillOpacity = chosenFill === undefined ? 1 : clamp(Number(chosenFill), 0, 1);
+    base.fillOpacityUserSet = fillUserSet;
   }
   // A stamp carries its own colour from its kind, so approval reads green and
   // rejection red without the user touching a picker.
@@ -1917,6 +1995,7 @@ function annotFontString(a, sizePx) {
 }
 function drawAnnotation(ctx, a) {
   const color = a.color || "#ef4444";
+  const opacity = effectiveAnnotOpacity(a);
   ctx.save();
   // Rotate around the box centre. Only box-shaped marks carry a rotation, so
   // strokes keep their exact path and need no extra maths here.
@@ -1931,7 +2010,7 @@ function drawAnnotation(ctx, a) {
   // keep the line weight constant on screen, not scaled with the page
   const pxPerPage = Math.max(1, state.baseW || 1);
   const lw = (a.strokeWidth || 2) * (pxPerPage / Math.max(1, state.baseW || 1));
-  ctx.globalAlpha = a.opacity ?? 1;
+  ctx.globalAlpha = opacity;
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = a.strokeWidth || 2;
@@ -1970,10 +2049,10 @@ function drawAnnotation(ctx, a) {
     const x = Math.min(p.x, pb.x), y = Math.min(p.y, pb.y);
     const w = Math.abs(pb.x - p.x), h = Math.abs(pb.y - p.y);
     if (a.fill) {
-      ctx.globalAlpha = (a.opacity ?? 1) * (a.fillOpacity ?? 0.22);
+      ctx.globalAlpha = opacity * effectiveAnnotFillOpacity(a);
       ctx.fillStyle = a.fillColor || a.fill;
       ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = a.opacity ?? 1;
+      ctx.globalAlpha = opacity;
       ctx.fillStyle = color;
     }
     applyDash(ctx, a);
@@ -1987,7 +2066,7 @@ function drawAnnotation(ctx, a) {
     ctx.ellipse(cx, cy, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, Math.PI * 2);
     if (a.fill) {
       ctx.save();
-      ctx.globalAlpha = (a.opacity ?? 1) * (a.fillOpacity ?? 0.22);
+      ctx.globalAlpha = opacity * effectiveAnnotFillOpacity(a);
       ctx.fillStyle = a.fillColor || a.fill;
       ctx.fill();
       ctx.restore();
@@ -2006,11 +2085,11 @@ function drawAnnotation(ctx, a) {
     if (a.backdrop !== false) {
       let widest = 0;
       for (const ln of lines) widest = Math.max(widest, ctx.measureText(ln).width);
-      ctx.globalAlpha = 0.86;
+      ctx.globalAlpha = opacity;
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(p.x - 2, p.y - 2, widest + 4, lh * lines.length + 4);
       ctx.fillStyle = color;
-      ctx.globalAlpha = a.opacity ?? 1;
+      ctx.globalAlpha = opacity;
     }
     lines.forEach((ln, i) => {
       const ly = p.y + i * lh;
@@ -2143,22 +2222,21 @@ function drawFreehand(ctx, a) {
   }
 }
 // Highlight / underline / strike share a box drag and differ only in what is
-// painted inside it. All three are translucent so the underlying linework
-// stays readable, which is the whole point of markup on a drawing.
+// painted inside it. US-43: highlight keeps its translucent fill; underline
+// and strike are single opaque strokes in the selected colour, with no band.
 function drawMarkup(ctx, a) {
   const p = toBase(a.x, a.y), pb = toBase(a.x + a.w, a.y + a.h);
   const x = Math.min(p.x, pb.x), y = Math.min(p.y, pb.y);
   const w = Math.abs(pb.x - p.x), h = Math.abs(pb.y - p.y);
-  const alpha = a.opacity ?? 0.35;
   const color = a.color || "#facc15";
   ctx.save();
   if (a.type === "highlight") {
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = effectiveAnnotOpacity(a);
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);
   } else {
     // a line across the middle (strike) or along the top of the box (underline)
-    ctx.globalAlpha = Math.max(0.6, alpha);
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = color;
     ctx.lineWidth = Math.max(1.5, (a.strokeWidth || 2) * 0.9);
     ctx.beginPath();
@@ -2170,9 +2248,6 @@ function drawMarkup(ctx, a) {
       ctx.lineTo(x + w, y + h / 2);
     }
     ctx.stroke();
-    ctx.globalAlpha = alpha * 0.5;
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, w, h);
   }
   ctx.restore();
 }
@@ -2253,10 +2328,14 @@ function normalizeImportedAnnotation(item, errors) {
     fontSize: clamp(num(item.fontSize, 14), 6, 96),
     strokeWidth: clamp(num(item.strokeWidth, 2), 0.5, 20),
     fontFamily: String(item.fontFamily || "'Noto Sans Thai', Inter, sans-serif"),
-    opacity: clamp(num(item.opacity, 1), 0.05, 1),
+    opacity: type === "highlight" ? clamp(num(item.opacity, 0.35), 0.05, 1) : 1,
     createdAt: num(item.createdAt, Date.now()),
     updatedAt: Date.now()
   };
+  if (type === "rect" || type === "ellipse") {
+    base.fillOpacity = item.fillOpacityUserSet ? clamp(num(item.fillOpacity, 1), 0, 1) : 1;
+    base.fillOpacityUserSet = !!item.fillOpacityUserSet;
+  }
   if (type === "text") {
     const at = pt(item);
     if (!at || !String(item.text || "").length) { errors.push("ข้อความขาดตำแหน่งหรือเนื้อหา"); return null; }
@@ -2362,15 +2441,16 @@ function drawStamp(ctx, a) {
   const x = Math.min(p.x, pb.x), y = Math.min(p.y, pb.y);
   const color = a.color || kind.color;
   const shape = a.stampShape || "rect";
+  const opacity = effectiveAnnotOpacity(a);
   ctx.save();
-  ctx.globalAlpha = a.opacity ?? 1;
+  ctx.globalAlpha = opacity;
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = Math.max(1.5, (a.strokeWidth || 2));
   // translucent plate so the text under the stamp is still partly readable
   const plate = () => {
     ctx.save();
-    ctx.globalAlpha = (a.opacity ?? 1) * 0.10;
+    ctx.globalAlpha = opacity * 0.10;
     ctx.fill();
     ctx.restore();
   };
@@ -2634,24 +2714,38 @@ function drawComments(ctx, reg, opts = {}) {
     ctx.textAlign = "left";
     const label = c.body || c.subtype;
     const text = label.length > 46 ? label.slice(0, 45) + "…" : label;
-    // Draw a small paper-white tag so the remark stays readable on top of a
-    // busy drawing, instead of red text that disappears into the linework.
+    // US-37: a remark is a tag like any other, so its text follows the same
+    // plate rule. The old paper-white box with the amber border was a second,
+    // hard-coded background that ignored ความโปร่งแสงพื้นหลังป้าย, which meant
+    // setting 0% still left a white panel on every remark. Now the label is
+    // drawn by the shared tag painter: plate at tagPlateAlpha, halo at 0%, and
+    // the remark keeps its own amber ring on the marker dot for identification.
     const size = tagSizePx();
-    ctx.font = `400 ${size}px 'Noto Sans JP', Inter, 'Noto Sans Thai', sans-serif`;
-    const tw = ctx.measureText(text).width;
-    const padX = 5, tagH = size + 6;
-    const tx = p.x + r + 5, ty = p.y - tagH / 2;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(tx, ty, tw + padX * 2, tagH, 3);
-    else ctx.rect(tx, ty, tw + padX * 2, tagH);
-    ctx.fillStyle = "rgba(255,247,237,0.95)";
-    ctx.fill();
-    ctx.strokeStyle = "#d97706";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = "#7c2d12";
+    ctx.font = tagFont(size);
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
+    const tw = ctx.measureText(text).width;
+    const padX = 5;
+    const plateAlpha = tagPlateAlpha();
+    const tx = p.x + r + 5, ty = p.y - (size + 6) / 2;
+    if (tw > 0 && plateAlpha > 0) {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(tx, ty, tw + padX * 2, size + 6, 3);
+      else ctx.rect(tx, ty, tw + padX * 2, size + 6);
+      ctx.fillStyle = `rgba(255,255,255,${plateAlpha})`;
+      ctx.fill();
+    }
+    if (plateAlpha <= 0) {
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.lineWidth = Math.max(1.2, size * 0.16);
+      ctx.strokeStyle = "rgba(255,255,255,0.82)";
+      ctx.strokeText(text, tx + padX, p.y + 0.5);
+    }
+    ctx.font = tagFont(size);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = REMARK_TAG_COLOR;
     ctx.fillText(text, tx + padX, p.y + 0.5);
     ctx.textAlign = "left";
   }
@@ -2675,6 +2769,10 @@ const RACK_WEIGHT = 2;
 // 2x2 block, so the dot radius has a floor even though the line does not.
 const ENDPOINT_RADIUS_MIN_PT = 1.2;
 const ENDPOINT_RADIUS_PT = PEN_TIP_PT * 0.75;
+// US-37: remark tags used to be brown text on a paper-white plate. The plate is
+// gone (it is a tag, so it follows tagPlateAlpha), and the text keeps the old
+// readable brown so a remark still reads differently from a count tag.
+const REMARK_TAG_COLOR = "#7c2d12";
 function penScale() {
   // Marker and tag sizes still follow the pen slider: they are symbols, not
   // line weights, and the user needs them big enough to see and to tap.
@@ -2705,8 +2803,58 @@ function strokeWidthFor(item) {
   // A real width in points, independent of the pen slider: a wire is a 0.5 mm
   // pen line and a rack is drawn twice as heavy. Multiplying by penScale here
   // is what used to let the marker slider fatten every line on the sheet.
-  const base = item && item.type === "rack" ? PEN_TIP_PT * RACK_WEIGHT : PEN_TIP_PT;
-  return clamp(base, 0.25, 12);
+  //
+  // US-38: a horizontal wire may carry its own thickness (item.lineWidthPt),
+  // frozen when it was placed, so changing the setting later never restyles
+  // existing work. Racks and non-wire items keep exactly the old formula, and
+  // annotations never come through here at all.
+  if (item && item.type === "rack") return clamp(PEN_TIP_PT * RACK_WEIGHT, 0.25, 12);
+  if (item && item.type === "wire") {
+    const own = Number(item.lineWidthPt);
+    if (Number.isFinite(own) && own > 0) return clamp(own, 0.25, 12);
+    // A wire saved before US-38 has no width of its own: it keeps the 0.5 mm.
+  }
+  return clamp(PEN_TIP_PT, 0.25, 12);
+}
+
+/* ---- US-38: horizontal wire thickness ------------------------------- *
+ * 0.5 mm = 1.4173 pt stays the default. The value is remembered in
+ * localStorage so it applies to new wires in every project, and each wire
+ * stores its own width so an old line never changes under the user.
+ * Vertical runs (risers) draw a marker, not a line, so they are unaffected.
+ * ------------------------------------------------------------------ */
+const WIRE_WIDTH_LS_KEY = "hiroisho_wire_width_mm";
+const WIRE_WIDTH_MIN_MM = 0.2, WIRE_WIDTH_MAX_MM = 2.0, WIRE_WIDTH_DEFAULT_MM = PEN_MM;
+function readWireWidthMm() {
+  // Literal 0.5 for the same start-up ordering reason as the tag plate: this
+  // runs while `state` is being created, before the consts below are live.
+  try {
+    const raw = localStorage.getItem("hiroisho_wire_width_mm");
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0.2 && n <= 2.0 ? n : 0.5;
+  } catch (_) { return 0.5; }
+}
+function wireWidthPt(mm) {
+  const m = clamp(Number(mm) || WIRE_WIDTH_DEFAULT_MM, WIRE_WIDTH_MIN_MM, WIRE_WIDTH_MAX_MM);
+  return clamp(m * PT_PER_MM, 0.25, 12);
+}
+function setWireWidthMm(mm, { persist = true } = {}) {
+  const m = clamp(Number(mm) || WIRE_WIDTH_DEFAULT_MM, WIRE_WIDTH_MIN_MM, WIRE_WIDTH_MAX_MM);
+  state.wireWidthMm = Math.round(m * 100) / 100;
+  if (persist) {
+    try { localStorage.setItem(WIRE_WIDTH_LS_KEY, String(state.wireWidthMm)); } catch (_) {}
+  }
+  syncWireWidthUI();
+  drawOverlayNow();
+}
+function syncWireWidthUI() {
+  const mm = Number(state.wireWidthMm) || WIRE_WIDTH_DEFAULT_MM;
+  const slider = $("inputWireWidthMm");
+  if (slider && document.activeElement !== slider) slider.value = String(mm);
+  const label = $("wireWidthValueLabel");
+  if (label) {
+    label.textContent = `${mm.toFixed(2)} mm · ${wireWidthPt(mm).toFixed(4)} pt`;
+  }
 }
 const MARKER_MIN_PX = 1, MARKER_MAX_PX = 40;
 const TAG_MIN_PX = 4, TAG_MAX_PX = 48;
@@ -2721,23 +2869,34 @@ const TAG_MIN_PX = 4, TAG_MAX_PX = 48;
 // but the alpha is read per draw. Lines, dots, tag text and annotation
 // opacity are deliberately NOT tied to this value.
 const TAG_BG_PAD = 1.5;
-const TAG_PLATE_DEFAULT = 0.80;
+// US-37: the 80% white plate buried the plan lines under every label, so the
+// default is now no plate at all. Readability comes from the text halo below;
+// the US-29 slider still puts a plate back for anyone who wants one.
+const TAG_PLATE_DEFAULT = 0;
+const TAG_HALO_WIDTH = 2.4;
+// How a saved older project value is treated (no silent overwrite):
+//  - a project stores its own tagPlateAlpha, which is honoured as-is;
+//  - a project saved before US-37 that carries 0.8 is NOT rewritten on disk.
+//    It opens with the plate it had, and a one-time hint offers "ใช้ค่าใหม่ 0%".
+//    Clearing localStorage key hiroisho_tag_plate_alpha or dragging the slider
+//    is what changes it.
 const TAG_PLATE_LS_KEY = "hiroisho_tag_plate_alpha";
 // These two run while the state object is still being built, so they keep their
 // default as a literal: any const declared later in the file would throw
 // "Cannot access ... before initialization" at start-up.
 function tagPlateAlpha() {
   const n = Number(state && state.tagPlateAlpha);
-  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.8;
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
 }
-// Read once at start-up; a missing key (older install) means the 80% default.
+// Read once at start-up. A missing key means a fresh install: no plate (US-37).
+// A saved number is the user's own choice from the US-29 slider and is kept.
 function readTagPlateAlpha() {
   try {
     const raw = localStorage.getItem("hiroisho_tag_plate_alpha");
-    if (raw === null || raw === "") return 0.8;
+    if (raw === null || raw === "") return 0;
     const n = Number(raw);
-    return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.8;
-  } catch (_) { return 0.8; }
+    return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+  } catch (_) { return 0; }
 }
 /* ---- Layer visibility --------------------------------------------- *
  * One place decides whether a built-from-parts piece of a plan item is
@@ -2809,6 +2968,7 @@ function tagSizePx() {
   return clamp(Number(state.tagSize) || 10, TAG_MIN_PX, TAG_MAX_PX);
 }
 function shapePath(ctx, x, y, r, shape, rotation = 0) {
+  shape = normalizeCountShape(shape);
   ctx.beginPath();
   const rot = (rotation || 0) * Math.PI / 180;
   switch (shape) {
@@ -2915,6 +3075,16 @@ function labelBox(ctx, cx, cy, text) {
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
   }
+  // US-37: with no plate the label still has to survive a dense drawing, so it
+  // gets a thin light halo instead. This is a stroke around the glyphs, not a
+  // filled panel, so the plan stays visible between the characters.
+  if (plateAlpha <= 0) {
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    ctx.lineWidth = Math.max(1.2, size * 0.16);
+    ctx.strokeStyle = "rgba(255,255,255,0.82)";
+    ctx.strokeText(text, cx, cy);
+  }
   ctx.fillStyle = "#ef4444";
   ctx.fillText(text, cx, cy);
   ctx.restore();
@@ -2997,7 +3167,7 @@ function drawMarkerItem(ctx, item, showSelection) {
     ctx.fillStyle = hexA(color, 0.42);
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.8;
-    shapePath(ctx, p.x, p.y, r, item.shape || "circle", item.rotation || 0);
+    shapePath(ctx, p.x, p.y, r, normalizeCountShape(item.shape), item.rotation || 0);
     ctx.fill(); ctx.stroke();
     // The quantity is carried by the tag above the point only. Repeating it
     // inside the shape made the mark "x3" and hard to read on a dense plan.
@@ -3110,7 +3280,7 @@ function drawOverlayNow() {
   drawDraft(ctx);
   drawAiZone(ctx);
   drawCalibration(ctx);
-  if (penModeActive() && state.mouse && !state.drag) drawPenPick(ctx);
+  if (penModeActive() && state.mouse && !state.drag && !state.draft) drawPenPick(ctx);
   // Markup goes above the counted markers: the user just drew it and expects
   // to see it, while a marker under a note is still clickable elsewhere.
   drawAnnotations(ctx, reg);
@@ -3254,12 +3424,38 @@ function drawDraft(ctx) {
       ctx.fill();
     }
   });
-  // The live end of the run is bigger and white-ringed: it follows the cursor
-  // and is the point the next click will drop.
+  // US-42: the live cursor dot (and its blue ring) hides equipment under the
+  // point during wire/rack draft, so it is skipped for those tools.
   const last = toBase(pts[pts.length - 1].x, pts[pts.length - 1].y);
-  ctx.beginPath(); ctx.arc(last.x, last.y, DRAFT_LIVE_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = dotColor; ctx.fill();
-  ctx.lineWidth = 1; ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.stroke();
+  if (d.type !== "wire" && d.type !== "rack") {
+    ctx.beginPath(); ctx.arc(last.x, last.y, DRAFT_LIVE_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = dotColor; ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.stroke();
+  }
+  // US-40: while a wire/rack run is open, the magnet must be visible: a hollow
+  // target ring where the next point will actually land, and a highlight on the
+  // start ring when the pointer is close enough for a deliberate close. The
+  // gesture alone never closes the run; this only tells the user what Enter or
+  // the finish button will do.
+  if ((d.type === "wire" || d.type === "rack") && state.mouse) {
+    const m = toBase(state.mouse.x, state.mouse.y);
+    const nearStart = draftStartAt(state.mouse);
+    ctx.beginPath();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = nearStart ? "rgba(250,204,21,0.95)" : "rgba(56,189,248,0.9)";
+    ctx.setLineDash(nearStart ? [] : [3, 3]);
+    ctx.arc(m.x, m.y, nearStart ? 9 : 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (nearStart) {
+      const s0 = toBase(pts[0].x, pts[0].y);
+      ctx.beginPath();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(250,204,21,0.95)";
+      ctx.arc(s0.x, s0.y, 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
   ctx.globalAlpha = 1;
   const total = d.type === "rack" ? rackMeters(pts, state.rackMode || "horizontal") : polyMeters(pts);
   labelBox(ctx, last.x + 10, last.y - 10, `${formatMeters(total)} m`, "#38bdf8");
@@ -3309,6 +3505,7 @@ function applySnapshot(json) {
     state.project.items = Array.isArray(parsed.items) ? parsed.items : [];
     state.project.annotations = Array.isArray(parsed.annotations) ? parsed.annotations : [];
   }
+  normalizeCountItemShapes(state.project.items);
   state.selectedId = null;
   state.selectedAnnotId = null;
 }
@@ -3377,6 +3574,7 @@ function removeItemIds(ids) {
   state.project.items = state.project.items.filter(i => !set.has(i.id));
 }
 function addItems(items) {
+  normalizeCountItemShapes(items);
   state.project.items.push(...items);
   afterChange();
 }
@@ -3395,7 +3593,7 @@ function newCountItem(pt, catalog, qty) {
     spec2: catalog.spec2,
     spec3: catalog.spec3,
     color: state.selectedColor,
-    shape: state.countShape,
+    shape: normalizeCountShape(state.countShape),
     rotation: 0,
     area: { ...state.project.activeArea },
     system: state.project.activeSystem,
@@ -3434,6 +3632,9 @@ function newWireItem(points, cfg) {
     page: pageNumber(),
     points: points.map(p => ({ x: p.x, y: p.y })),
     meters: polyMeters(points),
+    // US-38: freeze the thickness on the item so later setting changes never
+    // restyle work that is already on the sheet.
+    lineWidthPt: wireWidthPt(state.wireWidthMm),
     color: state.selectedColor,
     side: cfg.side,
     circuit: cfg.circuit,
@@ -3457,6 +3658,16 @@ function finishDraft() {
   $("wireTouchFloatingBar")?.classList.add("hidden");
   $("liveWireLengthBadge") && ($("liveWireLengthBadge").textContent = "0.0 m");
   if (!d || d.points.length < 2) { drawOverlay(); return; }
+  // US-40: closing on purpose is allowed, and a deliberate close usually leaves
+  // the last point sitting on the first one. Drop that duplicate so the closed
+  // run is not a degenerate two-point line, and say what happened.
+  if (d.points.length >= 3) {
+    const f = d.points[0], l = d.points[d.points.length - 1];
+    if (Math.hypot((f.x - l.x) * state.baseW, (f.y - l.y) * state.baseH) <= Pen.CLOSE_TOL) {
+      d.points.pop();
+      if (d.points.length < 2) { drawOverlay(); return; }
+    }
+  }
   pushUndo();
   if (d.type === "rack") {
     const spec = $("selectRackSpec")?.value || state.masterDb.rackSpecs[0] || "CR";
@@ -3486,7 +3697,14 @@ function finishDraft() {
 }
 function placeRiser(pt) {
   const cfg = wirePreset();
-  const meters = clamp(Number($("quickVerticalPresetInput")?.value) || 3, 0.1, 999);
+  // US-34: the length comes from the live state (typing in the box or the
+  // drag-to-stretch gesture both write it), not only from the input node.
+  const typed = Number($("quickVerticalPresetInput")?.value);
+  const meters = clamp(Number.isFinite(typed) && typed > 0
+    ? typed
+    : (Number(state.riserMeters) || 3), 0.1, 999);
+  state.riserMeters = meters;
+  state.riserDir = state.riserDir === "↓" ? "↓" : "↑";
   pushUndo();
   state.project.items.push({
     id: uid("riser"),
@@ -3708,7 +3926,8 @@ function endDrag() {
   if (had && had.moved) afterChange();
 }
 function shapeLabel(shape) {
-  return ({ circle: "● วงกลม", square: "■ สี่เหลี่ยม", rect: "▬ ผืนผ้า", triangle: "▲ สามเหลี่ยม", hexagon: "⬢ หกเหลี่ยม", octagon: "⬣ แปดเหลี่ยม", star: "★ ดาว" })[shape] || shape;
+  const normalized = normalizeCountShape(shape);
+  return ({ circle: "● วงกลม", square: "■ สี่เหลี่ยม", rect: "▬ ผืนผ้า", triangle: "▲ สามเหลี่ยม", hexagon: "⬢ หกเหลี่ยม", octagon: "⬣ แปดเหลี่ยม", star: "★ ดาว" })[normalized];
 }
 /* ---- Pen / touch input helpers ----------------------------------- *
  * โหมดปากกา: เช็คการป้อนข้อมูลจาก e.pointerType ทุกครั้ง ฝ่ามือ (touch
@@ -3837,6 +4056,17 @@ function snapPoint(pt, e) {
   if (!snapOn) return pt;
   const tol = 12;
   let best = null, bestD = tol;
+  // US-40: while a run is being drawn, the magnet must not drag the next point
+  // onto this run's OWN first/last vertex. Being pulled exactly onto the start
+  // is what made dense parallel runs and tight corners close themselves. The
+  // run's other vertices are fine to snap to (the user wants sharp joins), so
+  // only the two ends are excluded.
+  const own = state.draft?.points || [];
+  const ownStart = own.length ? own[0] : null;
+  const ownEnd = own.length ? own[own.length - 1] : null;
+  const isOwnEnd = (p) => ownStart && ownEnd &&
+    ((Math.abs(p.x - ownStart.x) < 1e-9 && Math.abs(p.y - ownStart.y) < 1e-9) ||
+     (Math.abs(p.x - ownEnd.x) < 1e-9 && Math.abs(p.y - ownEnd.y) < 1e-9));
   for (const item of pageItems()) {
     if (state.draft && item.id === state.draft.id) continue;
     if ((item.type === "count" || item.type === "riser")) {
@@ -3844,17 +4074,38 @@ function snapPoint(pt, e) {
       if (d < bestD) { bestD = d; best = { x: item.x, y: item.y }; }
     } else if (item.points) {
       for (const vp of item.points) {
+        if (isOwnEnd(vp)) continue;
         const d = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
         if (d < bestD) { bestD = d; best = { x: vp.x, y: vp.y }; }
       }
     }
   }
-  if (!best && state.draft?.points?.length) {
-    const last = state.draft.points[state.draft.points.length - 1];
-    const d = Math.hypot((last.x - pt.x) * state.baseW, (last.y - pt.y) * state.baseH);
-    if (d < tol) best = { x: last.x, y: last.y };
+  if (!best && own.length) {
+    // The last point of the run the user is drawing is NOT a snap target: it
+    // would collapse the new point onto the previous one and look like a dead
+    // tap. Nearby vertices of finished items still snap.
+    for (const item of pageItems()) {
+      if (!item.points) continue;
+      for (const vp of item.points) {
+        if (item.id === state.draft?.id) continue;
+        const d = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
+        if (d < bestD) { bestD = d; best = { x: vp.x, y: vp.y }; }
+      }
+    }
   }
   return best || pt;
+}
+
+/**
+ * US-40: the only path that may close a shape is an explicit order. The start
+ * point is checked here, never on a plain tap, so pressing Enter / the finish
+ * button / the context command while the pointer sits on the first point still
+ * closes the polygon deliberately.
+ */
+function draftStartAt(pt) {
+  const first = state.draft?.points?.[0];
+  if (!first || !pt) return false;
+  return Math.hypot((first.x - pt.x) * state.baseW, (first.y - pt.y) * state.baseH) <= Pen.CLOSE_TOL;
 }
 /** หมุดเป้าสำหรับโหมดปากกา (จะได้เห็นว่าปลายปากกาจะลงจุดตรงไหน) */
 function drawPenPick(ctx) {
@@ -4129,12 +4380,131 @@ function openContextMenu(clientX, clientY) {
   }
 }
 
-/** จบแนวราบก่อนแล้วค่อยสลับไปแนวดิ่ง (ชื่อปุ่มต้องตรงกับสิ่งที่เกิดขึ้นจริง) */
+/**
+ * US-34: the vertical panel has to be visible and the two direction buttons
+ * have to look like a real radio pair. Before this, #verticalRiserControls kept
+ * its `hidden` class for good (nothing ever removed it) and the ↑ button was
+ * hard-coded sky-blue in the markup, so the user saw "only rising runs".
+ */
+function syncRiserUI() {
+  const on = state.tool === "riser";
+  $("verticalRiserControls")?.classList.toggle("hidden", !on);
+  const painted = [
+    ["btnRiserDirUp", state.riserDir === "↑"],
+    ["btnRiserDirDown", state.riserDir === "↓"]
+  ];
+  for (const [id, active] of painted) {
+    const b = $(id);
+    if (!b) continue;
+    b.className = `px-2 py-1.5 rounded-lg text-white text-[11px] font-bold flex items-center justify-center gap-1 ${active
+      ? "bg-sky-600 ring-2 ring-sky-300/70"
+      : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`;
+    b.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+  const input = $("quickVerticalPresetInput");
+  if (input && document.activeElement !== input) {
+    input.value = String(state.riserMeters ?? 3);
+  }
+  const hint = $("riserLengthHint");
+  if (hint) {
+    hint.textContent = `ระยะ ${formatMeters(state.riserMeters ?? 3)}m ${state.riserDir === "↓" ? "ดิ่งลง" : "ดิ่งขึ้น"}`;
+  }
+}
+
+/** ตั้งระยะแนวดิ่งแล้วอัปเดตแผง (ใช้ทั้งช่องเลขและ debug) */
+function setRiserMeters(m) {
+  state.riserMeters = clamp(Number(m) || 3, 0.1, 999);
+  const input = $("quickVerticalPresetInput");
+  if (input && document.activeElement !== input) input.value = String(state.riserMeters);
+  syncRiserUI();
+}
+
+/**
+ * US-34: "ลากเมาส์/ปากกาขึ้น-ลงเพื่อยืดระยะ" is what the panel has always told
+ * the user, so the gesture is implemented here. A press places the riser at the
+ * current length; a vertical drag then rewrites that length live (10 px per
+ * 0.1 m), and release commits the last value. One press = one undo entry.
+ */
+const RISER_DRAG_PX_PER_M = 100;
+// The documented starting values for a vertical step (see the panel label).
+const RISER_DEFAULT_METERS = 3;
+function beginRiserPlace(pt, e) {
+  placeRiser(pt);
+  const item = state.project.items[state.project.items.length - 1];
+  if (!item || item.type !== "riser") return;
+  state.selectedId = item.id;
+  state.riserDrag = {
+    pointerId: e?.pointerId,
+    itemId: item.id,
+    startY: e?.clientY ?? 0,
+    baseMeters: item.meters,
+    moved: false
+  };
+  syncRiserUI();
+}
+function updateRiserDrag(e) {
+  const d = state.riserDrag;
+  if (!d) return false;
+  const item = state.project.items.find(i => i.id === d.itemId);
+  if (!item) { state.riserDrag = null; return false; }
+  const dy = d.startY - e.clientY;
+  if (Math.abs(dy) < 3 && !d.moved) return true;
+  d.moved = true;
+  // Dragging up means longer, which is what the ↑ hint suggests.
+  const next = clamp(d.baseMeters + dy / RISER_DRAG_PX_PER_M, 0.1, 999);
+  item.meters = Math.round(next * 10) / 10;
+  state.riserMeters = item.meters;
+  const input = $("quickVerticalPresetInput");
+  if (input) input.value = String(item.meters);
+  syncRiserUI();
+  drawOverlay();
+  return true;
+}
+function endRiserDrag() {
+  const d = state.riserDrag;
+  state.riserDrag = null;
+  if (d?.moved) afterChange();
+  return d;
+}
+
+/** ตั้งทิศแนวดิ่งแล้วอัปเดตหน้าตาแผงทันที */
+/** US-34: ค่าเริ่มต้นของแนวดิ่ง (↑ / 3 m) ใช้เมื่อออกจากโหมด riser */
+function resetRiserDefaults() {
+  state.riserDir = "↑";
+  state.riserMeters = RISER_DEFAULT_METERS;
+  const input = $("quickVerticalPresetInput");
+  if (input) input.value = String(RISER_DEFAULT_METERS);
+  const hint = $("riserLengthHint");
+  if (hint) hint.textContent = `ระยะ ${formatMeters(RISER_DEFAULT_METERS)}m ดิ่งขึ้น`;
+  if (typeof syncRiserUI === "function") syncRiserUI();
+}
+
+function setRiserDir(dir) {
+  state.riserDir = dir === "↓" ? "↓" : "↑";
+  state.riserMeters = clamp(Number($("quickVerticalPresetInput")?.value) || state.riserMeters || 3, 0.1, 999);
+  syncRiserUI();
+  drawOverlay();
+}
+
+/**
+ * จบแนวราบก่อนแล้วค่อยสลับไปแนวดิ่ง (ชื่อปุ่มต้องตรงกับสิ่งที่เกิดขึ้นจริง)
+ * US-34: the button promises a riser at the end of the run, so place it here
+ * instead of only switching tools and leaving the user with nothing.
+ */
 function finishThenRiser(dir) {
-  if (state.draft?.points?.length >= 2) finishDraft();
+  const pts = state.draft?.points;
+  const end = pts?.length >= 2 ? pts[pts.length - 1] : null;
+  if (pts?.length >= 2) finishDraft();
   else { state.draft = null; drawOverlay(); }
-  state.riserDir = dir;
+  state.riserDir = dir === "↓" ? "↓" : "↑";
+  state.riserMeters = clamp(Number($("quickVerticalPresetInput")?.value) || 3, 0.1, 999);
+  if (end) placeRiser({ x: end.x, y: end.y });
   setTool("riser");
+  // setTool hides the floating bar; the vertical panel is the follow-up UI.
+  syncRiserUI();
+  showToast(end
+    ? `จบแนวราบ + วางแนวดิ่ง${state.riserDir === "↓" ? "ลง" : "ขึ้น"} ${formatMeters(state.riserMeters)}m ที่ปลายเส้น`
+    : `โหมดแนวดิ่ง${state.riserDir === "↓" ? "ลง" : "ขึ้น"} — แตะบนแบบเพื่อวางจุด`);
 }
 
 function runContextCommand(btn) {
@@ -4174,10 +4544,17 @@ function runContextCommand(btn) {
  * 10. Canvas events
  * ------------------------------------------------------------------ */
 function setTool(tool) {
+  const prevTool = state.tool;
   state.tool = tool;
   state.draft = null;
   state.calib = null;
   state.aiZone = null;
+  // US-34: the floating bar carries the live hint ("ระยะ 5m ดิ่งลง") and the
+  // preset box. Once riser mode ends those values are stale, so the old hint
+  // kept flying up from a direction the user had already left and the box kept
+  // its last number. Reset both to the documented defaults (↑ / 3 m) so the
+  // next riser starts clean.
+  if (prevTool === "riser" && tool !== "riser") resetRiserDefaults();
   document.querySelectorAll(".tool-btn").forEach(b => {
     const active = b.dataset.tool === tool;
     b.className = `tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${active ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`;
@@ -4188,13 +4565,22 @@ function setTool(tool) {
   });
   $("panelCountSettings")?.classList.toggle("hidden", tool !== "count");
   $("panelWireSettings")?.classList.toggle("hidden", !(tool === "wire" || tool === "riser"));
+  // US-34: the riser sub-panel follows the tool and reflects the live direction.
+  if (typeof syncRiserUI === "function") syncRiserUI();
   $("panelRackSettings")?.classList.toggle("hidden", tool !== "rack");
   $("panelAnnotSettings")?.classList.toggle("hidden", !isAnnotTool(tool));
   // US-30: mirror the tool onto the phone dock and open the tray's tool
   // section the first time a drawing tool is chosen.
   if (typeof syncDockActive === "function") syncDockActive();
   if (typeof followToolInTray === "function") followToolInTray(tool);
-  $("wireTouchFloatingBar")?.classList.add("hidden");
+  // US-34: the floating bar also carries #verticalRiserControls, so hiding it in
+  // riser mode would hide the direction buttons and the length box with it.
+  // That was why the panel could never be seen even after unhiding it.
+  if (tool === "riser") $("wireTouchFloatingBar")?.classList.remove("hidden");
+  else $("wireTouchFloatingBar")?.classList.add("hidden");
+  // In riser mode only the vertical step is meaningful: the horizontal button
+  // row belongs to a run that does not exist yet.
+  $("wireHorizontalControls")?.classList.toggle("hidden", tool === "riser");
   state.annotDraft = null;
   state.annotDrag = null;
   syncAnnotToolButtons();
@@ -4206,8 +4592,13 @@ function setTool(tool) {
 function syncAnnotSettingsInputs() {
   const s = annotStyle();
   const set = (id, val) => { const el = $(id); if (el && val !== undefined) el.value = val; };
+  const toolType = annotType();
+  const isShapeTool = toolType === "rect" || toolType === "ellipse";
+  $("inputAnnotOpacity")?.closest("label")?.classList.toggle("hidden", toolType !== "highlight");
+  $("inputAnnotFillOpacity")?.closest("label")?.classList.toggle("hidden", !isShapeTool);
   set("inputAnnotColor", s.color);
-  set("inputAnnotOpacity", Math.round((s.opacity ?? 1) * 100));
+  set("inputAnnotOpacity", Math.round((toolType === "highlight" ? (s.opacity ?? 0.35) : 1) * 100));
+  set("inputAnnotFillOpacity", Math.round(effectiveAnnotFillOpacity(s) * 100));
   set("inputAnnotWidth", s.strokeWidth);
   set("inputAnnotFontSize", s.fontSize);
   set("selectAnnotFont", s.fontFamily);
@@ -4253,17 +4644,17 @@ function syncAnnotPanelToSelection() {
   show("selectAnnotDash", isStroke || isShape);
   show("inputAnnotFill", isShape);
   show("inputAnnotFillOpacity", isShape);
-  show("inputAnnotOpacity", t === "freehand" || MARKUP_TYPES.has(t) || t === "stamp");
+  show("inputAnnotOpacity", t === "highlight");
   const setVal = (id, v) => { const el = $(id); if (el && v !== undefined && v !== null) el.value = v; };
   const setChk = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
   setVal("inputAnnotColor", sel.color);
-  setVal("inputAnnotOpacity", Math.round((sel.opacity ?? 1) * 100));
+  setVal("inputAnnotOpacity", Math.round(effectiveAnnotOpacity(sel) * 100));
   setVal("inputAnnotWidth", sel.strokeWidth);
   setVal("inputAnnotFontSize", sel.fontSize);
   setVal("selectAnnotFont", sel.fontFamily);
   setVal("selectAnnotDash", sel.dash || "solid");
   setVal("inputAnnotFill", sel.fill || "#facc15");
-  setVal("inputAnnotFillOpacity", Math.round((sel.fillOpacity ?? 0.22) * 100));
+  setVal("inputAnnotFillOpacity", Math.round(effectiveAnnotFillOpacity(sel) * 100));
   setVal("inputAnnotRotation", Math.round(annotRotation(sel)));
   setChk("inputAnnotBold", sel.bold);
   setChk("inputAnnotItalic", sel.italic);
@@ -4727,18 +5118,15 @@ function handlePenTap(pt, e) {
     return;
   }
   if (state.tool === "wire" || state.tool === "rack") {
-    const d = state.draft;
-    if (d && d.points.length >= 2) {
-      const first = d.points[0];
-      if (Math.hypot((first.x - snapped.x) * state.baseW, (first.y - snapped.y) * state.baseH) < Pen.CLOSE_TOL) {
-        finishDraft();
-        return;
-      }
-    }
+    // US-40: a pen tap NEVER ends the run, however close it lands to the first
+    // point or to a neighbouring vertex. Dense parallel runs and tight corners
+    // used to trip the old CLOSE_TOL=12 rule and the line closed itself. Ending
+    // is now only an explicit order: Enter, the finish button on the floating
+    // bar, the right-click "จบเส้น" command, or a double-click.
     addDraftPoint(snapped, e);
     return;
   }
-  if (state.tool === "riser") { placeRiser(snapped); return; }
+  if (state.tool === "riser") { beginRiserPlace(snapped, e); return; }
   if (isAnnotTool()) {
     // A pen tap is a click, so text is placed right away and the shape tools
     // fall back to a small default size instead of a drag nobody performed.
@@ -4953,17 +5341,12 @@ function bindCanvas() {
       return;
     }
     if (state.tool === "wire" || state.tool === "rack") {
-      if (state.draft && state.draft.points.length >= 2) {
-        const first = state.draft.points[0];
-        if (Math.hypot((first.x - snapped.x) * state.baseW, (first.y - snapped.y) * state.baseH) < 12) {
-          finishDraft();
-          return;
-        }
-      }
+      // US-40: same rule on the mouse path, so the two input methods cannot
+      // disagree about when a run ends.
       addDraftPoint(snapped, e);
       return;
     }
-    if (state.tool === "riser") { placeRiser(snapped); return; }
+    if (state.tool === "riser") { beginRiserPlace(snapped, e); return; }
     if (isAnnotTool()) {
       const norm = normPointFromEvent(pt);
       if (!norm) return;
@@ -5042,6 +5425,10 @@ function bindCanvas() {
       applyTransform();
       return;
     }
+    // US-34: a vertical drag after placing a riser stretches its length.
+    if (state.riserDrag && state.riserDrag.pointerId === e.pointerId) {
+      if (updateRiserDrag(e)) return;
+    }
     if (state.drag) updateDrag(pt);
     else if (state.draft) { drawOverlay(); }
 
@@ -5097,6 +5484,14 @@ function bindCanvas() {
     }
     state.pointers.delete(e.pointerId);
     if (state.pointers.size < 2) { state.pinch = null; state.pinchMoved = false; }
+    // US-34: closing a riser length-stretch. Done before the pen paths so a
+    // pen drag does not turn into a second placement on release.
+    if (state.riserDrag && state.riserDrag.pointerId === e.pointerId) {
+      endRiserDrag();
+      canvas.style.cursor = "";
+      releasePenContact(e);
+      return;
+    }
     // Finish a move/resize/rotate before the marker/pen paths can claim it.
     if (state.annotEdit) {
       endAnnotEdit(e.type !== "pointerup");
@@ -5303,22 +5698,32 @@ function bindKeyboard() {
       setLayers(LAYER_KEYS.reduce((acc, k) => (acc[k] = !allOn, acc), {}));
     }
     if (lower === "o") toggleOrtho();
-    // Nudge the selected annotation with the arrow keys: one screen pixel per
-    // press, ten with Shift. The undo step is pushed once per key press.
-    if (/^Arrow/.test(key) && state.selectedAnnotId && state.tool === "select") {
-      const a = selectedAnnotation();
-      if (a) {
+    // US-45 arrow keys: pan like a PDF viewer (40px, Shift = 400px), except
+    // Shift+Arrow with an annotation selected in the select tool keeps the
+    // original nudge (1px, Shift already accounted for by that branch).
+    // The typing guard at the top keeps arrows in text fields untouched.
+    if (/^Arrow/.test(key)) {
+      const a = state.selectedAnnotId && state.tool === "select" ? selectedAnnotation() : null;
+      if (a && e.shiftKey) {
         e.preventDefault();
         pushUndo();
-        const stepX = pxToNormX(e.shiftKey ? 10 : 1);
-        const stepY = pxToNormY(e.shiftKey ? 10 : 1);
+        const stepX = pxToNormX(10);
+        const stepY = pxToNormY(10);
         const dx = key === "ArrowLeft" ? -stepX : key === "ArrowRight" ? stepX : 0;
         const dy = key === "ArrowUp" ? -stepY : key === "ArrowDown" ? stepY : 0;
         nudgeAnnotation(a, dx, dy);
         afterChange();
         drawOverlay();
         syncAnnotPanelToSelection();
+        return;
       }
+      e.preventDefault();
+      const step = e.shiftKey ? 400 : 40;
+      if (key === "ArrowLeft") state.panX += step;
+      else if (key === "ArrowRight") state.panX -= step;
+      else if (key === "ArrowUp") state.panY += step;
+      else if (key === "ArrowDown") state.panY -= step;
+      applyTransform();
       return;
     }
     if (lower === "v" && !state.annotEdit) setTool("select");
@@ -5460,6 +5865,9 @@ function refreshPageItemsList() {
   if (railBadge) railBadge.textContent = String(items.length);
   if (typeof syncTrayBadges === "function") syncTrayBadges();
   if (!items.length) {
+    // US-35: the tray background is themed, but these rows paint their own dark
+    // slate panel (bg-slate-900/70). Text therefore may NOT inherit the tray's
+    // dark --ws-text (#1f2937): that measured 2.21:1. Rows carry light text.
     list.innerHTML = `<div class="text-center text-slate-500 py-6 text-[11px]">ยังไม่มีรายการถอดแบบในหน้านี้</div>`;
     updateCheckedUI();
     return;
@@ -5474,17 +5882,20 @@ function refreshPageItemsList() {
         : item.type === "riser"
           ? `${item.side} · ${item.dir} ${formatMeters(item.meters)} m`
           : `${item.spec} ×${item.count} · ${formatMeters(item.meters)} m`;
-    return `<div class="rounded-lg border ${selected ? "border-amber-500/70 bg-amber-500/10" : "border-slate-800 bg-slate-900/70"} p-1.5 flex items-start gap-1.5 cursor-pointer" data-item-row="${item.id}">
+    // US-35: bg-slate-900/70 is not remapped by the tray's light theme, so it
+    // stayed dark under dark text (2.21:1). --ws-panel-bg keeps the row on the
+    // same surface the rest of the tray uses, where the text colour matches.
+    return `<div class="page-item-row rounded-lg border ${selected ? "border-amber-500/70 bg-amber-500/10" : "border-slate-800 bg-slate-900/70"} p-1.5 flex items-start gap-1.5 cursor-pointer" data-item-row="${item.id}">
       <input type="checkbox" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-amber-500 focus:ring-0" data-item-check="${item.id}" ${state.checkedItemIds?.has(item.id) ? "checked" : ""} />
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1">
           <span>${icon[item.type] || ""}</span>
-          <span class="font-bold truncate ${selected ? "text-amber-200" : "text-slate-200"}">${escapeHtml(itemLabel(item))}</span>
+          <span class="font-bold truncate ${selected ? "text-amber-100" : "text-slate-100"}">${escapeHtml(itemLabel(item))}</span>
         </div>
-        <div class="text-[10px] text-slate-400 truncate">${escapeHtml(detail)}</div>
-        <div class="text-[9.5px] text-slate-500 truncate">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>
+        <div class="text-[10px] text-slate-200 truncate">${escapeHtml(detail)}</div>
+        <div class="text-[9.5px] text-slate-300 truncate">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>
       </div>
-      <button type="button" class="shrink-0 text-rose-400 hover:text-rose-300 px-1" data-item-del="${item.id}">✕</button>
+      <button type="button" class="shrink-0 text-rose-400 hover:text-rose-300 px-1" data-item-del="${item.id}" aria-label="ลบรายการนี้">✕</button>
     </div>`;
   }).join("");
   list.querySelectorAll("[data-item-row]").forEach(row => {
@@ -5715,15 +6126,62 @@ function hiroishoData() {
       racks.set(key, row);
     }
   }
-  const sortRows = (a, b) =>
-    floorRank(a.floor) - floorRank(b.floor) ||
-    String(a.building || "").localeCompare(String(b.building || ""), "ja") ||
-    String(a.zone || "").localeCompare(String(b.zone || ""), "ja") ||
-    Number(a.pageNo) - Number(b.pageNo);
+  // US-47: one shared order for the on-screen table and Excel (both read
+  // this function's return value): system -> building -> floor (existing
+  // floorRank, empty last) -> zone -> source PDF order -> page -> the
+  // table's own key. Text compares in Japanese collation with natural
+  // numbers, and empty values sort after non-empty ones within a group.
+  const pdfOrder = new Map((state.project.pdfs || []).map((p, i) => [p.id, i]));
+  const jaCmp = (a, b) => {
+    const av = String(a ?? "").trim(), bv = String(b ?? "").trim();
+    if (!av && !bv) return 0;
+    if (!av) return 1;
+    if (!bv) return -1;
+    return av.localeCompare(bv, "ja", { numeric: true });
+  };
+  const floorCmp = (a, b) => {
+    const av = String(a ?? "").trim(), bv = String(b ?? "").trim();
+    if (!av && !bv) return 0;
+    if (!av) return 1;
+    if (!bv) return -1;
+    return floorRank(av) - floorRank(bv) || jaCmp(av, bv);
+  };
+  const pdfRank = (id) => pdfOrder.has(id) ? pdfOrder.get(id) : Number.MAX_SAFE_INTEGER;
+  const byCommon = (a, b) =>
+    jaCmp(a.system, b.system) ||
+    jaCmp(a.building, b.building) ||
+    floorCmp(a.floor, b.floor) ||
+    jaCmp(a.zone, b.zone) ||
+    pdfRank(a.pdfId) - pdfRank(b.pdfId) ||
+    (Number(a.pageNo) || 0) - (Number(b.pageNo) || 0);
+  const numCmp = (a, b) => (Number(a) || 0) - (Number(b) || 0);
+  const sortCounts = (a, b) =>
+    byCommon(a, b) ||
+    jaCmp(a.category, b.category) ||
+    jaCmp(a.name, b.name) ||
+    jaCmp(a.spec1, b.spec1) ||
+    jaCmp(a.spec2, b.spec2) ||
+    jaCmp(a.spec3, b.spec3);
+  const sortWires = (a, b) =>
+    byCommon(a, b) ||
+    jaCmp(a.side, b.side) ||
+    jaCmp(a.circuit, b.circuit) ||
+    jaCmp(a.type1, b.type1) ||
+    jaCmp(a.size1, b.size1) ||
+    numCmp(a.wireCount, b.wireCount) ||
+    jaCmp(a.type2, b.type2) ||
+    jaCmp(a.size2, b.size2) ||
+    numCmp(a.extraCount, b.extraCount) ||
+    jaCmp(a.conduit, b.conduit) ||
+    numCmp(a.conduitCount, b.conduitCount) ||
+    jaCmp(a.method, b.method);
+  const sortRacks = (a, b) =>
+    byCommon(a, b) ||
+    jaCmp(a.spec, b.spec);
   return {
-    counts: [...counts.values()].sort(sortRows),
-    wires: [...wires.values()].sort(sortRows),
-    racks: [...racks.values()].sort(sortRows)
+    counts: [...counts.values()].sort(sortCounts),
+    wires: [...wires.values()].sort(sortWires),
+    racks: [...racks.values()].sort(sortRacks)
   };
 }
 function totalRow(cols, label) {
@@ -5858,6 +6316,45 @@ function exportExcel() {
   XLSX.writeFile(wb, `${safe}_拾い書.xlsx`);
   showToast("สร้างไฟล์ Excel แล้ว", "success");
 }
+// US-46: one definition of "marked page" and one overlay raster builder,
+// shared by the per-page export and the combined all-pages export so the
+// two files can never drift apart in what they include or how they look.
+function markedPagesFor(pdf, maxN) {
+  const markedPages = [];
+  for (let n = 1; n <= maxN; n++) {
+    // A page counts as marked when it carries a marker or an annotation:
+    // any layer the export draws.
+    const hasMarker = state.project.items.some(i => i.pdfId === pdf.id && Number(i.page) === n);
+    const hasAnnot = state.project.annotations.some(a => a.pdfId === pdf.id && Number(a.page) === n);
+    if (hasMarker || hasAnnot) markedPages.push(n);
+  }
+  return markedPages;
+}
+async function renderMarkedPagePng(pdf, pdfjsDoc, n) {
+  const items = state.project.items.filter(i => i.pdfId === pdf.id && Number(i.page) === n);
+  const pdfjsPage = await pdfjsDoc.getPage(n);
+  const vp = pdfjsPage.getViewport({ scale: 1 });
+  // US-27: target ~4x raster (288 DPI effective) so text, lines and count
+  // points stay crisp in print and at high zoom, capped by total pixels
+  // and canvas side so A-series sheets stay within safe limits. The same
+  // drawPageLayers() renderer is used, so layout stays 0px-delta vs screen.
+  const EXPORT_MAX_PX = 64000000, EXPORT_MAX_SIDE = 16000;
+  const overlayScale = Math.min(4,
+    Math.sqrt(EXPORT_MAX_PX / Math.max(1, vp.width * vp.height)),
+    EXPORT_MAX_SIDE / Math.max(1, Math.max(vp.width, vp.height)));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(vp.width * overlayScale);
+  canvas.height = Math.round(vp.height * overlayScale);
+  const ctx = canvas.getContext("2d");
+  // Comments load lazily for the page on screen; the export needs its own
+  // page loaded or the callouts would be missing from the sheet.
+  await loadPageComments(pdf.id, n);
+  drawItemsToContext(ctx, items, vp.width, vp.height, overlayScale, { pdfId: pdf.id, page: n });
+  const png = await new Promise(res => canvas.toBlob(res, "image/png"));
+  const pngBytes = new Uint8Array(await png.arrayBuffer());
+  canvas.width = canvas.height = 0; // release the (now larger) raster promptly
+  return pngBytes;
+}
 async function buildMarkedPdfFiles() {
   const { PDFDocument } = PDFLib;
   const files = [];
@@ -5869,42 +6366,14 @@ async function buildMarkedPdfFiles() {
     const srcDoc = await PDFDocument.load(bytes);
     const pages = srcDoc.getPages();
     const maxN = Math.min(pages.length, pdf.pageCount || pages.length);
-    const markedPages = [];
-    for (let n = 1; n <= maxN; n++) {
-      // A page counts as marked when it carries a marker, an annotation or a
-      // review comment: any layer the export now draws.
-      const hasMarker = state.project.items.some(i => i.pdfId === pdf.id && Number(i.page) === n);
-      const hasAnnot = state.project.annotations.some(a => a.pdfId === pdf.id && Number(a.page) === n);
-      if (hasMarker || hasAnnot) markedPages.push(n);
-    }
+    const markedPages = markedPagesFor(pdf, maxN);
     if (!markedPages.length) continue;
     const pdfjsDoc = await getPdfDoc(pdf);
     for (const n of markedPages) {
       const outDoc = await PDFDocument.create();
       const [copied] = await outDoc.copyPages(srcDoc, [n - 1]);
       outDoc.addPage(copied);
-      const items = state.project.items.filter(i => i.pdfId === pdf.id && Number(i.page) === n);
-      const pdfjsPage = await pdfjsDoc.getPage(n);
-      const vp = pdfjsPage.getViewport({ scale: 1 });
-      // US-27: target ~4x raster (288 DPI effective) so text, lines and count
-      // points stay crisp in print and at high zoom, capped by total pixels
-      // and canvas side so A-series sheets stay within safe limits. The same
-      // drawPageLayers() renderer is used, so layout stays 0px-delta vs screen.
-      const EXPORT_MAX_PX = 64000000, EXPORT_MAX_SIDE = 16000;
-      const overlayScale = Math.min(4,
-        Math.sqrt(EXPORT_MAX_PX / Math.max(1, vp.width * vp.height)),
-        EXPORT_MAX_SIDE / Math.max(1, Math.max(vp.width, vp.height)));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(vp.width * overlayScale);
-      canvas.height = Math.round(vp.height * overlayScale);
-      const ctx = canvas.getContext("2d");
-      // Comments load lazily for the page on screen; the export needs its own
-      // page loaded or the callouts would be missing from the sheet.
-      await loadPageComments(pdf.id, n);
-      drawItemsToContext(ctx, items, vp.width, vp.height, overlayScale, { pdfId: pdf.id, page: n });
-      const png = await new Promise(res => canvas.toBlob(res, "image/png"));
-      const pngBytes = new Uint8Array(await png.arrayBuffer());
-      canvas.width = canvas.height = 0; // release the (now larger) raster promptly
+      const pngBytes = await renderMarkedPagePng(pdf, pdfjsDoc, n);
       const img = await outDoc.embedPng(pngBytes);
       const page = outDoc.getPages()[0];
       const { width, height } = page.getSize();
@@ -5933,6 +6402,55 @@ async function exportOverlayPdf() {
     showToast("Export PDF ไม่สำเร็จ: " + e.message, "error");
   }
 }
+// US-46: every marked page from every source PDF, in order (source file
+// order, then page number), merged into ONE pdf-lib document. Each copied
+// page keeps its own source size and gets the same overlay raster the
+// per-page export draws. Pages are rendered and embedded one at a time so
+// a large project never holds every raster in memory at once.
+async function buildCombinedPdfFile() {
+  const { PDFDocument } = PDFLib;
+  const outDoc = await PDFDocument.create();
+  let pageCount = 0;
+  for (const pdf of state.project.pdfs) {
+    await loadPdfFromIdbIfNeeded(pdf);
+    const bytes = await pdfBytes(pdf);
+    if (!bytes) continue;
+    const srcDoc = await PDFDocument.load(bytes);
+    const pages = srcDoc.getPages();
+    const maxN = Math.min(pages.length, pdf.pageCount || pages.length);
+    const markedPages = markedPagesFor(pdf, maxN);
+    if (!markedPages.length) continue;
+    const pdfjsDoc = await getPdfDoc(pdf);
+    for (const n of markedPages) {
+      const [copied] = await outDoc.copyPages(srcDoc, [n - 1]);
+      outDoc.addPage(copied);
+      const pngBytes = await renderMarkedPagePng(pdf, pdfjsDoc, n);
+      const img = await outDoc.embedPng(pngBytes);
+      const page = outDoc.getPage(pageCount);
+      const { width, height } = page.getSize();
+      page.drawImage(img, { x: 0, y: 0, width, height });
+      pageCount++;
+    }
+  }
+  if (!pageCount) return null;
+  const out = await outDoc.save();
+  const safe = (state.project.name || "hiroisho").replace(/[\\/:*?"<>|]/g, "_");
+  return { name: `${safe}_all_pages.pdf`, blob: new Blob([out], { type: "application/pdf" }), pageCount };
+}
+async function exportCombinedPdf() {
+  if (!window.PDFLib) { showToast("pdf-lib ยังโหลดไม่เสร็จ", "error"); return; }
+  if (!state.project.pdfs.length) { showToast("ยังไม่มีไฟล์ PDF", "warn"); return; }
+  showToast("กำลังสร้าง PDF รวมทุกหน้า...", "info");
+  try {
+    const file = await buildCombinedPdfFile();
+    if (!file) { showToast("ยังไม่มีหน้าที่มี Mark ให้ Export", "warn"); return; }
+    downloadBlob(file.blob, file.name);
+    showToast(`Export PDF รวมทุกหน้าแล้ว ${file.pageCount} หน้า (${file.name})`, "success");
+  } catch (e) {
+    console.error(e);
+    showToast("Export PDF ไม่สำเร็จ: " + e.message, "error");
+  }
+}
 // One renderer for both the screen and the exported PDF.
 //
 // These used to be two separate drawing routines: drawOverlayNow for the
@@ -5947,6 +6465,15 @@ async function exportOverlayPdf() {
 // opts.includeComments draw PDF review remarks
 function drawPageLayers(ctx, reg, opts = {}) {
   const includeComments = opts.includeComments !== false;
+  // drawItemsToContext sets state.baseW/baseH to the page size only for the
+  // duration of this call. drawComments needs them (it maps its normalised
+  // coordinates with toBase), so the page size has to be captured here rather
+  // than measured from state: it used to be read from state, which is 0 when
+  // no PDF is open and was already restored for some callers. That is why a
+  // PDF review comment showed on screen but never in the exported file.
+  const pageW = Number(state.baseW) || (reg && reg.w) || 0;
+  const pageH = Number(state.baseH) || (reg && reg.h) || 0;
+  const oldW = state.baseW, oldH = state.baseH;
   ctx.save();
   ctx.textBaseline = "middle";
   const items = opts.items || pageItems();
@@ -5958,12 +6485,21 @@ function drawPageLayers(ctx, reg, opts = {}) {
   // Markup goes above the counted markers, exactly as on screen.
   drawAnnotations(ctx, reg, { cull: opts.cull !== false, page: opts.page });
   if (includeComments) {
+    if (!state.baseW) state.baseW = pageW;
+    if (!state.baseH) state.baseH = pageH;
     drawComments(ctx, reg, { cull: opts.cull !== false, pdfId: opts.pdfId, page: opts.page });
+    state.baseW = oldW;
+    state.baseH = oldH;
   }
 }
 function drawItemsToContext(ctx, items, w, h, scale, pageOpts = {}) {
+  // The transform is applied first, so the clear rectangle must be expressed in
+  // device pixels or it wipes only 1/scale of the page (at scale 1 it cleared
+  // 842x595 device pixels after scaling, i.e. the whole canvas was scaled but
+  // the clear was also scaled, leaving the previous frame on high-DPI sheets).
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  ctx.clearRect(0, 0, w, h);
   const oldW = state.baseW, oldH = state.baseH, oldPdf = state.project.activePdfId;
   state.baseW = w; state.baseH = h;
   try {
@@ -6049,7 +6585,7 @@ async function importProjectFile(file) {
     state.project = { ...freshProject(), ...data };
     state.project.areas = { buildings: [], floors: [], zones: [], ...(data.areas || {}) };
     state.project.activeArea = { building: "", floor: "", zone: "", ...(data.activeArea || {}) };
-    state.project.items = Array.isArray(data.items) ? data.items : [];
+    state.project.items = normalizeCountItemShapes(Array.isArray(data.items) ? data.items : []);
     if (Number.isFinite(Number(data.tagPlateAlpha)) && data.tagPlateAlpha !== null
         && data.tagPlateAlpha !== undefined && data.tagPlateAlpha !== "") {
       state.tagPlateAlpha = clamp(Number(data.tagPlateAlpha), 0, 1);
@@ -6655,7 +7191,7 @@ function mergeItems(localItems, remoteItems, deletions = {}) {
     const prev = map.get(item.id);
     if (!prev || (item.updatedAt || 0) > (prev.updatedAt || 0)) map.set(item.id, item);
   }
-  return [...map.values()].filter(i => !(deletions[i.id] && deletions[i.id] > (i.updatedAt || 0)));
+  return normalizeCountItemShapes([...map.values()].filter(i => !(deletions[i.id] && deletions[i.id] > (i.updatedAt || 0))));
 }
 function subscribeRoom(code) {
   const fs = state.firebase.fs;
@@ -7043,6 +7579,7 @@ function saveScannedLegend() {
     });
     added++;
   }
+  sortCatalog();
   saveMasterDb();
   refreshMasterDbUI();
   showToast(`บันทึก Legend ${added} รายการลงฐานข้อมูล`, "success");
@@ -7370,7 +7907,8 @@ function renderAll() {
  * the project schema are untouched.
  * ===================================================================== */
 const US30_LS_PREFIX = "hiroisho_us30_";
-const TRAY_SECTIONS = ["records", "selection", "tool", "colors", "layers", "plan"];
+// US-36: plan first (it is the setup step), records last (it is the output).
+const TRAY_SECTIONS = ["plan", "selection", "tool", "colors", "layers", "records"];
 
 function us30Stored(key, fallback) {
   try {
@@ -7566,7 +8104,7 @@ function moveShelfBack() {
   const body = $("mobileToolsBody");
   if (!shelf) return;
   const sep = shelf.querySelector(".shelf-sep");
-  if (annot && annot.parentElement !== shelf) shelf.insertBefore(annot, sep || $("btnShelfMore"));
+  if (annot && annot.parentElement !== shelf) shelf.insertBefore(annot, sep || null);
   if (util && util.parentElement !== shelf) shelf.appendChild(util);
   if (body) body.dataset.filled = "0";
 }
@@ -7731,16 +8269,7 @@ function bindShellUI() {
   });
   // Left rail collapse.
   $("railHandle")?.addEventListener("click", () => setLeftRailCollapsed(false));
-  // "เพิ่มเติม ▾": the shelf scrolls to the utility controls instead of
-  // stacking a second row (the shelf must stay one row high).
-  $("btnShelfMore")?.addEventListener("click", () => {
-    const shelf = $("toolShelf");
-    if (!shelf) return;
-    const on = shelf.classList.toggle("shelf-expanded");
-    $("btnShelfMore")?.setAttribute("aria-expanded", on ? "true" : "false");
-    const u = $("shelfUtility");
-    if (u) u.scrollIntoView({ block: "nearest", inline: "end", behavior: "smooth" });
-  });
+
   // Phone tools sheet.
   $("btnMobileTools")?.addEventListener("click", toggleMobileSheet);
   $("btnCloseMobileTools")?.addEventListener("click", () => setMobileSheetOpen(false));
@@ -7799,14 +8328,20 @@ function bindUI() {
   // step per gesture, not one per pixel of slider travel.
   const applyAnnotStyle = (patch, target) => {
     const sel = target || selectedAnnotation();
+    const next = { ...patch };
+    const targetType = sel?.type || annotType();
+    if (next.opacity !== undefined) {
+      next.opacity = targetType === "highlight" ? clamp(Number(next.opacity), 0.05, 1) : 1;
+    }
+    if (next.fillOpacity !== undefined) next.fillOpacityUserSet = true;
     if (sel) {
-      for (const k of Object.keys(patch)) sel[k] = patch[k];
+      for (const k of Object.keys(next)) sel[k] = next[k];
       sel.updatedAt = Date.now();
       afterChange();
       drawOverlay();
       refreshAnnotList();
     } else {
-      state.annotStyle = { ...annotStyle(), ...patch };
+      state.annotStyle = { ...annotStyle(), ...next };
       writeJSON("hiroisho_annot_style", state.annotStyle);
     }
   };
@@ -8251,14 +8786,27 @@ function bindUI() {
   });
 
   // count panel
-  $("btnOpenMasterCatalog")?.addEventListener("click", () => { renderMasterCatalogTable(); openModal("modalMasterCatalog"); });
+  // US-39: opening the catalog also re-sorts and rebuilds the category filter,
+  // otherwise the dropdown kept whatever categories existed at boot.
+  $("btnOpenMasterCatalog")?.addEventListener("click", () => {
+    sortCatalog();
+    refreshCatalogSelects();
+    renderMasterCatalogTable();
+    openModal("modalMasterCatalog");
+  });
   $("selectCatalogCategoryFilter")?.addEventListener("change", refreshCatalogSelects);
   $("inputCountPerClick")?.addEventListener("change", (e) => { state.countPerClick = clamp(Number(e.target.value) || 1, 1, 999); });
-  $("selectCountMarkerShape")?.addEventListener("change", (e) => {
-    state.countShape = e.target.value;
+  const countShapeSel = $("selectCountMarkerShape");
+  if (countShapeSel) {
+    state.countShape = normalizeCountShape(state.countShape);
+    countShapeSel.value = state.countShape;
+  }
+  countShapeSel?.addEventListener("change", (e) => {
+    state.countShape = normalizeCountShape(e.target.value);
+    e.target.value = state.countShape;
     localStorage.setItem("hiroisho_marker_shape", state.countShape);
     const item = selectedItem();
-    if (item?.type === "count") { item.shape = state.countShape; item.updatedAt = Date.now(); afterChange(); }
+    if (item?.type === "count") { item.shape = state.countShape; item.updatedAt = Date.now(); drawOverlay(); afterChange(); }
   });
 
   // inspector
@@ -8509,6 +9057,7 @@ function bindUI() {
   $("selectHiroishoPageFilter")?.addEventListener("change", renderHiroishoTable);
   $("btnExportExcelHiroisho")?.addEventListener("click", exportExcel);
   $("btnExportNonFlattenPdf")?.addEventListener("click", exportOverlayPdf);
+  $("btnExportCombinedPdf")?.addEventListener("click", exportCombinedPdf);
 
   // collab
   $("btnCloseCollab")?.addEventListener("click", () => closeModal("modalCollab"));
@@ -8565,12 +9114,37 @@ function bindUI() {
   // context menu go through one helper that finishes first.
   $("btnWireSwitchToRiserUp")?.addEventListener("click", () => finishThenRiser("↑"));
   $("btnWireSwitchToRiserDown")?.addEventListener("click", () => finishThenRiser("↓"));
-  $("btnRiserDirUp")?.addEventListener("click", () => { state.riserDir = "↑"; });
-  $("btnRiserDirDown")?.addEventListener("click", () => { state.riserDir = "↓"; });
-  $("btnRiserCancel")?.addEventListener("click", () => { state.draft = null; setTool("select"); });
+  $("btnRiserDirUp")?.addEventListener("click", () => setRiserDir("↑"));
+  $("btnRiserDirDown")?.addEventListener("click", () => setRiserDir("↓"));
+  $("quickVerticalPresetInput")?.addEventListener("input", () => {
+    state.riserMeters = clamp(Number($("quickVerticalPresetInput").value) || 3, 0.1, 999);
+    syncRiserUI();
+  });
+  // US-38: wire thickness slider (new wires only, remembered across projects).
+  $("inputWireWidthMm")?.addEventListener("input", (e) => setWireWidthMm(e.target.value));
+  syncWireWidthUI();
+  $("btnRiserCancel")?.addEventListener("click", () => {
+    state.draft = null;
+    state.riserDrag = null;
+    setTool("select");
+  });
   $("btnRiserCommit")?.addEventListener("click", () => {
+    // US-34: the length box is the source of truth here, so a typed value
+    // commits the same way a placed point does.
+    state.riserMeters = clamp(Number($("quickVerticalPresetInput")?.value) || 3, 0.1, 999);
     if (state.draft?.points?.length) finishDraft();
     else if (state.mouse) placeRiser(state.mouse);
+    else if (state.selectedId) {
+      const item = state.project.items.find(i => i.id === state.selectedId);
+      if (item && item.type === "riser") {
+        pushUndo();
+        item.meters = state.riserMeters;
+        item.dir = state.riserDir;
+        item.updatedAt = Date.now();
+        afterChange();
+      }
+    }
+    syncRiserUI();
   });
 }
 function openQuickAdd(field) {
@@ -8818,7 +9392,23 @@ async function boot() {
     // US-29: read/set the tag plate opacity (0..1) from the console.
     tagPlate: { get: tagPlateAlpha, set: (a) => { setTagPlateAlpha(a); return tagPlateAlpha(); },
                 sync: syncTagPlateUI, DEFAULT: TAG_PLATE_DEFAULT },
-    buildMarkedPdfFiles, drawItemsToContext, drawPageLayers,
+    // US-44: count-marker shape normalisation and creation, for acceptance runs.
+    countShape: { valid: [...COUNT_SHAPES], normalize: normalizeCountShape,
+                  normalizeItems: normalizeCountItemShapes, newItem: newCountItem, place: placeCount },
+    // US-34/US-38/US-39: new settings and the catalog order, exposed for the
+    // acceptance runs so each rule can be measured without hand-clicking.
+    riser: { get dir() { return state.riserDir; }, set dir(v) { setRiserDir(v); },
+             get meters() { return state.riserMeters; }, set meters(v) { setRiserMeters(v); },
+             sync: syncRiserUI, place: placeRiser, finishThenRiser },
+    wireWidth: { get mm() { return state.wireWidthMm; }, set mm(v) { setWireWidthMm(v); },
+                 pt: wireWidthPt, sync: syncWireWidthUI, LS_KEY: WIRE_WIDTH_LS_KEY },
+    catalog: { sort: sortCatalog, categories: sortedCatalogCategories, compare: compareCatalogEntry,
+                refresh: refreshCatalogSelects, render: renderMasterCatalogTable,
+                optionText: catalogOptionText, csvRows: () => state.masterDb.catalog.map(c => [c.category, c.name, c.spec1, c.spec2, c.spec3]) },
+    buildMarkedPdfFiles, buildCombinedPdfFile, exportCombinedPdf, drawItemsToContext, drawPageLayers,
+    // Takeoff rows + the combined spec labels, exposed so US-25/US-47 can be
+    // checked without exporting and unzipping the workbook.
+    hiroishoData, wireSpecLabel, conduitSpecLabel,
     applyPenSize, strokeWidthFor, penScale,
     // Crosshair + right-click menu, exposed so their behaviour can be driven
     // from the console without a real mouse hovering over the sheet.
