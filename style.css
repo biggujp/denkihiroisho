@@ -1851,3 +1851,99 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
 @media (pointer: coarse) {
   #rightSidebar #selectedItemInspector #btnDeleteGuideItem { min-height: 44px; }
 }
+
+/* ===================================================================== *
+ * US-60/US-61 — Guide bends + A/B auto-follow target
+ * Tokens: design_tokens.guide_bend_us60_us61. The midpoint diamond, bend
+ * circle and target arrow are painted on the overlay canvas in CSS-pixel
+ * units; only the inspector target toggle lives in the DOM.
+ * ===================================================================== */
+#rightSidebar #selectedItemInspector .guide-target-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+  margin-bottom: 2px;
+  min-width: 0;
+}
+#rightSidebar #selectedItemInspector .guide-target-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #92400E;
+  line-height: 1.3;
+}
+#rightSidebar #selectedItemInspector .guide-target-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+#rightSidebar #selectedItemInspector .guide-target-btn {
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #64748B !important;
+  background: #FFFFFF !important;
+  color: #1F2937 !important;
+  -webkit-text-fill-color: #1F2937 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+#rightSidebar #selectedItemInspector .guide-target-btn:hover {
+  background: #F1F5F9 !important;
+  color: #1F2937 !important;
+  -webkit-text-fill-color: #1F2937 !important;
+}
+#rightSidebar #selectedItemInspector .guide-target-btn.is-active,
+#rightSidebar #selectedItemInspector .guide-target-btn.is-active:hover {
+  background: #2563EB !important;
+  border-color: #2563EB !important;
+  color: #FFFFFF !important;
+  -webkit-text-fill-color: #FFFFFF !important;
+}
+#rightSidebar #selectedItemInspector .guide-target-btn.is-active::before {
+  content: "✓";
+  font-weight: 700;
+  margin-right: 4px;
+  flex: none;
+}
+#rightSidebar #selectedItemInspector .guide-target-btn:focus-visible {
+  outline: 2px solid #2563EB;
+  outline-offset: 2px;
+}
+#rightSidebar #selectedItemInspector #btnRemoveGuideBend {
+  display: block;
+  width: 100%;
+  background: #FFFFFF !important;
+  border: 1px solid #64748B !important;
+  color: #1F2937 !important;
+  -webkit-text-fill-color: #1F2937 !important;
+  font-weight: 700;
+  min-height: 36px;
+  padding: 6px 8px;
+}
+#rightSidebar #selectedItemInspector #btnRemoveGuideBend:hover {
+  background: #F1F5F9 !important;
+  color: #1F2937 !important;
+  -webkit-text-fill-color: #1F2937 !important;
+}
+#rightSidebar #selectedItemInspector .guide-bend-hint {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #78450B;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 639px), (pointer: coarse) {
+  #rightSidebar #selectedItemInspector .guide-target-btn,
+  #rightSidebar #selectedItemInspector #btnRemoveGuideBend { min-height: 44px; }
+}

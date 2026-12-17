@@ -320,6 +320,9 @@ const state = {
   // "armed" guide capture. None of these are persisted; they only describe
   // the gesture in progress.
   guideDrag: null,
+  // US-60: which bend handle of the selected guide is the current target of
+  // the inspector's "เอาจุดหักออก" button. Not persisted; null means the last bend.
+  guideBendSel: null,
   wireDrag: null,
   wireArmed: null,
   wireArmedUi: false,
@@ -3529,6 +3532,7 @@ function clearGuideTransientState() {
     if (dr && dr.type === "guide") state.drag = null;
   }
   if (state.draft && state.draft.type === "guide") { state.draft = null; state.guideDrag = null; }
+  state.guideBendSel = null;
   clearWireTransientState();
 }
 function markerRadius(item) {
@@ -4269,7 +4273,11 @@ const GUIDE_T = Object.freeze({
   colorStartFill: "#FFFFFF", colorEndFill: "#F59E0B", colorEndStroke: "#78350F",
   colorSelected: "#2563EB", colorArmed: "#F59E0B",
   colorAutoOuter: "#064E3B", colorAutoInner: "#10B981",
-  colorBadgeBg: "#0F172A", colorBadgeText: "#F8FAFC", colorBadgeArmedText: "#FEF3C7"
+  colorBadgeBg: "#0F172A", colorBadgeText: "#F8FAFC", colorBadgeArmedText: "#FEF3C7",
+  // US-60/US-61 tokens from design_tokens.guide_bend_us60_us61.
+  bendSizePx: 14, bendFill: "#DBEAFE", midFill: "#FFFFFF",
+  targetActiveBg: "#2563EB", targetActiveText: "#FFFFFF",
+  targetInactiveBg: "#FFFFFF", targetInactiveText: "#1F2937", targetInactiveBorder: "#64748B"
 });
 function guideItems(list) {
   return (list || pageItems()).filter(i => i && i.type === "guide" && Array.isArray(i.points) && i.points.length >= 2);
@@ -4277,11 +4285,20 @@ function guideItems(list) {
 function guideLengthMeters(points) {
   return Array.isArray(points) && points.length >= 2 ? polyMeters(points) : 0;
 }
+// US-61: an older guide saved before autoTarget existed is read as "B" without
+// rewriting the user's project. Only an explicit "A" changes the target.
+function guideAutoTarget(item) {
+  return item && item.autoTarget === "A" ? "A" : "B";
+}
+function guideIsStraight(points) {
+  return Array.isArray(points) && points.length === 2;
+}
 // Angle from the horizontal axis, folded into (-90, 90] so a guide drawn
-// right-to-left is still 0° when it is horizontal.
+// right-to-left is still 0° when it is horizontal. Only straight guides have
+// one angle; bent guides show their total length instead (US-60).
 function guideAngleDeg(points) {
   if (!Array.isArray(points) || points.length < 2) return 0;
-  const a = points[0], b = points[1];
+  const a = points[0], b = points[points.length - 1];
   const dx = (b.x - a.x) * (state.baseW || 1), dy = (b.y - a.y) * (state.baseH || 1);
   if (!dx && !dy) return 0;
   let deg = Math.atan2(dy, dx) * 180 / Math.PI;
@@ -4296,7 +4313,46 @@ function formatGuideAngle(deg) {
   return `${n.toFixed(1)}°`;
 }
 function guideBadgeText(points) {
-  return `${guideLengthMeters(points).toFixed(2)} m • ${formatGuideAngle(guideAngleDeg(points))}`;
+  const len = `${guideLengthMeters(points).toFixed(2)} m`;
+  // US-60: the angle belongs to a straight line only; a bent guide's badge
+  // reports the total polyline length across all of its legs.
+  return guideIsStraight(points) ? `${len} • ${formatGuideAngle(guideAngleDeg(points))}` : len;
+}
+// US-61: one undo step for switching the auto-follow destination. Coordinates,
+// segments and already drawn wires are deliberately untouched.
+function setGuideTarget(item, target) {
+  if (!item || item.type !== "guide") return false;
+  const next = target === "A" ? "A" : "B";
+  if (guideAutoTarget(item) === next) return false;
+  pushUndo();
+  item.autoTarget = next;
+  item.updatedAt = Date.now();
+  afterChange();
+  return true;
+}
+// US-60: choose which bend the inspector button targets: the bend last grabbed
+// on the canvas when it is still valid, otherwise the last bend of the guide.
+function selectedGuideBendIndex(item) {
+  const n = item && Array.isArray(item.points) ? item.points.length : 0;
+  if (n < 3) return -1;
+  const sel = state.guideBendSel;
+  if (sel && sel.guideId === item.id && Number.isInteger(sel.index) && sel.index >= 1 && sel.index <= n - 2) return sel.index;
+  return n - 2;
+}
+// US-60: deleting one waypoint joins its two neighbouring legs back into one
+// straight leg. One undo step; the final bend leaves a plain [A,B] guide.
+function removeGuideBend(item, index) {
+  if (!item || item.type !== "guide" || !Array.isArray(item.points) || item.points.length <= 2) return false;
+  const n = item.points.length;
+  let idx = index;
+  if (!Number.isInteger(idx) || idx < 1 || idx > n - 2) idx = n - 2;
+  pushUndo();
+  item.points.splice(idx, 1);
+  if (state.guideBendSel && state.guideBendSel.guideId === item.id) state.guideBendSel = null;
+  item.updatedAt = Date.now();
+  afterChange();
+  showToast("เอาจุดหักออกแล้ว", "success");
+  return true;
 }
 // Drawing rule shared by the guide tool and by handle drags: Shift locks to
 // 0°/90°, a near-horizontal drag (≤8°) snaps to exactly 0°, anything else is
@@ -4349,6 +4405,9 @@ function endGuideDraft(commit) {
     pdfId: state.project.activePdfId,
     page: pageNumber(),
     points: [{ x: d.points[0].x, y: d.points[0].y }, { x: d.points[1].x, y: d.points[1].y }],
+    // US-61: every new guide follows to B (the line end) until the inspector
+    // is used to switch it to A.
+    autoTarget: "B",
     area: { ...state.project.activeArea },
     system: state.project.activeSystem,
     updatedAt: Date.now()
@@ -4356,6 +4415,7 @@ function endGuideDraft(commit) {
   pushUndo();
   state.project.items.push(item);
   state.selectedId = item.id;
+  state.guideBendSel = null;
   rememberPageFloor(state.project.activeArea.floor);
   afterChange();
 }
@@ -4397,25 +4457,68 @@ function drawGuideBadge(ctx, anchor, text, u, opts) {
   ctx.fillText(text, x + padX, y + bh / 2 + 0.5 * u);
   ctx.restore();
 }
-function drawGuideSideLines(ctx, A, B, u, offsetPx, widthPx, style) {
-  const dx = B.x - A.x, dy = B.y - A.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len, ny = dx / len;
+// US-60: offset one side of a polyline by a fixed screen distance. Interior
+// vertices use the miter intersection of the neighbouring leg normals, so the
+// selected outline / armed glow follows every bend without gaps. For a straight
+// two-point guide this reduces exactly to the s59 parallel line.
+function guideOffsetPolyline(pts, off, side) {
+  const n = pts.length, out = [];
+  const segN = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dx = pts[i + 1].x - pts[i].x, dy = pts[i + 1].y - pts[i].y;
+    const len = Math.hypot(dx, dy) || 1;
+    segN.push({ x: -dy / len, y: dx / len });
+  }
+  for (let i = 0; i < n; i++) {
+    if (i === 0) {
+      out.push({ x: pts[0].x + side * off * segN[0].x, y: pts[0].y + side * off * segN[0].y });
+    } else if (i === n - 1) {
+      const nn = segN[n - 2];
+      out.push({ x: pts[i].x + side * off * nn.x, y: pts[i].y + side * off * nn.y });
+    } else {
+      const n1 = segN[i - 1], n2 = segN[i];
+      const denom = 1 + (n1.x * n2.x + n1.y * n2.y);
+      let mx, my;
+      if (Math.abs(denom) < 1e-6) { mx = n1.x; my = n1.y; }
+      else {
+        mx = (n1.x + n2.x) / denom; my = (n1.y + n2.y) / denom;
+        const ml = Math.hypot(mx, my);
+        if (ml > 4) { mx = mx * 4 / ml; my = my * 4 / ml; }
+      }
+      out.push({ x: pts[i].x + side * off * mx, y: pts[i].y + side * off * my });
+    }
+  }
+  return out;
+}
+function drawGuideSideLines(ctx, pts, u, offsetPx, widthPx, style) {
+  const P = Array.isArray(pts) ? pts : [];
+  if (P.length < 2) return;
   ctx.save();
   ctx.strokeStyle = style;
   ctx.lineWidth = widthPx * u;
   ctx.lineCap = "butt";
+  ctx.lineJoin = "round";
   ctx.setLineDash([]);
   for (const s of [-1, 1]) {
-    const ox = nx * s * offsetPx * u, oy = ny * s * offsetPx * u;
-    ctx.beginPath(); ctx.moveTo(A.x + ox, A.y + oy); ctx.lineTo(B.x + ox, B.y + oy); ctx.stroke();
+    const q = guideOffsetPolyline(P, offsetPx * u, s);
+    ctx.beginPath();
+    q.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.stroke();
   }
   ctx.restore();
 }
-function drawGuideShape(ctx, A, B, u, opts) {
+function drawGuideShape(ctx, pts, u, opts) {
   const o = opts || {};
   const armed = !!o.armed, selected = !!o.selected;
-  const dx = B.x - A.x, dy = B.y - A.y;
+  const P = (Array.isArray(pts) ? pts : []).filter(Boolean);
+  if (P.length < 2) return;
+  const target = o.target === "A" ? "A" : "B";
+  const targetIdx = target === "A" ? 0 : P.length - 1;
+  const startIdx = target === "A" ? P.length - 1 : 0;
+  const T = P[targetIdx], S = P[startIdx];
+  // The arrowhead points outward at the target end, away from its neighbour.
+  const adj = P[targetIdx === 0 ? 1 : P.length - 2];
+  const dx = T.x - adj.x, dy = T.y - adj.y;
   const len = Math.hypot(dx, dy);
   const ux = len > 1e-6 ? dx / len : 1, uy = len > 1e-6 ? dy / len : 0;
   const px = -uy, py = ux;
@@ -4423,31 +4526,55 @@ function drawGuideShape(ctx, A, B, u, opts) {
   ctx.lineCap = "butt";
   ctx.lineJoin = "round";
   ctx.setLineDash([]);
-  // Highlight band: 16 CSS px, butt caps, opacity ≤ 0.40, normal blend. It is
-  // always painted directly over the drawing (no opaque under-stroke), so the
-  // selected and armed states keep the same translucent fill.
+  // Highlight band: 16 CSS px, butt caps, opacity ≤ 0.40, normal blend. One
+  // path over all waypoints with a round join only at the bends, so the band
+  // stays continuous through every corner and never opens a seam.
   ctx.strokeStyle = `rgba(${GUIDE_T.colorBand},${armed ? GUIDE_T.armedBandAlpha : GUIDE_T.bandAlpha})`;
   ctx.lineWidth = GUIDE_T.bandPx * u;
-  ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
+  ctx.beginPath();
+  P.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+  ctx.stroke();
   // Armed: 4 CSS px amber glow just outside each edge of the band (winning
   // guide only), drawn as two side strips so the band itself stays clean.
-  if (armed) drawGuideSideLines(ctx, A, B, u, GUIDE_T.bandPx / 2 + 2, 4, "rgba(245,158,11,0.55)");
+  if (armed) drawGuideSideLines(ctx, P, u, GUIDE_T.bandPx / 2 + 2, 4, "rgba(245,158,11,0.55)");
   // Selected: 2 CSS px blue outline hugging the outside of the 16 px band.
-  if (selected) drawGuideSideLines(ctx, A, B, u, GUIDE_T.bandPx / 2 + 1, 2, GUIDE_T.colorSelected);
+  if (selected) drawGuideSideLines(ctx, P, u, GUIDE_T.bandPx / 2 + 1, 2, GUIDE_T.colorSelected);
   // Solid 1 CSS px axis. #A16207 keeps ≥4.2:1 on white and on black.
   ctx.strokeStyle = selected ? GUIDE_T.colorSelected : GUIDE_T.colorAxis;
   ctx.lineWidth = GUIDE_T.axisPx * u;
-  ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
-  // A: start ring, 8 CSS px across (white fill, 2 px axis-coloured stroke).
   ctx.beginPath();
-  ctx.arc(A.x, A.y, 4 * u, 0, Math.PI * 2);
+  P.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+  ctx.stroke();
+  // Labels: both ends carry their own letter beside the marker with a white
+  // halo so any plan underneath stays readable; they prefer the lower/right
+  // side of the leg. The target's letter is "B" by default and "A" after the
+  // inspector switches autoTarget, while the other end stays the start ring.
+  let lpx = px, lpy = py;
+  if (lpy < -0.01 || (Math.abs(lpy) <= 0.01 && lpx < 0)) { lpx = -lpx; lpy = -lpy; }
+  ctx.font = `700 ${10 * u}px Inter, system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 2.5 * u;
+  ctx.strokeStyle = "#FFFFFF";
+  // Start end (the opposite of autoTarget): ring 8 CSS px across (white fill,
+  // 2 px axis-coloured stroke) plus its letter.
+  ctx.beginPath();
+  ctx.arc(S.x, S.y, 4 * u, 0, Math.PI * 2);
   ctx.fillStyle = GUIDE_T.colorStartFill; ctx.fill();
   ctx.lineWidth = 2 * u;
   ctx.strokeStyle = selected ? GUIDE_T.colorSelected : GUIDE_T.colorAxis;
   ctx.stroke();
-  // B: arrowhead 12 CSS px long centred on B, pointing from A to B.
-  const tipX = B.x + ux * 6 * u, tipY = B.y + uy * 6 * u;
-  const baseX = B.x - ux * 6 * u, baseY = B.y - uy * 6 * u;
+  const startLetter = target === "A" ? "B" : "A";
+  const slx = S.x + lpx * 10 * u, sly = S.y + lpy * 10 * u;
+  ctx.lineWidth = 2.5 * u;
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.strokeText(startLetter, slx, sly);
+  ctx.fillStyle = GUIDE_T.colorEndStroke;
+  ctx.fillText(startLetter, slx, sly);
+  // Target end: arrowhead 12 CSS px long centred on the target, pointing
+  // outward from its neighbour (US-61: it moves to A when autoTarget is A).
+  const tipX = T.x + ux * 6 * u, tipY = T.y + uy * 6 * u;
+  const baseX = T.x - ux * 6 * u, baseY = T.y - uy * 6 * u;
   const half = 5 * u;
   ctx.beginPath();
   ctx.moveTo(tipX, tipY);
@@ -4456,27 +4583,68 @@ function drawGuideShape(ctx, A, B, u, opts) {
   ctx.closePath();
   ctx.fillStyle = GUIDE_T.colorEndFill; ctx.fill();
   ctx.lineWidth = 1.5 * u; ctx.strokeStyle = GUIDE_T.colorEndStroke; ctx.lineJoin = "round"; ctx.stroke();
-  // "B" label beside the arrowhead with a white halo so any plan underneath
-  // stays readable; prefers the lower/right side.
-  let lpx = px, lpy = py;
-  if (lpy < -0.01 || (Math.abs(lpy) <= 0.01 && lpx < 0)) { lpx = -lpx; lpy = -lpy; }
-  ctx.font = `700 ${10 * u}px Inter, system-ui, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const lx = B.x + lpx * 10 * u, ly = B.y + lpy * 10 * u;
+  const lx = T.x + lpx * 10 * u, ly = T.y + lpy * 10 * u;
   ctx.lineWidth = 2.5 * u;
   ctx.strokeStyle = "#FFFFFF";
-  ctx.strokeText("B", lx, ly);
+  ctx.strokeText(target, lx, ly);
   ctx.fillStyle = GUIDE_T.colorEndStroke;
-  ctx.fillText("B", lx, ly);
+  ctx.fillText(target, lx, ly);
   ctx.restore();
 }
-function drawGuideHandles(ctx, A, B, u) {
-  const s = GUIDE_T.handleSizePx * u, hs = s / 2;
+// US-60: midpoint handle at the centre of one leg. It is omitted on legs too
+// short to hold a 12 px diamond clear of the vertex handles, so it can never
+// sit on top of A/B or a bend handle. Shared by drawing, hit-testing and the
+// debug helpers so all three agree on where the handle is.
+function guideMidHandleBase(ptsBase, i, u) {
+  if (!Array.isArray(ptsBase) || i < 0 || i >= ptsBase.length - 1) return null;
+  const a = ptsBase[i], b = ptsBase[i + 1];
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 24 * u) return null;
+  const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  for (let k = 0; k < ptsBase.length; k++) {
+    if (k === i || k === i + 1) continue;
+    if (Math.hypot(ptsBase[k].x - m.x, ptsBase[k].y - m.y) < 22 * u) return null;
+  }
+  return m;
+}
+function drawGuideHandles(ctx, ptsBase, u, bendSelIndex) {
+  const P = Array.isArray(ptsBase) ? ptsBase : [];
+  const n = P.length;
+  if (n < 2) return;
   ctx.save();
-  for (const P of [A, B]) {
+  // Midpoint handles: 12 CSS px white diamonds. A drag from one inserts a new
+  // bend right there (startDrag), so they are drawn first and sit below the
+  // real vertex handles.
+  for (let i = 0; i < n - 1; i++) {
+    const m = guideMidHandleBase(P, i, u);
+    if (!m) continue;
+    const r = 6 * u;
     ctx.beginPath();
-    ctx.rect(P.x - hs, P.y - hs, s, s);
+    ctx.moveTo(m.x, m.y - r); ctx.lineTo(m.x + r, m.y); ctx.lineTo(m.x, m.y + r); ctx.lineTo(m.x - r, m.y);
+    ctx.closePath();
+    ctx.fillStyle = GUIDE_T.midFill; ctx.fill();
+    ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorSelected; ctx.lineJoin = "round"; ctx.stroke();
+  }
+  // Bend handles: 14 CSS px circles in pale blue. The bend last grabbed gets a
+  // thin extra halo so the inspector's "เอาจุดหักออก" target is obvious.
+  for (let i = 1; i < n - 1; i++) {
+    const p = P[i];
+    if (i === bendSelIndex) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 10 * u, 0, Math.PI * 2);
+      ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorSelected; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(p.x, p.y, (GUIDE_T.bendSizePx / 2) * u, 0, Math.PI * 2);
+    ctx.fillStyle = GUIDE_T.bendFill; ctx.fill();
+    ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorSelected; ctx.stroke();
+    // Centre dot in the handle stroke colour (UX token: bend handle has a
+    // #2563EB centre) so a bend is distinguishable from a plain white handle.
+    ctx.beginPath(); ctx.arc(p.x, p.y, 2 * u, 0, Math.PI * 2);
+    ctx.fillStyle = GUIDE_T.colorSelected; ctx.fill();
+  }
+  // End handles A/B: 12 CSS px white squares, same look as s57..s59.
+  const s = GUIDE_T.handleSizePx * u, hs = s / 2;
+  for (const p of [P[0], P[n - 1]]) {
+    ctx.beginPath();
+    ctx.rect(p.x - hs, p.y - hs, s, s);
     ctx.fillStyle = "#FFFFFF"; ctx.fill();
     ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorSelected; ctx.stroke();
   }
@@ -4492,21 +4660,27 @@ function drawGuides(ctx, armedGuideId) {
   const ordered = list.slice().sort((a, b) => (a.id === state.selectedId ? 1 : 0) - (b.id === state.selectedId ? 1 : 0));
   for (const g of ordered) {
     if (!itemInRegion(g, reg)) continue;
-    const A = toBase(g.points[0].x, g.points[0].y), B = toBase(g.points[1].x, g.points[1].y);
+    const ptsBase = g.points.map(p => toBase(p.x, p.y));
+    if (ptsBase.length < 2) continue;
+    const target = guideAutoTarget(g);
     const selected = g.id === state.selectedId;
     const armed = g.id === armedGuideId;
-    drawGuideShape(ctx, A, B, u, { selected, armed });
-    drawGuideBadge(ctx, B, guideBadgeText(g.points), u, { armed });
-    if (selected) drawGuideHandles(ctx, A, B, u);
+    drawGuideShape(ctx, ptsBase, u, { selected, armed, target });
+    const targetNorm = target === "A" ? g.points[0] : g.points[g.points.length - 1];
+    drawGuideBadge(ctx, toBase(targetNorm.x, targetNorm.y), guideBadgeText(g.points), u, { armed });
+    if (selected) {
+      const bendSel = state.guideBendSel && state.guideBendSel.guideId === g.id ? state.guideBendSel.index : -1;
+      drawGuideHandles(ctx, ptsBase, u, bendSel);
+    }
   }
 }
 function drawGuideDraft(ctx, d) {
   if (!d || !Array.isArray(d.points) || d.points.length < 2) return;
   const A0 = d.points[0], B0 = d.points[1];
-  const A = toBase(A0.x, A0.y), B = toBase(B0.x, B0.y);
   const u = 1 / (state.zoom || 1);
-  drawGuideShape(ctx, A, B, u, { selected: false, armed: false });
-  drawGuideBadge(ctx, B, `${guideLengthMeters([A0, B0]).toFixed(2)} m • ${formatGuideAngle(guideAngleDeg([A0, B0]))}`, u, {});
+  const ptsBase = [toBase(A0.x, A0.y), toBase(B0.x, B0.y)];
+  drawGuideShape(ctx, ptsBase, u, { selected: false, armed: false, target: "B" });
+  drawGuideBadge(ctx, ptsBase[1], guideBadgeText([A0, B0]), u, {});
 }
 
 /* ---- US-58: guide capture (screen-space 8 CSS px) and auto-follow ---- */
@@ -4517,51 +4691,74 @@ function guideVisibleForCapture() {
     i.pdfId === pdfId && Number(i.page) === Number(page) &&
     Array.isArray(i.points) && i.points.length >= 2);
 }
-// Distance is measured perpendicular to the guide axis in screen pixels, so
-// the 8 px zone feels the same at 100% and 200% zoom and on every viewport.
-// Among several guides the closest wins; a tie goes to the newest item.
+// US-60/US-61: every leg of a guide can be captured. Distance is the
+// perpendicular distance to the leg in screen pixels (constant 8 px at 100%
+// and 200% zoom); beyond the outer ends A/B the leg's extension still counts,
+// exactly like the straight guide in s59, and the projection is clamped to the
+// end. From the projection the armed path follows the remaining waypoints in
+// order and always finishes at the guide's autoTarget (default B) — never at
+// the opposite end and never depending on the direction the run came from.
+// Among several guides the closest wins; an exact tie goes to the newest item.
+function guideArmedPath(armed) {
+  if (!armed) return [];
+  // An armed object built outside findGuideCapture (older helpers/tests) only
+  // carries proj + farEnd; treat that as a straight one-leg follow.
+  if (Array.isArray(armed.path) && armed.path.length) return armed.path.map(p => ({ x: p.x, y: p.y }));
+  if (armed.farEnd) return [{ x: armed.farEnd.x, y: armed.farEnd.y }];
+  return [];
+}
 function findGuideCapture(cursor, prev) {
   const guides = guideVisibleForCapture();
   if (!guides.length || !state.baseW || !state.baseH) return null;
   const W = state.baseW, H = state.baseH;
   const zoom = state.zoom || 1;
   const cx = cursor.x * W, cy = cursor.y * H;
-  const px = prev ? prev.x * W : null, py = prev ? prev.y * H : null;
   const order = new Map();
   state.project.items.forEach((it, i) => order.set(it.id, i));
+  const sameBase = (a, b) => Math.hypot((a.x - b.x) * W, (a.y - b.y) * H) < 1e-4;
   let best = null;
   for (const g of guides) {
-    const A = { x: g.points[0].x * W, y: g.points[0].y * H };
-    const B = { x: g.points[1].x * W, y: g.points[1].y * H };
-    const dx = B.x - A.x, dy = B.y - A.y;
-    const len2 = dx * dx + dy * dy;
-    if (len2 < 1e-9) continue;
-    const t = ((cx - A.x) * dx + (cy - A.y) * dy) / len2;
-    const fx = A.x + t * dx, fy = A.y + t * dy;
-    const perpPx = Math.hypot(cx - fx, cy - fy) * zoom;
-    if (perpPx > GUIDE_T.capturePx + 1e-6) continue;
-    const tc = clamp(t, 0, 1);
-    const projBase = { x: A.x + tc * dx, y: A.y + tc * dy };
-    let farBase = projBase;
-    if (t >= 0 && t <= 1) {
-      // Far end = the guide end ahead of the projection along the direction of
-      // travel. Perpendicular arrivals pick B (the arrow end); a run that has
-      // already passed the far end only snaps back to that end, never beyond.
-      const dirx = px !== null ? cx - px : dx;
-      const diry = px !== null ? cy - py : dy;
-      const along = dirx * dx + diry * dy;
-      const tol = 1e-9 * Math.max(1, Math.hypot(dirx, diry) * Math.sqrt(len2));
-      const towardB = along >= -tol;
-      farBase = towardB ? B : A;
-      if (Math.hypot(farBase.x - projBase.x, farBase.y - projBase.y) < 1e-6) farBase = projBase;
-    }
-    const idx = order.has(g.id) ? order.get(g.id) : -1;
-    if (!best || perpPx < best.perpPx - 1e-6 || (Math.abs(perpPx - best.perpPx) <= 1e-6 && idx > best.order)) {
+    const pts = g.points.map(p => ({ x: p.x * W, y: p.y * H }));
+    const n = pts.length;
+    if (n < 2) continue;
+    const target = guideAutoTarget(g);
+    const targetIndex = target === "A" ? 0 : n - 1;
+    const farNorm = g.points[targetIndex];
+    for (let i = 0; i < n - 1; i++) {
+      const A = pts[i], B = pts[i + 1];
+      const dx = B.x - A.x, dy = B.y - A.y;
+      const len2 = dx * dx + dy * dy;
+      if (len2 < 1e-9) continue;
+      const rawT = ((cx - A.x) * dx + (cy - A.y) * dy) / len2;
+      // Inside a bent guide the nearest point must lie on the leg; only past
+      // the two outer ends may the leg's infinite extension capture.
+      if (rawT < 0 && i !== 0) continue;
+      if (rawT > 1 && i !== n - 2) continue;
+      const perpPx = Math.abs((cx - A.x) * dy - (cy - A.y) * dx) / Math.sqrt(len2) * zoom;
+      if (perpPx > GUIDE_T.capturePx + 1e-6) continue;
+      const t = clamp(rawT, 0, 1);
+      const projBase = { x: A.x + t * dx, y: A.y + t * dy };
+      const idx = order.has(g.id) ? order.get(g.id) : -1;
+      if (best && !(perpPx < best.perpPx - 1e-6 || (Math.abs(perpPx - best.perpPx) <= 1e-6 && idx > best.order))) continue;
+      // Remaining waypoints from this leg toward the target end, deduplicated
+      // against the projection and each other (projection on a bend or end).
+      const rawPath = [];
+      if (target === "B") { for (let j = i + 1; j < n; j++) rawPath.push(g.points[j]); }
+      else { for (let j = i; j >= 0; j--) rawPath.push(g.points[j]); }
+      const path = [];
+      let lastBase = projBase;
+      for (const rp of rawPath) {
+        const bp = { x: rp.x * W, y: rp.y * H };
+        if (sameBase(bp, lastBase)) continue;
+        path.push({ x: rp.x, y: rp.y });
+        lastBase = bp;
+      }
       best = {
         guideId: g.id, order: idx, perpPx,
         proj: { x: projBase.x / W, y: projBase.y / H },
-        farEnd: { x: farBase.x / W, y: farBase.y / H },
-        extra: Math.hypot(farBase.x - projBase.x, farBase.y - projBase.y) >= 1e-6
+        farEnd: { x: farNorm.x, y: farNorm.y },
+        path, target, segment: i,
+        extra: path.length > 0
       };
     }
   }
@@ -4626,7 +4823,13 @@ function completeGuideWire(armed, basePoints) {
   const pts = (basePoints || []).map(p => ({ x: p.x, y: p.y }));
   const same = (a, b) => Math.hypot((a.x - b.x) * state.baseW, (a.y - b.y) * state.baseH) < 1e-4;
   if (!pts.length || !same(pts[pts.length - 1], armed.proj)) pts.push({ x: armed.proj.x, y: armed.proj.y });
-  if (!same(armed.farEnd, armed.proj) && !same(pts[pts.length - 1], armed.farEnd)) pts.push({ x: armed.farEnd.x, y: armed.farEnd.y });
+  // US-60/US-61: follow every remaining waypoint toward the target end in
+  // order, dropping a waypoint that coincides with the projection or with the
+  // previous point (projection exactly on a bend / target end, no duplicates).
+  for (const wp of guideArmedPath(armed)) {
+    if (same(wp, pts[pts.length - 1])) continue;
+    pts.push({ x: wp.x, y: wp.y });
+  }
   state.wireArmed = null;
   state.wireDrag = null;
   state.guideDrag = null;
@@ -4768,22 +4971,29 @@ function drawDraft(ctx) {
       ctx.stroke();
     }
   }
-  // US-58 armed preview: projection ring, double-stroke green auto-follow
-  // segment to the guide far end, and a green ring at that far end.
+  // US-58 armed preview, US-60/US-61 polyline + target aware: projection
+  // ring, double-stroke green auto-follow polyline through the remaining
+  // waypoints to the autoTarget end, and a green ring at that target end.
+  const armedPath = (d.type === "wire" && armed) ? guideArmedPath(armed) : [];
   if (d.type === "wire" && armed) {
     const proj = pts[pts.length - 1];
     const P = toBase(proj.x, proj.y);
-    const F = toBase(armed.farEnd.x, armed.farEnd.y);
+    const followPts = [P, ...armedPath.map(p => toBase(p.x, p.y))];
+    const lastFollow = followPts[followPts.length - 1];
+    const F = lastFollow && Math.hypot(lastFollow.x - P.x, lastFollow.y - P.y) > 1e-4
+      ? lastFollow
+      : (armed.farEnd ? toBase(armed.farEnd.x, armed.farEnd.y) : P);
     ctx.save();
     if (Math.hypot(F.x - P.x, F.y - P.y) > 1e-4) {
       ctx.lineCap = "round";
+      ctx.lineJoin = "round";
       ctx.setLineDash([]);
       ctx.strokeStyle = GUIDE_T.colorAutoOuter;
       ctx.lineWidth = 5 * u;
-      ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(F.x, F.y); ctx.stroke();
+      ctx.beginPath(); followPts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
       ctx.strokeStyle = GUIDE_T.colorAutoInner;
       ctx.lineWidth = 3 * u;
-      ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(F.x, F.y); ctx.stroke();
+      ctx.beginPath(); followPts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
     }
     // Projection: 10 CSS px amber ring with a dark centre dot.
     ctx.beginPath(); ctx.arc(P.x, P.y, 5 * u, 0, Math.PI * 2);
@@ -4791,7 +5001,7 @@ function drawDraft(ctx) {
     ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorArmed; ctx.stroke();
     ctx.beginPath(); ctx.arc(P.x, P.y, 1.8 * u, 0, Math.PI * 2);
     ctx.fillStyle = "#0F172A"; ctx.fill();
-    // Far end: 12 CSS px green ring.
+    // Target end: 12 CSS px green ring.
     ctx.beginPath(); ctx.arc(F.x, F.y, 6 * u, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(6,78,59,0.28)"; ctx.fill();
     ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorAutoInner; ctx.stroke();
@@ -4799,10 +5009,11 @@ function drawDraft(ctx) {
   }
   ctx.globalAlpha = 1;
   let totalPts = pts;
-  if (d.type === "wire" && armed) totalPts = [...pts, { x: armed.farEnd.x, y: armed.farEnd.y }];
+  if (d.type === "wire" && armed) totalPts = [...pts, ...armedPath];
   const total = d.type === "rack" ? rackMeters(pts, state.rackMode || "horizontal") : polyMeters(totalPts);
   const labelText = armed ? `รวม ${total.toFixed(2)} m` : `${formatMeters(total)} m`;
-  const anchorBase = armed ? toBase(armed.farEnd.x, armed.farEnd.y) : last;
+  const anchorNorm = armed && armedPath.length ? armedPath[armedPath.length - 1] : (armed ? armed.farEnd : null);
+  const anchorBase = armed && anchorNorm ? toBase(anchorNorm.x, anchorNorm.y) : last;
   labelBox(ctx, anchorBase.x + 10, anchorBase.y - 10, labelText, armed ? "#10B981" : "#38bdf8");
   ctx.restore();
   if (d.type === "wire") setWireArmedUI(!!armed);
@@ -4874,6 +5085,7 @@ function applySnapshot(json) {
   if (parsed && !Array.isArray(parsed) && parsed.masterDb) restoreMasterDbSnapshot(parsed.masterDb);
   state.selectedId = null;
   state.selectedAnnotId = null;
+  state.guideBendSel = null;
 }
 function undo() {
   if (!state.history.undo.length) return;
@@ -4924,6 +5136,9 @@ function selectItem(id) {
   // used to be picks whatever is really visible there.
   const target = id ? state.project.items.find(i => i.id === id) : null;
   if (target && !shapeVisible(target) && !tagVisible(target)) id = null;
+  // US-60: a bend-handle choice belongs to one guide only; switching guides
+  // clears it so the inspector falls back to that guide's last bend.
+  if (state.guideBendSel && state.guideBendSel.guideId !== id) state.guideBendSel = null;
   state.selectedId = id;
   updateInspector();
   refreshPageItemsList();
@@ -5126,6 +5341,7 @@ function deleteSelected() {
   pushUndo();
   removeItemIds([state.selectedId]);
   state.selectedId = null;
+  state.guideBendSel = null;
   afterChange();
   showToast("ลบรายการแล้ว", "success");
 }
@@ -5224,15 +5440,28 @@ function hitTest(pt) {
     const hd = Math.hypot((sel.x - pt.x) * state.baseW, (handleY - pt.y) * state.baseH);
     if (hd < 12) return { item: sel, dist: 0, part: "handle", vertex: -1 };
   }
-  // US-57: a selected guide's two endpoint handles win inside 16 CSS px, so
-  // the ends can always be grabbed even when a wire runs over them.
-  if (sel && sel.type === "guide" && layerOn("guide") && Array.isArray(sel.points)) {
+  // US-57/60: a selected guide's vertex handles (A, B and every bend) win
+  // inside 16 CSS px, so they can always be grabbed even when a wire runs over
+  // them. Midpoint handles are checked next only when no vertex handle is hit,
+  // and both use the same geometry as drawGuideHandles().
+  if (sel && sel.type === "guide" && layerOn("guide") && Array.isArray(sel.points) && sel.points.length >= 2) {
     const z = state.zoom || 1;
-    for (let i = 0; i < sel.points.length && i < 2; i++) {
-      const gp = sel.points[i];
-      const hd = Math.hypot((pt.x - gp.x) * state.baseW * z, (pt.y - gp.y) * state.baseH * z);
-      if (hd <= GUIDE_T.handlePx) return { item: sel, dist: 0, vertex: i, part: "vertex" };
+    const pb = { x: pt.x * state.baseW, y: pt.y * state.baseH };
+    const ptsBase = sel.points.map(p => toBase(p.x, p.y));
+    let bestV = -1, bestVD = Infinity;
+    for (let i = 0; i < ptsBase.length; i++) {
+      const hd = Math.hypot(pb.x - ptsBase[i].x, pb.y - ptsBase[i].y) * z;
+      if (hd <= GUIDE_T.handlePx && hd < bestVD) { bestVD = hd; bestV = i; }
     }
+    if (bestV >= 0) return { item: sel, dist: 0, vertex: bestV, part: "vertex" };
+    let bestM = -1, bestMD = Infinity;
+    for (let i = 0; i < ptsBase.length - 1; i++) {
+      const m = guideMidHandleBase(ptsBase, i, 1 / z);
+      if (!m) continue;
+      const hd = Math.hypot(pb.x - m.x, pb.y - m.y) * z;
+      if (hd <= GUIDE_T.handlePx && hd < bestMD) { bestMD = hd; bestM = i; }
+    }
+    if (bestM >= 0) return { item: sel, dist: 0, vertex: bestM, part: "mid" };
   }
   // Tags are checked in their own pass, before dots and lines. A wire running
   // through a tag used to win on distance (0px) against the tag's fixed score,
@@ -5285,24 +5514,29 @@ function hitTest(pt) {
       if (d < 8 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
     }
   }
-  // US-57/59: the guide band is checked last. It is 16 px wide plus 4 CSS px
-  // slack on each side (24 px total, constant in screen pixels) and only wins
-  // when no wire, point, riser, rack, tag or hub sits under the pointer.
+  // US-57/59/60: the guide band is checked last. It is 16 px wide plus 4 CSS px
+  // slack on each side (24 px total, constant in screen pixels) around every
+  // leg of the polyline, and only wins when no wire, point, riser, rack, tag
+  // or hub sits under the pointer. A bend handle is grabbed earlier above.
   if (!best && layerOn("guide")) {
     const zoom = state.zoom || 1;
     const halfPx = GUIDE_T.bandPx / 2 + GUIDE_T.selectSlopPx;
+    const P = { x: pt.x * state.baseW, y: pt.y * state.baseH };
     let guideHit = null;
     for (const g of items) {
       if (g.type !== "guide" || !Array.isArray(g.points) || g.points.length < 2) continue;
-      const A = toBase(g.points[0].x, g.points[0].y), B = toBase(g.points[1].x, g.points[1].y);
-      const P = { x: pt.x * state.baseW, y: pt.y * state.baseH };
-      const dx = B.x - A.x, dy = B.y - A.y;
-      const len2 = dx * dx + dy * dy;
-      if (len2 < 1e-9) continue;
-      const t = clamp(((P.x - A.x) * dx + (P.y - A.y) * dy) / len2, 0, 1);
-      const dPx = Math.hypot(P.x - (A.x + t * dx), P.y - (A.y + t * dy)) * zoom;
-      if (dPx <= halfPx + 1e-6 && (!guideHit || dPx <= guideHit.dist)) {
-        guideHit = { item: g, dist: dPx, vertex: -1, part: "move" };
+      let minD = Infinity;
+      for (let i = 0; i < g.points.length - 1; i++) {
+        const A = toBase(g.points[i].x, g.points[i].y), B = toBase(g.points[i + 1].x, g.points[i + 1].y);
+        const dx = B.x - A.x, dy = B.y - A.y;
+        const len2 = dx * dx + dy * dy;
+        if (len2 < 1e-9) continue;
+        const t = clamp(((P.x - A.x) * dx + (P.y - A.y) * dy) / len2, 0, 1);
+        const dPx = Math.hypot(P.x - (A.x + t * dx), P.y - (A.y + t * dy)) * zoom;
+        if (dPx < minD) minD = dPx;
+      }
+      if (minD <= halfPx + 1e-6 && (!guideHit || minD <= guideHit.dist)) {
+        guideHit = { item: g, dist: minD, vertex: -1, part: "move" };
       }
     }
     if (guideHit) return guideHit;
@@ -5312,11 +5546,31 @@ function hitTest(pt) {
 function startDrag(hit, pt) {
   pushUndo();
   const item = hit.item;
-  const part = hit.part === "handle" ? "rotate" : (hit.part || (hit.vertex >= 0 ? "vertex" : "move"));
+  let part = hit.part === "handle" ? "rotate" : (hit.part || (hit.vertex >= 0 ? "vertex" : "move"));
+  let vertex = hit.vertex;
+  let insertedBend = false;
+  if (item && item.type === "guide" && Array.isArray(item.points)) {
+    if (part === "mid" && vertex >= 0 && vertex < item.points.length - 1) {
+      // US-60: dragging a midpoint handle inserts a real waypoint at the
+      // centre of that leg and turns the gesture into a normal bend drag, so
+      // the original leg becomes two legs through the new point.
+      const a = item.points[vertex], b = item.points[vertex + 1];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      item.points.splice(vertex + 1, 0, mid);
+      vertex = vertex + 1;
+      part = "vertex";
+      state.guideBendSel = { guideId: item.id, index: vertex };
+      insertedBend = true;
+    } else if (part === "vertex" && vertex > 0 && vertex < item.points.length - 1) {
+      // Grabbing an existing bend makes it the target of the inspector's
+      // "เอาจุดหักออก" button.
+      state.guideBendSel = { guideId: item.id, index: vertex };
+    }
+  }
   state.drag = {
     itemId: item.id,
     part,
-    vertex: hit.vertex,
+    vertex,
     start: { x: pt.x, y: pt.y },
     origin: JSON.parse(JSON.stringify(item)),
     // US-49: a tag drag starts from the tag's own offset, so grabbing a moved
@@ -5325,6 +5579,13 @@ function startDrag(hit, pt) {
     tagStart: part === "tag" ? tagOffsetOf(item) : null,
     moved: false
   };
+  if (insertedBend) {
+    item.updatedAt = Date.now();
+    afterChange();
+  } else if (item && item.type === "guide" && part === "vertex") {
+    updateInspector();
+    drawOverlay();
+  }
 }
 function updateDrag(pt) {
   const d = state.drag;
@@ -5359,12 +5620,16 @@ function updateDrag(pt) {
       if ($("riserRotationValue")) $("riserRotationValue").textContent = `${item.rotation}°`;
     }
   } else if (d.part === "vertex" && d.vertex >= 0 && item.points) {
-    if (item.type === "guide" && item.points.length === 2) {
-      // US-57: dragging a guide handle keeps the other end fixed and follows
-      // the drawing rule (≤8° snaps to 0°, Shift locks 0°/90°).
-      const other = item.points[1 - d.vertex];
+    if (item.type === "guide" && item.points.length >= 2 && d.vertex < item.points.length) {
+      // US-57/60 + UI spec US-60: dragging a guide handle moves only that
+      // vertex (end or bend) at a free angle. Holding Shift locks the affected
+      // leg to 0°/90° against its fixed neighbour: A uses points[1], B uses
+      // points[n-2], an inner bend uses the previous waypoint. The ≤8°
+      // horizontal snap belongs to drawing a new straight guide only.
+      const anchorIdx = d.vertex === 0 ? 1 : d.vertex - 1;
+      const anchor = (d.origin.points && d.origin.points[anchorIdx]) || item.points[anchorIdx];
       const cand = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
-      const snapped = guideSnapPoint(other, cand, !!d.shiftKey);
+      const snapped = d.shiftKey ? guideSnapPoint(anchor, cand, true) : cand;
       item.points[d.vertex] = { x: clamp(snapped.x, 0, 1), y: clamp(snapped.y, 0, 1) };
     } else {
       item.points[d.vertex] = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
@@ -7176,6 +7441,17 @@ function bindCanvas() {
     const raw = eventPoint(e);
     const norm = normPointFromEvent(raw);
     if (!norm) return;
+    // US-60: double-clicking a bend handle removes just that waypoint; the two
+    // neighbouring legs join back into one straight leg. Delete still removes
+    // the whole guide.
+    if (state.selectedId) {
+      const gh = hitTest(norm);
+      if (gh && gh.item && gh.item.type === "guide" && gh.part === "vertex" &&
+          gh.vertex >= 1 && gh.vertex <= gh.item.points.length - 2) {
+        removeGuideBend(gh.item, gh.vertex);
+        return;
+      }
+    }
     const hit = findAnnotationAt(norm);
     if (!hit) return;
     if (hit.type !== "text" && hit.type !== "stamp") return;
@@ -7603,12 +7879,34 @@ function updateInspector() {
         <div>${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} · ${escapeHtml(item.circuit || "")}</div>
         <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
     } else if (item.type === "guide") {
-      // US-57: a guide is not a run. The inspector shows only its name, length
-      // in metres, angle in degrees and a delete button — no spec form at all.
+      // US-57/60/61: a guide is not a run. The inspector shows its name, total
+      // length (plus angle only while straight, or segment/bend counts once
+      // bent), the A/B auto-follow target toggle, a remove-bend button when
+      // there is at least one bend, and the delete button — no spec form.
       const gLen = guideLengthMeters(item.points).toFixed(2);
-      const gAng = formatGuideAngle(guideAngleDeg(item.points));
+      const gN = item.points.length;
+      const gBends = Math.max(0, gN - 2);
+      const gStraight = gN === 2;
+      const gTarget = guideAutoTarget(item);
+      const bendIdx = selectedGuideBendIndex(item);
+      // UI spec US-60/US-61: straight guides keep the old angle and show
+      // "จุดหัก 0 จุด · 1 ช่วง"; bent guides show total length + bend/leg counts
+      // with no combined angle. The auto-follow destination group sits right
+      // under the name and above the length, then the bend hint and buttons.
+      const meta = gStraight
+        ? `ความยาว ${gLen} m · จุดหัก 0 จุด · 1 ช่วง · มุม ${escapeHtml(formatGuideAngle(guideAngleDeg(item.points)))}`
+        : `ความยาว ${gLen} m · จุดหัก ${gBends} จุด · ${gN - 1} ช่วง`;
       details.innerHTML = `<div class="font-bold text-amber-200">เส้นนำสาย</div>
-        <div data-guide-length="${gLen}">ความยาว ${gLen} m · มุม ${escapeHtml(gAng)}</div>
+        <div class="guide-target-block" data-guide-target-active="${gTarget}">
+          <div class="guide-target-label" id="guideTargetLabel">ปลายทางอัตโนมัติ</div>
+          <div class="guide-target-group" role="group" aria-labelledby="guideTargetLabel">
+            <button type="button" id="btnGuideTargetA" class="guide-target-btn${gTarget === "A" ? " is-active" : ""}" data-guide-target="A" aria-pressed="${gTarget === "A"}" title="ไป A (ต้นเส้น)">ไป A (ต้นเส้น)</button>
+            <button type="button" id="btnGuideTargetB" class="guide-target-btn${gTarget === "B" ? " is-active" : ""}" data-guide-target="B" aria-pressed="${gTarget === "B"}" title="ไป B (ปลายเส้น)">ไป B (ปลายเส้น)</button>
+          </div>
+        </div>
+        <div data-guide-length="${gLen}" data-guide-bends="${gBends}" data-guide-segments="${gN - 1}"${gStraight ? ` data-guide-angle="${escapeHtml(formatGuideAngle(guideAngleDeg(item.points)))}"` : ""}>${meta}</div>
+        ${gBends > 0 ? `<button type="button" id="btnRemoveGuideBend" class="guide-remove-bend-btn" data-guide-bend-index="${bendIdx}" title="เอาจุดหักลำดับที่ ${bendIdx} ออก">เอาจุดหักออก</button>` : ""}
+        <div class="guide-bend-hint">ลากข้าวหลามตัดเพื่อเพิ่มจุด · ดับเบิลคลิกวงกลมเพื่อเอาจุดออก</div>
         <button type="button" id="btnDeleteGuideItem" class="mt-1 px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-semibold">ลบเส้นนำสาย</button>`;
     } else {
       details.innerHTML = `<div class="font-bold text-orange-200">${escapeHtml(item.spec)} ×${item.count}</div>
@@ -11027,7 +11325,23 @@ function bindUI() {
   // inspector
   $("btnDeleteSelectedItem")?.addEventListener("click", deleteSelected);
   $("selectedItemDetails")?.addEventListener("click", (ev) => {
-    if (ev.target.closest("#btnDeleteGuideItem")) deleteSelected();
+    const item = selectedItem();
+    if (ev.target.closest("#btnDeleteGuideItem")) { deleteSelected(); return; }
+    // US-61: switch the guide's auto-follow destination (one undo step).
+    const tbtn = ev.target.closest("[data-guide-target]");
+    if (tbtn && item && item.type === "guide") { setGuideTarget(item, tbtn.dataset.guideTarget); return; }
+    // US-60: remove the chosen bend (or the last bend when none was grabbable).
+    const rbtn = ev.target.closest("#btnRemoveGuideBend");
+    if (rbtn && item && item.type === "guide") { removeGuideBend(item, Number(rbtn.dataset.guideBendIndex)); }
+  });
+  // US-61 UI spec: Left/Right arrows move focus between the two destination
+  // buttons; Enter/Space keep their native button activation.
+  $("selectedItemDetails")?.addEventListener("keydown", (ev) => {
+    const tb = ev.target.closest && ev.target.closest("[data-guide-target]");
+    if (!tb || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+    ev.preventDefault();
+    const otherId = tb.dataset.guideTarget === "A" ? "btnGuideTargetB" : "btnGuideTargetA";
+    document.getElementById(otherId)?.focus();
   });
   $("inputRiserRotation")?.addEventListener("input", (e) => {
     const item = selectedItem();
@@ -11656,7 +11970,11 @@ async function boot() {
     guide: { items: guideItems, capture: findGuideCapture, resolve: resolveWireAt, preview: wirePreviewState,
              complete: completeGuideWire, angleDeg: guideAngleDeg, formatAngle: formatGuideAngle,
              length: guideLengthMeters, snap: guideSnapPoint, draw: drawGuides, takeoff: takeoffPageItems,
-             get armed() { return state.wireArmed; }, get drag() { return state.guideDrag; }, T: GUIDE_T }, 
+             autoTarget: guideAutoTarget, setTarget: setGuideTarget, removeBend: removeGuideBend,
+             selectedBendIndex: selectedGuideBendIndex, armedPath: guideArmedPath,
+             badgeText: guideBadgeText, midHandleBase: guideMidHandleBase,
+             get armed() { return state.wireArmed; }, get drag() { return state.guideDrag; },
+             get bendSel() { return state.guideBendSel; }, T: GUIDE_T }, 
     undo, redo, pushUndo, applySnapshot, snapshotItems, persistProject,
     setTool,
     // US-29: read/set the tag plate opacity (0..1) from the console.
