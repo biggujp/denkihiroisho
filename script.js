@@ -33,7 +33,7 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 let toastTimer = null;
-function showToast(msg, type = "info") {
+function showToast(msg, type = "info", durationMs = 3800) {
   const el = $("toastNotification");
   if (!el) return;
   const colors = {
@@ -46,7 +46,7 @@ function showToast(msg, type = "info") {
   el.textContent = msg;
   el.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), Number(durationMs) > 0 ? Number(durationMs) : 3800);
 }
 function escapeHtml(s) {
   return String(s ?? "")
@@ -199,10 +199,10 @@ const PEN_SIZE_PX = 18;              // pixels per 1.0 pen at 100%
 // The seven layers the drawing actually has. "Pipe" and "tray" are not here
 // because a pipe is a conduitType field of a wire, not a separate object, so it
 // has no line or tag of its own to hide.
-const LAYER_KEYS = ["tagCount", "tagWire", "tagRack", "lineWire", "lineRack", "count", "riser"];
-const LAYER_GROUPS = { tag: ["tagCount", "tagWire", "tagRack"], line: ["lineWire", "lineRack"], mark: ["count", "riser"] };
+const LAYER_KEYS = ["tagCount", "tagWire", "tagRack", "lineWire", "lineRack", "count", "riser", "guide"];
+const LAYER_GROUPS = { tag: ["tagCount", "tagWire", "tagRack"], line: ["lineWire", "lineRack", "guide"], mark: ["count", "riser"] };
 function defaultLayers() {
-  return { tagCount: true, tagWire: true, tagRack: true, lineWire: true, lineRack: true, count: true, riser: true };
+  return { tagCount: true, tagWire: true, tagRack: true, lineWire: true, lineRack: true, count: true, riser: true, guide: true };
 }
 function readLayers() {
   const layers = defaultLayers();
@@ -273,6 +273,12 @@ const state = {
   tagPlateAlpha: readTagPlateAlpha(),
   // US-38: thickness for NEW horizontal wires; remembered across projects.
   wireWidthMm: readWireWidthMm(),
+  // US-51: settings for the next hub pin and its magnetic radius. Literals for
+  // the same start-up ordering reason as the tag plate: this runs while `state`
+  // is being created, before the hub consts below are live.
+  hubMeters: 1.5,
+  hubDir: "↑",
+  hubSnapPx: 18,
   countPerClick: 1,
   inputMode: localStorage.getItem("hiroisho_input_mode") || "auto",
   lastPointerType: "mouse",
@@ -310,6 +316,13 @@ const state = {
     legend: null
   },
   drag: null,
+  // US-57/58: guide draft gesture, wire drag-stroke gesture and the live
+  // "armed" guide capture. None of these are persisted; they only describe
+  // the gesture in progress.
+  guideDrag: null,
+  wireDrag: null,
+  wireArmed: null,
+  wireArmedUi: false,
   pointers: new Map(),
   // Touches refused at pointerdown (a palm in pen-lock mode). Their pointerup
   // must be ignored too, or the tool would run on a touch that was never
@@ -340,6 +353,13 @@ function pageNumber() {
 function pageItems(pdfId = state.project.activePdfId, page = pageNumber()) {
   if (!pdfId) return state.project.items.filter(i => !i.pdfId);
   return state.project.items.filter(i => i.pdfId === pdfId && Number(i.page) === Number(page));
+}
+
+// US-59: takeoff lists, counts and totals only ever see takeoff items. A guide
+// is an on-screen drawing aid, not a run or a point, so it is filtered out here
+// once and every list that reads this helper stays truthful.
+function takeoffPageItems(pdfId = state.project.activePdfId, page = pageNumber()) {
+  return pageItems(pdfId, page).filter(i => i && i.type !== "guide");
 }
 
 function saveMasterDb() {
@@ -577,6 +597,280 @@ function deleteCatalog(id) {
   renderMasterCatalogTable();
 }
 
+/* ================================================================== *
+ * US-52 — MASTER DB: INLINE EDIT, BULK ADD, RETRO-APPLY
+ * ================================================================== */
+
+// 全角カタカナ / 全角英数 → 半角. The DB has always meant to store half-width
+// (the modal header says so) but nothing converted the input, so a pasted
+// full-width「エコ」never matched the half-width「ｴｺ」already saved. This does
+// the conversion once, on the way in, and is idempotent.
+const KATA_FULL = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲンァィゥェォャュョッヴ";
+const KATA_HALF = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜｦﾝｧｨｩｪｫｬｭｮｯｳﾞ";
+const DAKU = { "ｶ": "ｶﾞ", "ｷ": "ｷﾞ", "ｸ": "ｸﾞ", "ｹ": "ｹﾞ", "ｺ": "ｺﾞ", "ｻ": "ｻﾞ", "ｼ": "ｼﾞ", "ｽ": "ｽﾞ", "ｾ": "ｾﾞ", "ｿ": "ｿﾞ",
+  "ﾀ": "ﾀﾞ", "ﾁ": "ﾁﾞ", "ﾂ": "ﾂﾞ", "ﾃ": "ﾃﾞ", "ﾄ": "ﾄﾞ", "ﾊ": "ﾊﾞ", "ﾋ": "ﾋﾞ", "ﾌ": "ﾌﾞ", "ﾍ": "ﾍﾞ", "ﾎ": "ﾎﾞ",
+  "ｳ": "ｳﾞ", "ﾜ": "ﾜﾞ" };
+const HAND = { "ｶ": "ｶﾞ", "ｷ": "ｷﾞ", "ｸ": "ｸﾞ", "ｹ": "ｹﾞ", "ｺ": "ｺﾞ", "ｻ": "ｻﾞ", "ｼ": "ｼﾞ", "ｽ": "ｽﾞ", "ｾ": "ｾﾞ", "ｿ": "ｿﾞ",
+  "ﾀ": "ﾀﾞ", "ﾁ": "ﾁﾞ", "ﾂ": "ﾂﾞ", "ﾃ": "ﾃﾞ", "ﾄ": "ﾄﾞ", "ﾊ": "ﾊﾞ", "ﾋ": "ﾋﾞ", "ﾌ": "ﾌﾞ", "ﾍ": "ﾍﾞ", "ﾎ": "ﾎﾞ", "ｳ": "ｳﾞ" };
+const HAND_P = { "ﾊ": "ﾊﾟ", "ﾋ": "ﾋﾟ", "ﾌ": "ﾌﾟ", "ﾍ": "ﾍﾟ", "ﾎ": "ﾎﾟ" };
+
+function toHalfWidth(raw) {
+  let t = String(raw == null ? "" : raw);
+  // Full-width ASCII block (！ .. ～) down by 0xFEE0, and the ideographic space.
+  t = t.replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+  t = t.replace(/\u3000/g, " ");
+  // Full-width katakana (+ the combined dakuten/handakuten marks).
+  t = t.replace(/[\u30A1-\u30F6\u30FD\u30FE]/g, ch => {
+    const i = KATA_FULL.indexOf(ch);
+    if (i >= 0) return KATA_HALF[i] || ch;
+    return ch;
+  });
+  t = t.replace(/\u309B/g, "ﾞ").replace(/\u309C/g, "ﾟ");
+  // Merge a separate dakuten/handakuten mark into the preceding half-width kana.
+  t = t.replace(/([ｶ-ﾎｳﾜ])([ﾞﾟ])/g, (m, k, mark) => {
+    if (mark === "ﾞ") return HAND[k] || m;
+    return HAND_P[k] || m;
+  });
+  return t;
+}
+
+// One canonical form for every value that enters the master DB or is compared
+// against it: half-width kana, trimmed, inner whitespace collapsed.
+function normalizeDbValue(raw) {
+  const half = toHalfWidth(raw);
+  return half.replace(/\s+/g, " ").trim();
+}
+// Duplicate test ignores letter case; the stored spelling is kept as typed.
+function dbKey(v) { return normalizeDbValue(v).toLowerCase(); }
+
+// Split a bulk paste: commas (both , and ，) or newlines separate values.
+function splitDbBulk(raw) {
+  return String(raw == null ? "" : raw)
+    .split(/[,\uFF0C\r\n]+/)
+    .map(v => normalizeDbValue(v))
+    .filter(Boolean);
+}
+
+// Which item fields hold a value from each list. Mirrors what newWireItem and
+// the rack builder actually write.
+const DB_ITEM_FIELDS = {
+  wireTypes: ["wireType", "extraWireType"],
+  wireSizes: ["wireSize", "extraWireSize"],
+  conduitTypes: ["conduitType"],
+  rackSpecs: ["spec"],
+  rackFittings: ["fitting"]
+};
+
+// Every item that references a value, counted the honest way: an item with the
+// same value in two places counts once as a "line" but reports both slots.
+function itemsUsingDbValue(field, value) {
+  const want = dbKey(value);
+  const hits = [];
+  for (const item of state.project.items) {
+    const slots = [];
+    for (const f of DB_ITEM_FIELDS[field] || []) {
+      if (f.startsWith("extra")) {
+        // US-55: every secondary cable counts, not only the first one.
+        const key = f === "extraWireType" ? "wireType" : f === "extraWireSize" ? "wireSize" : f;
+        const extras = Array.isArray(item.extras) ? item.extras : [];
+        for (let i = 0; i < extras.length; i++) {
+          if (dbKey((extras[i] || {})[key]) === want) slots.push({ where: "extras", key, index: i });
+        }
+      } else if (dbKey(item[f]) === want) {
+        slots.push({ where: "item", key: f });
+      }
+    }
+    if (slots.length) hits.push({ item, slots });
+  }
+  return hits;
+}
+
+// Distinct values from a list that the current project still references.
+function dbValuesInUse(field) {
+  const out = new Set();
+  for (const item of state.project.items) {
+    for (const f of DB_ITEM_FIELDS[field] || []) {
+      if (f.startsWith("extra")) {
+        const key = f === "extraWireType" ? "wireType" : f === "extraWireSize" ? "wireSize" : f;
+        const extras = Array.isArray(item.extras) ? item.extras : [];
+        for (const ex of extras) {
+          if (ex && ex[key]) out.add(ex[key]);
+        }
+      } else if (item[f]) {
+        out.add(item[f]);
+      }
+    }
+  }
+  return [...out];
+}
+
+function commitMasterDb(pushed) {
+  saveMasterDb();
+  // Direct, not scheduled: US-52 tests and the user both read the list right
+  // after the action returns, so a debounced render is not good enough.
+  refreshMasterDbUI();
+  afterChange();
+  if (!pushed) pushUndo();
+}
+
+// US-52.4: rename a value everywhere it is used. Metres are never touched, so
+// 実測長 / 立上り stay exactly as they were.
+function renameDbValueEverywhere(field, oldValue, newValue) {
+  let changed = 0;
+  for (const hit of itemsUsingDbValue(field, oldValue)) {
+    for (const slot of hit.slots) {
+      if (slot.where === "item") hit.item[slot.key] = newValue;
+      else if (hit.item.extras && hit.item.extras[slot.index]) hit.item.extras[slot.index][slot.key] = newValue;
+    }
+    hit.item.updatedAt = Date.now();
+    changed++;
+  }
+  return changed;
+}
+
+// Confirmation for a rename that is already in use. Resolves to
+// "all" | "list" | "cancel".
+function askRetroApply(field, oldValue, newValue, usedBy) {
+  const n = usedBy.length;
+  return new Promise(resolve => {
+    const host = document.createElement("div");
+    host.className = "fixed inset-0 z-[80] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4";
+    host.innerHTML = `
+      <div class="bg-slate-900 border border-violet-500/60 rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-slate-200">
+        <h3 class="text-sm font-bold text-violet-300">ค่า "${escapeHtml(oldValue)}" ถูกใช้ใน ${n} เส้น</h3>
+        <p class="text-xs leading-relaxed text-slate-300">
+          ต้องการอัปเดตเส้นที่วาดไว้แล้วให้เป็น "<span class="text-violet-300 font-bold">${escapeHtml(newValue)}</span>" ด้วยหรือไม่<br>
+          <span class="text-slate-400">ระยะเมตร (実測長 / 立上り) จะไม่เปลี่ยน</span>
+        </p>
+        <div class="flex flex-col gap-1.5 pt-1">
+          <button type="button" data-act="all" class="px-3 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold">อัปเดตเส้นทั้งหมด (${n})</button>
+          <button type="button" data-act="list" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">แก้เฉพาะรายการ</button>
+          <button type="button" data-act="cancel" class="px-3 py-2 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-400 text-xs">ยกเลิก</button>
+        </div>
+      </div>`;
+    document.body.appendChild(host);
+    const done = (v) => { host.remove(); resolve(v); };
+    host.querySelectorAll("[data-act]").forEach(b => {
+      b.addEventListener("click", () => done(b.dataset.act));
+    });
+  });
+}
+
+// Confirmation before deleting a value that lines still use.
+function askDeleteInUse(field, value, usedBy) {
+  const n = usedBy.length;
+  return new Promise(resolve => {
+    const host = document.createElement("div");
+    host.className = "fixed inset-0 z-[80] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4";
+    host.innerHTML = `
+      <div class="bg-slate-900 border border-rose-500/60 rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-slate-200">
+        <h3 class="text-sm font-bold text-rose-300">ลบ "${escapeHtml(value)}" หรือไม่</h3>
+        <p class="text-xs leading-relaxed text-slate-300">
+          ค่านี้ยังถูกใช้ใน <span class="text-rose-300 font-bold">${n} เส้น</span>
+          เส้นที่วาดไว้จะยังคงข้อความเดิมไว้ (ไม่ถูกลบ) และช่องเลือกในแผงเดินสายจะไม่ว่าง
+        </p>
+        <div class="flex flex-col gap-1.5 pt-1">
+          <button type="button" data-act="del" class="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">ลบรายการออกจากฐานข้อมูล</button>
+          <button type="button" data-act="cancel" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">ยกเลิก</button>
+        </div>
+      </div>`;
+    document.body.appendChild(host);
+    const done = (v) => { host.remove(); resolve(v); };
+    host.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => done(b.dataset.act)));
+  });
+}
+
+// US-52.1: the row becomes an input. Nothing is copied to the box above.
+let inlineEdit = null;
+function startInlineEdit(field, value) {
+  if (inlineEdit) cancelInlineEdit();
+  inlineEdit = { field, value };
+  renderDbLists();
+  const row = document.querySelector(`[data-db-row][data-db-value-row="${CSS.escape(value)}"][data-db-field="${field}"]`);
+  const input = row && row.querySelector("[data-inline-input]");
+  if (input) { input.focus(); input.select(); }
+}
+function cancelInlineEdit() {
+  inlineEdit = null;
+  renderDbLists();
+}
+async function commitInlineEdit(field, oldValue, rawValue) {
+  const value = normalizeDbValue(rawValue);
+  const current = state.masterDb[field] || [];
+  if (!value) { cancelInlineEdit(); showToast("ค่าว่างไม่ถูกบันทึก", "warn"); return; }
+  if (dbKey(value) === dbKey(oldValue)) { cancelInlineEdit(); return; }
+  if (current.some(v => dbKey(v) === dbKey(value))) {
+    showToast(`มีค่า "${value}" อยู่แล้ว`, "warn");
+    return; // leave the row open so the typo can be fixed
+  }
+  const usedBy = itemsUsingDbValue(field, oldValue);
+  let mode = "list";
+  if (usedBy.length) {
+    mode = await askRetroApply(field, oldValue, value, usedBy);
+    if (mode === "cancel") return;
+  }
+  pushUndo();
+  state.masterDb[field] = current.includes(oldValue)
+    ? current.map(v => (v === oldValue ? value : v))
+    : (current.some(v => dbKey(v) === dbKey(value)) ? current : [...current, value]);
+  state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && d.k === oldValue));
+  let touched = 0;
+  if (mode === "all") touched = renameDbValueEverywhere(field, oldValue, value);
+  inlineEdit = null;
+  commitMasterDb(true);
+  showToast(mode === "all" && touched
+    ? `แก้ไข "${oldValue}" → "${value}" · อัปเดต ${touched} เส้น`
+    : `แก้ไข "${oldValue}" → "${value}" (เฉพาะรายการ)`, "success");
+}
+
+// US-52.2 + 52.3: add many values in one go.
+function addDbValuesBulk(field, raw) {
+  const list = splitDbBulk(raw);
+  if (!list.length) { showToast("ยังไม่มีค่าที่จะเพิ่ม", "warn"); return 0; }
+  if (!Array.isArray(state.masterDb[field])) state.masterDb[field] = [];
+  pushUndo();
+  let added = 0, dup = 0;
+  for (const v of list) {
+    const cur = state.masterDb[field];
+    if (cur.some(x => dbKey(x) === dbKey(v))) { dup++; continue; }
+    cur.push(v);
+    state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && d.k === v));
+    added++;
+  }
+  commitMasterDb(true);
+  const tail = dup ? ` (ข้ามซ้ำ ${dup})` : "";
+  showToast(added ? `เพิ่ม ${added} รายการ${tail}` : `ไม่มีรายการใหม่ (ซ้ำ ${dup})`, added ? "success" : "warn");
+  return added;
+}
+
+// US-52.6: delete with a count warning, and never let a live item lose its
+// text just because the list entry went away.
+async function deleteDbValueSafe(field, value) {
+  const usedBy = itemsUsingDbValue(field, value);
+  if (usedBy.length) {
+    const ans = await askDeleteInUse(field, value, usedBy);
+    if (ans !== "del") return;
+  } else if (!confirm(`ลบ "${value}" หรือไม่?`)) {
+    return;
+  }
+  pushUndo();
+  state.masterDb[field] = (state.masterDb[field] || []).filter(v => v !== value);
+  state.masterDb.deletions.push({ f: field, k: value, at: Date.now() });
+  keepingFallback(field, value);
+  commitMasterDb(true);
+  showToast(usedBy.length ? `ลบ "${value}" แล้ว · ${usedBy.length} เส้นยังคงค่าเดิม` : `ลบ "${value}" แล้ว`, "success");
+}
+// If the deleted value was the one selected in the wire panel, put it back in
+// the dropdown so the current selection is never silently lost.
+function keepingFallback(field, value) {
+  const sel = {
+    wireTypes: "selectWireType", wireSizes: "selectWireSize", conduitTypes: "selectConduitType",
+    rackSpecs: "selectRackSpec", rackFittings: "selectRackFitting"
+  }[field];
+  const el = sel && $(sel);
+  if (el && el.value === value) state.dbFallback = { ...(state.dbFallback || {}), [field]: value };
+}
+
 function addDbValue(field, value) {
   const v = value.trim();
   if (!v) return false;
@@ -595,16 +889,44 @@ function deleteDbValue(field, value) {
   refreshMasterDbUI();
 }
 function rowHtml(field, value) {
-  return `<div class="flex items-center justify-between gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-800">
+  // US-52.1: when this row is the one being edited it renders as an input, in
+  // place. The box above the list is never touched.
+  const editing = inlineEdit && inlineEdit.field === field && inlineEdit.value === value;
+  // Row height is fixed at 32px in both states so swapping into edit mode never
+  // makes the list jump. Buttons are 28×28 so they are a real finger target.
+  if (editing) {
+    return `<div class="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 border border-violet-500 min-h-[32px]" data-db-row data-db-field="${field}" data-db-value-row="${escapeHtml(value)}">
+      <input type="text" data-inline-input value="${escapeHtml(value)}" data-inline-box
+        style="height:30px;font-size:16px;line-height:1.15"
+        class="min-w-0 flex-1 px-1.5 rounded bg-slate-950 border border-slate-600 text-slate-100 font-gothic" />
+      <button type="button" data-inline-ok title="บันทึก (Enter)"
+        class="shrink-0 w-7 h-7 flex items-center justify-center rounded bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold">✓</button>
+      <button type="button" data-inline-cancel title="ยกเลิก (Esc)"
+        class="shrink-0 w-7 h-7 flex items-center justify-center rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-bold">✕</button>
+    </div>`;
+  }
+  return `<div class="flex items-center justify-between gap-1 px-2 py-0.5 rounded bg-slate-900 border border-slate-800 min-h-[32px]" data-db-row data-db-field="${field}" data-db-value-row="${escapeHtml(value)}">
     <span class="truncate text-slate-200">${escapeHtml(value)}</span>
     <span class="flex items-center gap-1 shrink-0">
-      <button type="button" class="text-sky-400 hover:text-sky-300" data-db-edit="${field}" data-db-value="${escapeHtml(value)}" title="แก้ไข">✏️</button>
-      <button type="button" class="text-rose-400 hover:text-rose-300" data-db-del="${field}" data-db-value="${escapeHtml(value)}" title="ลบ">✕</button>
+      <button type="button" class="w-7 h-7 flex items-center justify-center rounded hover:bg-slate-700 text-sky-400 hover:text-sky-300 text-sm" data-db-edit="${field}" data-db-value="${escapeHtml(value)}" title="แก้ไขในแถว">✏️</button>
+      <button type="button" class="w-7 h-7 flex items-center justify-center rounded hover:bg-slate-700 text-rose-400 hover:text-rose-300 text-sm" data-db-del="${field}" data-db-value="${escapeHtml(value)}" title="ลบ">✕</button>
     </span>
   </div>`;
 }
 let editingDb = null;
 function renderDbLists() {
+  // Make sure the inline-edit boxes really are 30px / 16px even inside a
+  // text-xs container. One style element, applied once.
+  if (!document.getElementById("dbInlineSizes")) {
+    const st = document.createElement("style");
+    st.id = "dbInlineSizes";
+    // Both states share one row height (32px content + 2px border) so opening
+    // or closing the editor never shifts the list under the finger.
+    st.textContent = "[data-inline-box]{height:30px!important;font-size:16px!important;line-height:1.15!important}"
+      + "[data-inline-box],[data-db-row] button{min-width:28px}"
+      + "[data-db-row]{height:34px;box-sizing:border-box}";
+    document.head.appendChild(st);
+  }
   const map = {
     wireTypes: "listWireTypesDb",
     wireSizes: "listWireSizesDb",
@@ -620,12 +942,29 @@ function renderDbLists() {
       ? values.map(v => rowHtml(field, v)).join("")
       : `<div class="text-[11px] text-slate-400 italic px-1">ยังไม่มีข้อมูล</div>`;
     el.querySelectorAll("[data-db-edit]").forEach(btn => {
-      btn.addEventListener("click", () => startEditDbValue(field, btn.dataset.dbValue));
+      btn.addEventListener("click", () => startInlineEdit(field, btn.dataset.dbValue));
     });
     el.querySelectorAll("[data-db-del]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        if (confirm(`ลบ "${btn.dataset.dbValue}" หรือไม่?`)) deleteDbValue(field, btn.dataset.dbValue);
+      btn.addEventListener("click", () => { deleteDbValueSafe(field, btn.dataset.dbValue); });
+    });
+    // Double-click anywhere on the row (the text span included) starts editing.
+    el.querySelectorAll("[data-db-row]").forEach(row => {
+      row.addEventListener("dblclick", (ev) => {
+        if (ev.target.closest("[data-inline-input],[data-inline-ok],[data-inline-cancel]")) return;
+        startInlineEdit(field, row.dataset.dbValueRow);
       });
+      const input = row.querySelector("[data-inline-input]");
+      if (input) {
+        input.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); commitInlineEdit(field, row.dataset.dbValueRow, input.value); }
+          else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancelInlineEdit(); }
+        });
+        input.addEventListener("blur", () => { /* stays open until ✓ / Esc so a mis-tap does not lose typing */ });
+      }
+      row.querySelector("[data-inline-ok]")?.addEventListener("click", () => {
+        commitInlineEdit(field, row.dataset.dbValueRow, row.querySelector("[data-inline-input]").value);
+      });
+      row.querySelector("[data-inline-cancel]")?.addEventListener("click", () => cancelInlineEdit());
     });
   }
 }
@@ -674,30 +1013,48 @@ function rebuildWirePresetSelects() {
   const typeSel = $("selectWireType");
   const sizeSel = $("selectWireSize");
   const conduitSel = $("selectConduitType");
-  const keep = (sel, list) => {
+  // US-52.6: a value that was removed from the list but is still selected (or
+  // still used by a line) stays selectable, so the dropdown never blanks out and
+  // the current choice is never silently lost.
+  const keep = (sel, list, field) => {
     if (!sel) return;
     const prev = sel.value;
-    sel.innerHTML = list.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
-    if (list.includes(prev)) sel.value = prev;
+    const fb = state.dbFallback && state.dbFallback[field];
+    const extra = [];
+    if (prev && !list.includes(prev)) extra.push(prev);
+    if (fb && !list.includes(fb) && fb !== prev) extra.push(fb);
+    // US-52.6: anything the drawn lines still reference stays selectable, so
+    // editing one line can never force a silent change on the others.
+    for (const v of dbValuesInUse(field)) {
+      if (v && !list.includes(v) && !extra.includes(v) && v !== prev) extra.push(v);
+    }
+    sel.innerHTML = [...list, ...extra].map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+    if (list.includes(prev) || extra.includes(prev)) sel.value = prev;
+    else if (list.length) sel.value = list[0];
   };
-  keep(typeSel, state.masterDb.wireTypes);
-  keep(sizeSel, state.masterDb.wireSizes);
-  keep(conduitSel, state.masterDb.conduitTypes);
+  keep(typeSel, state.masterDb.wireTypes, "wireTypes");
+  keep(sizeSel, state.masterDb.wireSizes, "wireSizes");
+  keep(conduitSel, state.masterDb.conduitTypes, "conduitTypes");
 }
 function rebuildRackSelects() {
   const specSel = $("selectRackSpec");
   const fitSel = $("selectRackFitting");
-  if (specSel) {
-    const prev = specSel.value;
-    specSel.innerHTML = state.masterDb.rackSpecs.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
-    if (state.masterDb.rackSpecs.includes(prev)) specSel.value = prev;
-  }
-  if (fitSel) {
-    const prev = fitSel.value;
-    fitSel.innerHTML = `<option value="">-- ไม่มีข้อต่อ --</option>` +
-      state.masterDb.rackFittings.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
-    if (state.masterDb.rackFittings.includes(prev)) fitSel.value = prev;
-  }
+  const keepSel = (sel, list, field, blankLabel) => {
+    if (!sel) return;
+    const prev = sel.value;
+    const fb = state.dbFallback && state.dbFallback[field];
+    const extra = [];
+    if (prev && prev !== "" && !list.includes(prev)) extra.push(prev);
+    if (fb && !list.includes(fb) && fb !== prev) extra.push(fb);
+    for (const v of dbValuesInUse(field)) {
+      if (v && !list.includes(v) && !extra.includes(v) && v !== prev) extra.push(v);
+    }
+    const head = blankLabel ? `<option value="">${escapeHtml(blankLabel)}</option>` : "";
+    sel.innerHTML = head + [...list, ...extra].map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+    if (prev && (list.includes(prev) || extra.includes(prev) || prev === "")) sel.value = prev;
+  };
+  keepSel(specSel, state.masterDb.rackSpecs, "rackSpecs", null);
+  keepSel(fitSel, state.masterDb.rackFittings, "rackFittings", "-- ไม่มีข้อต่อ --");
 }
 
 /* CSV helpers */
@@ -1573,6 +1930,23 @@ function applyTransformNow() {
   if (layer) {
     layer.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
     layer.style.transformOrigin = "0 0";
+    // US-54: the overlay canvas now sits directly in the workspace (not inside
+    // the transformed layer, which resampled it on some zoom/DPR combinations).
+    // While a pan or zoom is in flight, keep its old bitmap glued to the sheet
+    // by moving its box with the layer; drawOverlayNow() re-aligns it to whole
+    // device pixels as soon as the view settles.
+    const oc = $("overlayRenderCanvas");
+    const p = oc && oc._overlayPage;
+    if (p) {
+      const lr = layer.getBoundingClientRect();
+      const ws = $("canvasWorkspace");
+      const wr = ws ? ws.getBoundingClientRect() : { left: 0, top: 0 };
+      const z = state.zoom || 1;
+      oc.style.left = `${lr.left + p.x0 * z - wr.left}px`;
+      oc.style.top = `${lr.top + p.y0 * z - wr.top}px`;
+      oc.style.width = `${p.w * z}px`;
+      oc.style.height = `${p.h * z}px`;
+    }
   }
   // New view: repaint the PDF and the overlay for it once the user pauses.
   scheduleViewRender();
@@ -1599,6 +1973,9 @@ function setPage(n) {
   }
   state.project.activePage = clamp(n, 1, pdf.pageCount);
   state.selectedId = null;
+  // US-58: a page switch clears any armed/live guide capture with the gesture.
+  clearWireTransientState();
+  if (state.draft && state.draft.type === "guide") { state.draft = null; state.guideDrag = null; }
   renderPdfPage(false);
   renderAll();
 }
@@ -2541,12 +2918,19 @@ function screenToPagePx(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
   const reg = state.viewRegion;
   if (!reg || !r.width) return { x: 0, y: 0 };
+  // US-54: the overlay box is snapped to the device pixel grid, so it can sit a
+  // fraction of a CSS pixel away from the view region. Use the page rectangle
+  // the overlay was actually drawn for (stored by drawOverlayNow) instead of
+  // recomputing from reg, or pointer picking would drift by that fraction.
+  const o = canvas._overlayRect;
+  const x0 = o ? o.x0 : reg.x0, y0 = o ? o.y0 : reg.y0;
+  const w = o ? o.w : reg.w, h = o ? o.h : reg.h;
   // css px per page px inside the region
-  const sx = r.width / Math.max(1, reg.w);
-  const sy = r.height / Math.max(1, reg.h);
+  const sx = r.width / Math.max(1, w);
+  const sy = r.height / Math.max(1, h);
   return {
-    x: reg.x0 + (clientX - r.left) / sx,
-    y: reg.y0 + (clientY - r.top) / sy
+    x: x0 + (clientX - r.left) / sx,
+    y: y0 + (clientY - r.top) / sy
   };
 }
 function pxToNormX(px) { return px / Math.max(1, state.baseW || 1) / Math.max(1, state.zoom || 1); }
@@ -2804,22 +3188,25 @@ function applyPenSize(pen) {
   afterChange();
 }
 function strokeWidthFor(item) {
-  // A real width in points, independent of the pen slider: a wire is drawn
-  // with 2.5 pt line width to match count/riser markers for crisp visibility,
-  // and a rack is drawn twice as heavy. Multiplying by penScale here
-  // is what used to let the marker slider fatten every line on the sheet.
+  // A real width in points, independent of the pen slider. Multiplying by
+  // penScale here is what used to let the marker slider fatten every line on
+  // the sheet.
   //
   // US-38: a horizontal wire may carry its own thickness (item.lineWidthPt),
   // frozen when it was placed, so changing the setting later never restyles
   // existing work. Racks and non-wire items keep their formulas.
+  //
+  // US-48: the wire default is the smallest size the slider offers (0.20 mm),
+  // not 2.5 pt. A wire saved before US-38 has no width of its own and also
+  // gets the 0.20 mm default; a wire that already stored a width keeps it, and
+  // that includes any wire saved while the default was the old 2.5 pt.
   if (item && item.type === "rack") return clamp(PEN_TIP_PT * RACK_WEIGHT, 0.25, 12);
   if (item && item.type === "wire") {
     const own = Number(item.lineWidthPt);
-    if (Number.isFinite(own) && own > 0 && Math.abs(own - PEN_TIP_PT) > 0.01) return clamp(own, 0.25, 12);
-    // Wire default stroke width: 2.5 pt to render clearly alongside count/riser points (2.5 pt).
-    return 2.5;
+    if (Number.isFinite(own) && own > 0) return clamp(own, WIRE_WIDTH_MIN_MM * PT_PER_MM, 12);
+    return wireWidthPt(WIRE_WIDTH_DEFAULT_MM);
   }
-  return 2.5;
+  return wireWidthPt(WIRE_WIDTH_DEFAULT_MM);
 }
 
 /* ---- US-38: horizontal wire thickness ------------------------------- *
@@ -2829,15 +3216,18 @@ function strokeWidthFor(item) {
  * Vertical runs (risers) draw a marker, not a line, so they are unaffected.
  * ------------------------------------------------------------------ */
 const WIRE_WIDTH_LS_KEY = "hiroisho_wire_width_mm";
-const WIRE_WIDTH_MIN_MM = 0.2, WIRE_WIDTH_MAX_MM = 2.0, WIRE_WIDTH_DEFAULT_MM = PEN_MM;
+// US-48: the default is the slider's smallest size, 0.20 mm (0.5669 pt), so a
+// plain wire stays hairline on a dense plan. The user can still choose up to
+// 2.0 mm, and every wire keeps its own frozen width once placed.
+const WIRE_WIDTH_MIN_MM = 0.2, WIRE_WIDTH_MAX_MM = 2.0, WIRE_WIDTH_DEFAULT_MM = WIRE_WIDTH_MIN_MM;
 function readWireWidthMm() {
-  // Literal 0.5 for the same start-up ordering reason as the tag plate: this
-  // runs while `state` is being created, before the consts below are live.
+  // A literal 0.2 for the same start-up ordering reason as the tag plate: this
+  // runs while `state` is being created, before the consts above are live.
   try {
     const raw = localStorage.getItem("hiroisho_wire_width_mm");
     const n = Number(raw);
-    return Number.isFinite(n) && n >= 0.2 && n <= 2.0 ? n : 0.5;
-  } catch (_) { return 0.5; }
+    return Number.isFinite(n) && n >= 0.2 && n <= 2.0 ? n : 0.2;
+  } catch (_) { return 0.2; }
 }
 function wireWidthPt(mm) {
   const m = clamp(Number(mm) || WIRE_WIDTH_DEFAULT_MM, WIRE_WIDTH_MIN_MM, WIRE_WIDTH_MAX_MM);
@@ -2903,6 +3293,168 @@ function readTagPlateAlpha() {
     return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
   } catch (_) { return 0; }
 }
+
+/* ---- US-51 Smart Riser Hub (立上りハブ) ------------------------- *
+ * One pin on the plan stands for a shared vertical drop: a board feeding
+ * several circuits leaves the same riser, so every flat run that ends on the
+ * pin picks up the same vertical length. The pin is drawn once, with a single
+ * summary tag "1.5m ↑ [xN]", instead of one marker per run stacked on top of
+ * each other.
+ *
+ * The metres are NOT copied onto the wires. Each run keeps its own cable and
+ * conduit spec, and hiroishoData() adds the hub's metres to that run's own row,
+ * so VVF2.0-3C/EP25 and VVF1.6-2C/EP16 each get +1.5m in their own line and no
+ * spec is ever multiplied by N.
+ * ------------------------------------------------------------------ */
+const HUB_SNAP_DEFAULT_PX = 18;
+const HUB_DEFAULT_METERS = 1.5;
+const HUB_COLOR = "#a855f7";
+function hubItems(list) {
+  return (list || pageItems()).filter(i => i && i.type === "hub");
+}
+function hubMetersOf(hub) {
+  const n = Number(hub && hub.meters);
+  return Number.isFinite(n) && n > 0 ? clamp(n, 0.1, 999) : HUB_DEFAULT_METERS;
+}
+function hubSnapPx() {
+  const n = Number(state.hubSnapPx);
+  return Number.isFinite(n) && n > 0 ? clamp(n, 5, 40) : HUB_SNAP_DEFAULT_PX;
+}
+// A wire is connected to a hub when its first or last point sits on it.
+function wireEndsAtHub(wire, hub) {
+  if (!wire || wire.type !== "wire" || !Array.isArray(wire.points) || !wire.points.length) return false;
+  // US-58: a run that auto-completed onto a guide keeps its endpoint exactly
+  // on the guide's far end; if a hub sat within snap range the binding is
+  // stored by id (draft.hubIds) instead of nudging the endpoint off the guide.
+  if (Array.isArray(wire.hubIds) && wire.hubIds.includes(hub.id)) return true;
+  const tol = 1e-4;
+  const test = (p) => p && Math.abs(p.x - hub.x) <= tol && Math.abs(p.y - hub.y) <= tol;
+  return test(wire.points[0]) || test(wire.points[wire.points.length - 1]);
+}
+function wiresAtHub(hub, list) {
+  return (list || pageItems()).filter(w => wireEndsAtHub(w, hub));
+}
+// Total vertical metres a run inherits from the hubs it touches. Both ends are
+// checked: a run may leave one hub and land on another.
+function hubVerticalForWire(wire, hubs) {
+  if (!wire || wire.type !== "wire" || !hubs || !hubs.length) return 0;
+  let total = 0;
+  for (const hub of hubs) {
+    if (wireEndsAtHub(wire, hub)) total += hubMetersOf(hub);
+  }
+  return total;
+}
+// Total run count per hub, for the [xN] tag: one tag, one number.
+function hubWireCount(hub, list) {
+  return wiresAtHub(hub, list).length;
+}
+// US-53: hubs a selected wire is tied to. A run can only snap to a hub on its
+// own sheet (the same set snapToHub sees while drawing), and both ends count.
+function hubsLinkedToWire(wire) {
+  if (!wire || wire.type !== "wire") return [];
+  return (state.project.items || []).filter(h => h && h.type === "hub" &&
+    h.pdfId === wire.pdfId && Number(h.page) === Number(wire.page) &&
+    wireEndsAtHub(wire, h));
+}
+// Purple "ผูก Hub 1.5m ↑" chip(s) for the inspector. Metres and direction are
+// always read from the live hub item, never copied onto the wire or hardcoded.
+function hubChipHtmlForWire(wire) {
+  return hubsLinkedToWire(wire).map(h => {
+    const m = formatMeters(hubMetersOf(h));
+    const d = h.dir === "↓" ? "↓" : "↑";
+    return `<span class="spec-hub-chip inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-bold leading-none whitespace-nowrap" data-hub-chip="${escapeHtml(h.id)}" title="เส้นนี้ผูกกับ Hub ${m}m ${d} — แก้สเปกเส้นได้โดยไม่หลุดการผูก">ผูก Hub ${m}m ${d}</span>`;
+  }).join("");
+}
+function newHubItem(pt) {
+  const meterInput = $("inputHubMeters");
+  const typed = Number(meterInput && meterInput.value);
+  return {
+    id: uid("hub"),
+    type: "hub",
+    pdfId: state.project.activePdfId,
+    page: pageNumber(),
+    x: clamp(pt.x, 0, 1),
+    y: clamp(pt.y, 0, 1),
+    meters: clamp(Number.isFinite(typed) && typed > 0 ? typed : HUB_DEFAULT_METERS, 0.1, 999),
+    dir: state.hubDir === "↓" ? "↓" : "↑",
+    area: { ...state.project.activeArea },
+    system: state.project.activeSystem,
+    color: HUB_COLOR,
+    updatedAt: Date.now()
+  };
+}
+// Place or move a hub. Returns the hub so the caller can tie a wire to it.
+function placeHub(pt) {
+  pushUndo();
+  const hub = newHubItem(pt);
+  state.project.items.push(hub);
+  rememberPageFloor(state.project.activeArea.floor);
+  afterChange();
+  return hub;
+}
+// Magnetic landing: the nearest hub within the snap radius, or null.
+function snapToHub(pt) {
+  const hubs = hubItems();
+  if (!hubs.length) return null;
+  const r = hubSnapPx();
+  let best = null, bestD = Infinity;
+  for (const h of hubs) {
+    const d = Math.hypot((h.x - pt.x) * state.baseW, (h.y - pt.y) * state.baseH);
+    if (d <= r && d < bestD) { best = h; bestD = d; }
+  }
+  return best ? { hub: best, dist: bestD, x: best.x, y: best.y } : null;
+}
+function hubHitTest(pt) {
+  const hubs = hubItems();
+  const r = Math.max(10, markerRadius() * 0.9);
+  let best = null, bestD = Infinity;
+  for (const h of hubs) {
+    const d = Math.hypot((h.x - pt.x) * state.baseW, (h.y - pt.y) * state.baseH);
+    if (d <= r && d < bestD) { best = h; bestD = d; }
+  }
+  return best;
+}
+// One glyph per hub plus one summary tag. Never a circle per wire.
+function drawRiserHub(ctx, hub, reg, list) {
+  if (!layerOn("markerCount") && !layerOn("tagWire") && !layerOn("tagCount")) return;
+  const p = toBase(hub.x, hub.y);
+  if (reg && (p.x < reg.x0 - 40 || p.x > reg.x0 + reg.w + 40 ||
+              p.y < reg.y0 - 40 || p.y > reg.y0 + reg.h + 40)) return;
+  const n = hubWireCount(hub, list);
+  const r = Math.max(4, markerRadius() * 0.62);
+  ctx.save();
+  ctx.globalAlpha = 1;
+  // The ring stays hollow so the plan underneath (and a wire arriving from any
+  // direction) is still readable through it.
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(168,85,247,0.22)";
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = HUB_COLOR;
+  ctx.stroke();
+  // A small direction glyph inside the ring: the drop runs up or down.
+  ctx.fillStyle = "#000000";
+  ctx.font = `700 ${Math.max(7, r * 1.5).toFixed(1)}px "Noto Sans JP", "M PLUS 1p", Inter, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(hub.dir === "↓" ? "↓" : "↑", p.x, p.y + 0.5);
+  // Connected wires show as a short tick on the ring, not as extra circles.
+  if (n > 0) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 2.5, 0, Math.PI * 2);
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 2]);
+    ctx.strokeStyle = "rgba(168,85,247,0.75)";
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+  // Single summary tag: "1.5m ↑ [x3]".
+  const text = `${formatMeters(hubMetersOf(hub))}m ${hub.dir === "↓" ? "↓" : "↑"}${n > 1 ? ` [x${n}]` : ""}`;
+  drawMovableTag(ctx, hub, { cx: p.x, cy: p.y - r - 4, text });
+}
+
 /* ---- Layer visibility --------------------------------------------- *
  * One place decides whether a built-from-parts piece of a plan item is
  * drawn, clickable and exported. Screen, hit test and PDF export all call
@@ -2919,6 +3471,9 @@ function tagLayerKey(item) {
   if (item.type === "rack") return "tagRack";
   // A vertical point carries its own label, so hiding wires must not take it.
   if (item.type === "riser") return "riser";
+  // US-57: a guide has no tag, but shapeVisible()/tagVisible() together answer
+  // "is this item on screen and clickable", so both keys follow the guide layer.
+  if (item.type === "guide") return "guide";
   return null;
 }
 function shapeLayerKey(item) {
@@ -2927,6 +3482,7 @@ function shapeLayerKey(item) {
   if (item.type === "riser") return "riser";
   if (item.type === "wire") return "lineWire";
   if (item.type === "rack") return "lineRack";
+  if (item.type === "guide") return "guide";
   return null;
 }
 // The marker body of a vertical point belongs to the riser layer, while its
@@ -2941,8 +3497,12 @@ function tagVisible(item) {
 }
 function setLayers(patch, opts) {
   const o = opts || {};
+  const prevGuide = layerOn("guide");
   Object.assign(state.layers, patch);
   writeJSON("hiroisho_layers", state.layers);
+  // US-59: hiding the guide layer drops any guide selection, gesture or armed
+  // capture at once. The items themselves stay in project.items untouched.
+  if (!layerOn("guide")) clearGuideTransientState();
   // Hide the thing that is selected rather than leaving an invisible item with
   // handles on it.
   if (!o.keepSelection && state.selectedId) {
@@ -2952,8 +3512,24 @@ function setLayers(patch, opts) {
       state.drag = null;
     }
   }
+  if (prevGuide !== layerOn("guide") && o.toast !== false) {
+    showToast(layerOn("guide") ? "แสดงเส้นนำสายแล้ว" : "ซ่อนเส้นนำสายแล้ว", "info");
+  }
   afterChange();
   syncLayerPanel();
+}
+function clearGuideTransientState() {
+  // Selected guide: drop the selection and handles.
+  if (state.selectedId) {
+    const sel = state.project.items.find(i => i.id === state.selectedId);
+    if (sel && sel.type === "guide") { state.selectedId = null; state.drag = null; }
+  }
+  if (state.drag) {
+    const dr = state.project.items.find(i => i.id === state.drag.itemId);
+    if (dr && dr.type === "guide") state.drag = null;
+  }
+  if (state.draft && state.draft.type === "guide") { state.draft = null; state.guideDrag = null; }
+  clearWireTransientState();
 }
 function markerRadius(item) {
   // A per-item size wins, so one small point can sit among normal ones.
@@ -3057,8 +3633,12 @@ function tagFont(size) {
   // Japanese font first, so half-width katakana (e.g. ﾄﾞ) keeps its dakuten attached.
   return `400 ${size}px 'Noto Sans JP', Inter, 'Noto Sans Thai', sans-serif`;
 }
-function labelBox(ctx, cx, cy, text) {
+// `opts.halo` forces the text-stroke halo and skips the filled plate. US-49
+// uses it for a tag the user has moved off its anchor: a plate there would
+// cover the plan it was moved to reveal.
+function labelBox(ctx, cx, cy, text, opts) {
   if (!text) return 0;
+  const forceHalo = Boolean(opts && opts.halo);
   const size = tagSizePx();
   ctx.save();
   // Japanese font first, so half-width katakana (e.g. ﾄﾞ) keeps its dakuten attached.
@@ -3070,7 +3650,7 @@ function labelBox(ctx, cx, cy, text) {
   // label read as part of the line and clicking it picked the wrong item. A
   // light plate behind the text lifts it off the drawing without hiding the
   // plan underneath.
-  const plateAlpha = tagPlateAlpha();
+  const plateAlpha = forceHalo ? 0 : tagPlateAlpha();
   if (w > 0 && plateAlpha > 0) {
     const pad = TAG_BG_PAD;
     ctx.fillStyle = `rgba(255,255,255,${plateAlpha})`;
@@ -3138,7 +3718,9 @@ function itemInRegion(item, reg) {
   const pad = 56;
   const right = reg.x0 + reg.w + pad, bottom = reg.y0 + reg.h + pad;
   const left = reg.x0 - pad, top = reg.y0 - pad;
-  if (item.type === "count" || item.type === "riser") {
+  // US-51: a hub is a single point like a marker. Without this it fell through
+  // to the polyline branch, had no `points`, and was culled on every frame.
+  if (item.type === "count" || item.type === "riser" || item.type === "hub") {
     const x = (Number(item.x) || 0) * state.baseW;
     const y = (Number(item.y) || 0) * state.baseH;
     return x >= left && x <= right && y >= top && y <= bottom;
@@ -3159,7 +3741,12 @@ function itemInRegion(item, reg) {
 // One counted marker: shape, tag and, when it is the selection, the ring and
 // rotate knob. Shared with the PDF export through drawPageLayers.
 function drawMarkerItem(ctx, item, showSelection) {
+  // US-59: guides are never part of a PDF export or any page-raster path.
+  // They are painted only by drawGuides() on the screen overlay.
+  if (item && item.type === "guide") return;
   const selected = showSelection && item.id === state.selectedId;
+  // US-51: a hub draws itself once per pin, with one summary tag.
+  if (item.type === "hub") { drawRiserHub(ctx, item, null, null); return; }
   // A count point is two things on a plan: the marker where the item sits, and
   // the quantity label above it. They hide separately now, so turning the tag
   // off leaves the marker in place and vice versa.
@@ -3190,8 +3777,7 @@ function drawMarkerItem(ctx, item, showSelection) {
     }
   }
   if (item.type === "count" && tagVisible(item)) {
-    const tag = countTagAnchor(item);
-    labelBox(ctx, tag.cx, tag.cy, tag.text);
+    drawMovableTag(ctx, item, countTagAnchor(item));
   }
   // Hiding a tag must hide the label, not the line itself. These guards used
   // to skip the whole polyline, so turning tags off made every wire vanish
@@ -3239,9 +3825,33 @@ function drawMarkerItem(ctx, item, showSelection) {
     }
   }
   if (item.type === "riser" && tagVisible(item)) {
-    const tag = riserTagAnchor(item);
-    labelBox(ctx, tag.cx, tag.cy, tag.text);
+    drawMovableTag(ctx, item, riserTagAnchor(item));
   }
+}
+// US-54: backing-store scale for the overlay canvas. The overlay must map one
+// backing pixel to one real screen (device) pixel: page pixels × zoom × DPR.
+// The old code reused the PDF bitmap's scale (zoom × DPR × quality, capped at
+// 2.5), so on a 2x screen the browser resampled a 2.5x canvas down to 2x and a
+// 2.5x canvas up to 4x at 200% zoom, softening every line, dot and ring. The
+// PDF bitmap keeps its own scale; only the overlay is locked to the screen.
+function overlayScaleFor(reg) {
+  let s = Math.max(0.02, (state.zoom || 1) * deviceScale());
+  const dim = Math.max(reg.w, reg.h) * s;
+  if (dim > MAX_CANVAS_DIM) s *= MAX_CANVAS_DIM / dim;
+  const px = reg.w * reg.h * s * s;
+  if (px > MAX_CANVAS_PIXELS) s *= Math.sqrt(MAX_CANVAS_PIXELS / px);
+  return Math.max(0.02, s);
+}
+// Set while the overlay is being painted: backing pixels per page pixel, plus
+// the backing coordinate of the page origin. 0 means "not the overlay", so the
+// PDF export path (drawPageLayers) draws exactly as it did before.
+let overlaySnapK = 0;
+let overlaySnapOX = 0;
+let overlaySnapOY = 0;
+function overlaySnapValue(v, originDev, k, devW) {
+  const off = Math.round(devW) % 2 !== 0 ? 0.5 : 0;
+  const d = v * k - originDev;
+  return (Math.round(d - off) + off + originDev) / k;
 }
 function drawOverlayNow() {
   const canvas = $("overlayRenderCanvas");
@@ -3251,49 +3861,138 @@ function drawOverlayNow() {
   if (!state.baseW || !state.baseH || !reg) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    canvas._overlayRect = null;
     return;
   }
   // The overlay lives on the same page window as the PDF bitmap, so a
   // pointer-move repaint touches one screen of pixels, not the whole sheet.
-  const rs = reg.s || regionScale(reg);
-  const bw = Math.max(1, Math.round(reg.w * rs));
-  const bh = Math.max(1, Math.round(reg.h * rs));
+  const rs = overlayScaleFor(reg);
+  const z = state.zoom || 1;
+  const dpr = deviceScale();
+  const dz = z * dpr;
+  // Keep the overlay backing store inside one 2048 px raster tile. Larger
+  // canvases get resampled along their long side by the browser at some zoom
+  // and DPR combinations (seen at 200% on a 2x screen: horizontal runs were
+  // crisp but vertical ones were smeared). When the padded window would cross
+  // that size, use a tighter window around the visible part of the sheet.
+  let ov = reg;
+  if (reg.w * rs > 2040 || reg.h * rs > 2040) {
+    const v = viewRect();
+    const W = state.baseW, H = state.baseH;
+    if (v) {
+      const vx0 = clamp(v.x0, 0, W), vx1 = clamp(v.x1, 0, W);
+      const vy0 = clamp(v.y0, 0, H), vy1 = clamp(v.y1, 0, H);
+      const padX = Math.max(0, Math.min(vx0 - reg.x0, reg.x0 + reg.w - vx1, (2036 / rs - (vx1 - vx0)) / 2));
+      const padY = Math.max(0, Math.min(vy0 - reg.y0, reg.y0 + reg.h - vy1, (2036 / rs - (vy1 - vy0)) / 2));
+      const nx0 = Math.max(reg.x0, vx0 - padX), nx1 = Math.min(reg.x0 + reg.w, vx1 + padX);
+      const ny0 = Math.max(reg.y0, vy0 - padY), ny1 = Math.min(reg.y0 + reg.h, vy1 + padY);
+      if (nx1 - nx0 > 1 && ny1 - ny0 > 1) ov = { x0: nx0, y0: ny0, w: nx1 - nx0, h: ny1 - ny0 };
+    }
+  }
+  // Position the overlay in the workspace (not inside the scaled layer). When
+  // the backing store maps 1:1 to device pixels, place the box on whole CSS
+  // pixels and size it in whole CSS pixels: together with DPR 2 that gives an
+  // even number of backing pixels on each side, the case the browser shows
+  // without any resampling. (Odd-sized, fractional or huge canvases were
+  // observed to get a sub-pixel smear on one axis.) If the budget capped the
+  // scale, fall back to the closest whole-device-pixel box.
+  const layer = $("canvasTransformLayer");
+  const ws = $("canvasWorkspace");
+  const lr = layer ? layer.getBoundingClientRect() : null;
+  const wr = ws ? ws.getBoundingClientRect() : { left: 0, top: 0 };
+  const oneToOne = Math.abs(rs - dz) < 1e-6;
+  let devL, devT, ox, oy, bw, bh, cssW, cssH;
+  if (oneToOne) {
+    const cssLeft = Math.round(lr && lr.width ? lr.left + ov.x0 * z : wr.left + ov.x0 * z);
+    const cssTop = Math.round(lr && lr.height ? lr.top + ov.y0 * z : wr.top + ov.y0 * z);
+    ox = lr && lr.width ? (cssLeft - lr.left) / z : ov.x0;
+    oy = lr && lr.height ? (cssTop - lr.top) / z : ov.y0;
+    cssW = Math.max(1, Math.ceil((ov.x0 + ov.w - ox) * z));
+    cssH = Math.max(1, Math.ceil((ov.y0 + ov.h - oy) * z));
+    bw = Math.max(1, Math.round(cssW * dpr));
+    bh = Math.max(1, Math.round(cssH * dpr));
+    devL = Math.round(cssLeft * dpr);
+    devT = Math.round(cssTop * dpr);
+  } else {
+    devL = lr && lr.width ? Math.round(lr.left * dpr + ov.x0 * dz) : Math.round(wr.left * dpr + ov.x0 * dz);
+    devT = lr && lr.height ? Math.round(lr.top * dpr + ov.y0 * dz) : Math.round(wr.top * dpr + ov.y0 * dz);
+    ox = lr && lr.width ? (devL - lr.left * dpr) / dz : ov.x0;
+    oy = lr && lr.height ? (devT - lr.top * dpr) / dz : ov.y0;
+    bw = Math.max(1, Math.ceil((ov.x0 + ov.w - ox) * rs));
+    bh = Math.max(1, Math.ceil((ov.y0 + ov.h - oy) * rs));
+    cssW = (bw / rs) * z;
+    cssH = (bh / rs) * z;
+  }
   if (canvas.width !== bw) canvas.width = bw;
   if (canvas.height !== bh) canvas.height = bh;
   canvas.style.position = "absolute";
-  canvas.style.left = `${reg.x0}px`;
-  canvas.style.top = `${reg.y0}px`;
-  canvas.style.width = `${reg.w}px`;
-  canvas.style.height = `${reg.h}px`;
-  ctx.setTransform(rs, 0, 0, rs, -reg.x0 * rs, -reg.y0 * rs);
-  ctx.clearRect(reg.x0, reg.y0, reg.w, reg.h);
+  let leftCss = devL / dpr - wr.left;
+  let topCss = devT / dpr - wr.top;
+  canvas.style.left = `${leftCss}px`;
+  canvas.style.top = `${topCss}px`;
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+  // Layout rounds CSS boxes internally; measure once and trim any leftover
+  // fraction so the canvas edges stay on the intended device pixels.
+  for (let pass = 0; pass < 2; pass++) {
+    const r = canvas.getBoundingClientRect();
+    const dx = r.left * dpr - devL, dy = r.top * dpr - devT;
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) break;
+    leftCss -= dx / dpr; topCss -= dy / dpr;
+    canvas.style.left = `${leftCss}px`;
+    canvas.style.top = `${topCss}px`;
+  }
+  const pageW = bw / rs, pageH = bh / rs;
+  canvas._overlayRect = { x0: ox, y0: oy, w: pageW, h: pageH };
+  canvas._overlayPage = { x0: ox, y0: oy, w: pageW, h: pageH };
+  ctx.setTransform(rs, 0, 0, rs, -ox * rs, -oy * rs);
+  ctx.clearRect(ox - 1, oy - 1, pageW + 2, pageH + 2);
+  overlaySnapK = rs;
+  overlaySnapOX = ox * rs;
+  overlaySnapOY = oy * rs;
   ctx.save();
   ctx.textBaseline = "middle";
+  try {
+    const pdfId = state.project.activePdfId;
+    const page = pageNumber();
+    const items = pageItems(pdfId, page);
 
-  const pdfId = state.project.activePdfId;
-  const page = pageNumber();
-  const items = pageItems(pdfId, page);
+    for (const item of items) {
+      // Skip items that fall outside the rendered window: on a busy sheet most
+      // items are off screen, and drawing them costs time every pointer move.
+      if (!itemInRegion(item, ov)) continue;
+      // US-57: guides live on the screen overlay only; they have their own
+      // pass below so the screen-space band/handles never touch the export.
+      if (item.type === "guide") continue;
+      drawMarkerItem(ctx, item, true);
+    }
 
-  for (const item of items) {
-    // Skip items that fall outside the rendered window: on a busy sheet most
-    // items are off screen, and drawing them costs time every pointer move.
-    if (!itemInRegion(item, reg)) continue;
-    drawMarkerItem(ctx, item, true);
+    // US-58: which visible guide (if any) would be armed for the current wire
+    // preview. Only that one gets the amber glow; the rest stay normal.
+    let armedGuideId = null;
+    if (state.tool === "wire" && state.draft && state.draft.type === "wire") {
+      const pv = wirePreviewState();
+      if (pv && pv.armed) armedGuideId = pv.armed.guideId;
+    } else if (state.tool === "wire") {
+      setWireArmedUI(false);
+    }
+    drawGuides(ctx, armedGuideId);
+    drawDraft(ctx);
+    drawAiZone(ctx);
+    drawCalibration(ctx);
+    if (penModeActive() && state.mouse && !state.drag && !state.draft) drawPenPick(ctx);
+    // Markup goes above the counted markers: the user just drew it and expects
+    // to see it, while a marker under a note is still clickable elsewhere.
+    drawAnnotations(ctx, ov);
+    if (state.annotDraft) drawAnnotation(ctx, state.annotDraft);
+    // Selection frame and handles go last: nothing may cover them.
+    if (state.selectedAnnotId) drawSelectionFrame(ctx, selectedAnnotation());
+    // PDF remarks last, so a review comment is never hidden under a marker tag.
+    drawComments(ctx, ov);
+  } finally {
+    overlaySnapK = 0;
+    ctx.restore();
   }
-
-  drawDraft(ctx);
-  drawAiZone(ctx);
-  drawCalibration(ctx);
-  if (penModeActive() && state.mouse && !state.drag && !state.draft) drawPenPick(ctx);
-  // Markup goes above the counted markers: the user just drew it and expects
-  // to see it, while a marker under a note is still clickable elsewhere.
-  drawAnnotations(ctx, reg);
-  if (state.annotDraft) drawAnnotation(ctx, state.annotDraft);
-  // Selection frame and handles go last: nothing may cover them.
-  if (state.selectedAnnotId) drawSelectionFrame(ctx, selectedAnnotation());
-  // PDF remarks last, so a review comment is never hidden under a marker tag.
-  drawComments(ctx, reg);
-  ctx.restore();
 }
 function hexA(hex, a) {
   const h = String(hex || "#ef4444").replace("#", "");
@@ -3306,14 +4005,52 @@ function drawPolyLine(ctx, points, color, item) {
   if (!points || points.length < 2) return;
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.lineWidth = strokeWidthFor(item);
+  const baseWidth = strokeWidthFor(item);
+  ctx.lineWidth = baseWidth;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   // All horizontal wires use a continuous (solid) line, whatever the wiring method.
   if (item.type === "wire") ctx.setLineDash([]);
+  // US-54: on the screen overlay only, put horizontal/vertical runs on the
+  // device pixel grid so both edges are crisp. The stored points are never
+  // changed and the export path (overlaySnapK === 0) draws as before.
+  const basePts = points.map(pt => toBase(pt.x, pt.y));
+  let drawPts = basePts;
+  let drawWidth = baseWidth;
+  if (overlaySnapK > 0 && basePts.length >= 2) {
+    let ortho = true;
+    for (let i = 1; i < basePts.length; i++) {
+      const dx = Math.abs(basePts[i].x - basePts[i - 1].x);
+      const dy = Math.abs(basePts[i].y - basePts[i - 1].y);
+      if (dx > 0.01 && dy > 0.01) { ortho = false; break; }
+    }
+    if (ortho) {
+      let devW = baseWidth * overlaySnapK;
+      // Snap the stroke width to whole device pixels when it is within a third
+      // of a pixel of one (1.13 -> 1, 2.27 -> 2 at DPR 2). This removes the
+      // faint half-covered fringe row on each side without fattening the line;
+      // hairline widths below 0.85 device px keep their true width.
+      const rw = Math.round(devW);
+      if (devW >= 0.85 && rw >= 1 && Math.abs(devW - rw) <= 0.35) {
+        devW = rw;
+        drawWidth = rw / overlaySnapK;
+      }
+      drawPts = basePts.map(p => ({ x: p.x, y: p.y }));
+      for (let i = 1; i < basePts.length; i++) {
+        const a = basePts[i - 1], b = basePts[i];
+        if (Math.abs(a.y - b.y) <= 0.01) {
+          const y = overlaySnapValue((a.y + b.y) / 2, overlaySnapOY, overlaySnapK, devW);
+          drawPts[i - 1].y = y; drawPts[i].y = y;
+        } else if (Math.abs(a.x - b.x) <= 0.01) {
+          const x = overlaySnapValue((a.x + b.x) / 2, overlaySnapOX, overlaySnapK, devW);
+          drawPts[i - 1].x = x; drawPts[i].x = x;
+        }
+      }
+      ctx.lineWidth = drawWidth;
+    }
+  }
   ctx.beginPath();
-  points.forEach((pt, i) => {
-    const p = toBase(pt.x, pt.y);
+  drawPts.forEach((p, i) => {
     i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
   });
   ctx.stroke();
@@ -3346,8 +4083,155 @@ function drawPolyLine(ctx, points, color, item) {
 function drawPolyTag(ctx, item) {
   if (!tagVisible(item)) return;
   const tag = polyTagAnchor(item);
-  labelBox(ctx, tag.cx, tag.cy, tag.text);
+  drawMovableTag(ctx, item, tag);
 }
+/* ---- US-51 hub panel controls ----------------------------------- */
+function hubPanelItems() {
+  return hubItems(pageItems());
+}
+function syncHubPanel() {
+  const mEl = $("inputHubMeters");
+  if (mEl && document.activeElement !== mEl) mEl.value = String(Number(state.hubMeters) || HUB_DEFAULT_METERS);
+  const snapEl = $("inputHubSnapPx");
+  if (snapEl && document.activeElement !== snapEl) snapEl.value = String(hubSnapPx());
+  const up = $("btnHubDirUp"), down = $("btnHubDirDown");
+  const dir = state.hubDir === "↓" ? "↓" : "↑";
+  if (up) up.className = `flex-1 px-2 py-1 rounded-lg font-bold text-xs ${dir === "↑" ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700 text-slate-300"}`;
+  if (down) down.className = `flex-1 px-2 py-1 rounded-lg font-bold text-xs ${dir === "↓" ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700 text-slate-300"}`;
+  const hubs = hubPanelItems();
+  let wires = 0;
+  for (const h of hubs) wires += hubWireCount(h);
+  const summary = $("hubSummary");
+  if (summary) summary.textContent = `${hubs.length} จุด · ${wires} สาย`;
+  const list = $("hubList");
+  if (list) {
+    if (!hubs.length) {
+      list.innerHTML = `<div class="text-slate-500 italic px-1">ยังไม่มีฮับ — เลือกเครื่องมือฮับแล้วแตะบนแบบ</div>`;
+    } else {
+      list.innerHTML = hubs.map((h, i) => {
+        const n = hubWireCount(h);
+        return `<div class="flex items-center justify-between gap-1 px-1.5 py-1 rounded bg-slate-900/80 border border-slate-800">
+          <span class="text-violet-300 font-mono">#${i + 1} · ${formatMeters(hubMetersOf(h))}m ${h.dir === "↓" ? "↓" : "↑"}</span>
+          <span class="text-slate-400 font-gothic">${n > 1 ? `x${n}` : n === 1 ? "1 เส้น" : "ยังไม่มีสาย"}</span>
+        </div>`;
+      }).join("");
+    }
+  }
+  // A wire whose ends changed (delete/undo) must re-report its [xN] at once.
+  if (typeof drawOverlay === "function") drawOverlay();
+}
+function bindHubPanel() {
+  const meters = $("inputHubMeters");
+  const applyMeters = () => {
+    const v = Number(meters && meters.value);
+    state.hubMeters = clamp(Number.isFinite(v) && v > 0 ? v : HUB_DEFAULT_METERS, 0.1, 999);
+    // Changing the value retunes the hub being edited, if one is selected.
+    const sel = state.project.items.find(i => i.id === state.selectedId && i.type === "hub");
+    if (sel) { sel.meters = state.hubMeters; sel.updatedAt = Date.now(); afterChange(); }
+    syncHubPanel();
+  };
+  meters?.addEventListener("input", applyMeters);
+  meters?.addEventListener("change", applyMeters);
+  const setDir = (d) => {
+    state.hubDir = d;
+    const sel = state.project.items.find(i => i.id === state.selectedId && i.type === "hub");
+    if (sel) { sel.dir = d; sel.updatedAt = Date.now(); afterChange(); }
+    syncHubPanel();
+  };
+  $("btnHubDirUp")?.addEventListener("click", () => setDir("↑"));
+  $("btnHubDirDown")?.addEventListener("click", () => setDir("↓"));
+  $("inputHubSnapPx")?.addEventListener("input", (e) => {
+    const v = Number(e.target.value);
+    state.hubSnapPx = clamp(Number.isFinite(v) && v > 0 ? v : HUB_SNAP_DEFAULT_PX, 5, 40);
+    syncHubPanel();
+  });
+  $("btnHubReset")?.addEventListener("click", () => {
+    state.hubMeters = HUB_DEFAULT_METERS;
+    state.hubDir = "↑";
+    state.hubSnapPx = HUB_SNAP_DEFAULT_PX;
+    syncHubPanel();
+    showToast("รีเซ็ตฮับเป็น 1.5m ↑ · snap 18px", "info");
+  });
+}
+
+/* ---- US-49 Draggable tag + leader line ----------------------------- *
+ * A tag never moves the item it describes: the user shifts only the text,
+ * and the wire, rack or marker stays exactly where it was drawn. The shift
+ * is stored on the item as tagOffset {dx, dy} in base PDF units, so it is
+ * part of the project file and survives a page change or a reload.
+ *
+ * The offset is applied here rather than inside each anchor, so the anchor
+ * still reports the true anchor point (the place the leader line must end)
+ * and every tag kind (wire, rack, count, riser, remark) behaves the same.
+ * ------------------------------------------------------------------ */
+const TAG_OFFSET_HALO_PX = 12;   // room kept white around a shifted tag
+const TAG_LEADER_MIN_PX = 3;     // below this a tag counts as unshifted
+function tagOffsetOf(item) {
+  const o = item && item.tagOffset;
+  if (!o) return { dx: 0, dy: 0 };
+  const dx = Number(o.dx), dy = Number(o.dy);
+  return { dx: Number.isFinite(dx) ? dx : 0, dy: Number.isFinite(dy) ? dy : 0 };
+}
+function tagIsShifted(item) {
+  const o = tagOffsetOf(item);
+  return Math.abs(o.dx) > 0.01 || Math.abs(o.dy) > 0.01;
+}
+// The point the leader line points back to: the centre of the line or marker
+// the tag belongs to, never the tag itself.
+function tagAnchorBase(item) {
+  if (!item) return null;
+  if (item.points && item.points.length) return polyMidBase(item.points);
+  if (Number.isFinite(item.x) && Number.isFinite(item.y)) {
+    return { x: item.x * state.baseW, y: item.y * state.baseH };
+  }
+  return null;
+}
+// Thin dotted leader from the shifted tag back to its anchor. Drawn before the
+// text so the halo of the label covers the line where the two meet.
+function drawLeaderLine(ctx, item, shifted) {
+  const anchor = tagAnchorBase(item);
+  if (!anchor) return;
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = tagLeaderColor(item);
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(anchor.x, anchor.y);
+  ctx.lineTo(shifted.cx, shifted.cy);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // A small dot on the anchor says where the tag came from, so the reader can
+  // tell that the text is a label for that line and not for a neighbour.
+  ctx.fillStyle = tagLeaderColor(item);
+  ctx.beginPath();
+  ctx.arc(anchor.x, anchor.y, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+function tagLeaderColor(item) {
+  const c = item && item.color;
+  return typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : "#ef4444";
+}
+// Draw one tag at its anchor plus any user shift. Shifted tags always use the
+// halo (no filled plate) so a moved label can never hide the plan underneath.
+function drawMovableTag(ctx, item, anchor) {
+  if (!anchor || !anchor.text) return;
+  const off = tagOffsetOf(item);
+  const cx = anchor.cx + off.dx;
+  const cy = anchor.cy + off.dy;
+  const shifted = Math.abs(off.dx) > TAG_LEADER_MIN_PX || Math.abs(off.dy) > TAG_LEADER_MIN_PX;
+  if (shifted) drawLeaderLine(ctx, item, { cx, cy });
+  labelBox(ctx, cx, cy, anchor.text, shifted ? { halo: true } : undefined);
+}
+// The tag as the pointer sees it: anchor plus shift.
+function tagHitAnchor(item) {
+  const anchor = tagAnchorFor(item);
+  if (!anchor) return null;
+  const off = tagOffsetOf(item);
+  return { cx: anchor.cx + off.dx, cy: anchor.cy + off.dy, text: anchor.text };
+}
+
 // Point at half of the polyline length (base PDF units), so the tag sits
 // centered on the line instead of at its last point.
 function polyMidBase(points) {
@@ -3370,11 +4254,437 @@ function polyMidBase(points) {
   }
   return pts[pts.length - 1];
 }
+/* ================================================================== *
+ * US-57..US-59 — Guide line (เส้นนำสาย)
+ * A guide is a project item { type:"guide", points:[A,B], pdfId, page,
+ * area, system } with no Tag, no cable/conduit spec and no takeoff row.
+ * It is drawn on the screen overlay only, in CSS-pixel units so the
+ * 16 px band, 1 px axis, handles and badge keep their size at every zoom.
+ * ================================================================== */
+const GUIDE_T = Object.freeze({
+  bandPx: 16, bandAlpha: 0.35, armedBandAlpha: 0.40,
+  axisPx: 1, selectSlopPx: 4, capturePx: 8, minLenPx: 6,
+  horizSnapDeg: 8, handlePx: 16, handleSizePx: 12,
+  colorAxis: "#A16207", colorBand: "250,204,21",
+  colorStartFill: "#FFFFFF", colorEndFill: "#F59E0B", colorEndStroke: "#78350F",
+  colorSelected: "#2563EB", colorArmed: "#F59E0B",
+  colorAutoOuter: "#064E3B", colorAutoInner: "#10B981",
+  colorBadgeBg: "#0F172A", colorBadgeText: "#F8FAFC", colorBadgeArmedText: "#FEF3C7"
+});
+function guideItems(list) {
+  return (list || pageItems()).filter(i => i && i.type === "guide" && Array.isArray(i.points) && i.points.length >= 2);
+}
+function guideLengthMeters(points) {
+  return Array.isArray(points) && points.length >= 2 ? polyMeters(points) : 0;
+}
+// Angle from the horizontal axis, folded into (-90, 90] so a guide drawn
+// right-to-left is still 0° when it is horizontal.
+function guideAngleDeg(points) {
+  if (!Array.isArray(points) || points.length < 2) return 0;
+  const a = points[0], b = points[1];
+  const dx = (b.x - a.x) * (state.baseW || 1), dy = (b.y - a.y) * (state.baseH || 1);
+  if (!dx && !dy) return 0;
+  let deg = Math.atan2(dy, dx) * 180 / Math.PI;
+  if (deg > 90) deg -= 180;
+  else if (deg <= -90) deg += 180;
+  return deg;
+}
+function formatGuideAngle(deg) {
+  const n = Number(deg) || 0;
+  if (Math.abs(n) < 0.05) return "0°";
+  if (Math.abs(Math.abs(n) - 90) < 0.05) return "90°";
+  return `${n.toFixed(1)}°`;
+}
+function guideBadgeText(points) {
+  return `${guideLengthMeters(points).toFixed(2)} m • ${formatGuideAngle(guideAngleDeg(points))}`;
+}
+// Drawing rule shared by the guide tool and by handle drags: Shift locks to
+// 0°/90°, a near-horizontal drag (≤8°) snaps to exactly 0°, anything else is
+// kept as drawn. Returns a normalised point (x, y) relative to the fixed end a.
+function guideSnapPoint(a, b, shiftKey) {
+  const W = state.baseW || 1, H = state.baseH || 1;
+  const dx = (b.x - a.x) * W, dy = (b.y - a.y) * H;
+  if (!dx && !dy) return { x: b.x, y: b.y };
+  let ex = b.x, ey = b.y;
+  if (shiftKey) {
+    if (Math.abs(dx) >= Math.abs(dy)) ey = a.y; else ex = a.x;
+  } else {
+    const ang = Math.abs(dx) < 1e-9 ? 90 : Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI;
+    if (ang <= GUIDE_T.horizSnapDeg + 1e-9) ey = a.y;
+  }
+  return { x: ex, y: ey };
+}
+function beginGuideDraft(pt, e) {
+  const a = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+  state.draft = { type: "guide", points: [{ ...a }, { ...a }] };
+  state.guideDrag = { pointerId: e?.pointerId, start: a, shiftKey: !!e?.shiftKey };
+  state.selectedId = null;
+  state.selectedAnnotId = null;
+  updateInspector();
+  drawOverlay();
+}
+function updateGuideDraft(pt, e) {
+  const d = state.draft;
+  if (!d || d.type !== "guide" || !state.guideDrag) return;
+  const a = d.points[0];
+  const raw = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+  const b = guideSnapPoint(a, raw, !!e?.shiftKey);
+  d.points[1] = { x: clamp(b.x, 0, 1), y: clamp(b.y, 0, 1) };
+  state.guideDrag.shiftKey = !!e?.shiftKey;
+}
+function guideDraftLengthPx(d) {
+  if (!d || !Array.isArray(d.points) || d.points.length < 2) return 0;
+  const a = d.points[0], b = d.points[1];
+  return Math.hypot((b.x - a.x) * state.baseW, (b.y - a.y) * state.baseH) * (state.zoom || 1);
+}
+function endGuideDraft(commit) {
+  const d = state.draft;
+  state.guideDrag = null;
+  if (!d || d.type !== "guide") { drawOverlay(); return; }
+  state.draft = null;
+  if (!commit || guideDraftLengthPx(d) < GUIDE_T.minLenPx - 1e-6) { drawOverlay(); return; }
+  const item = {
+    id: uid("gd"),
+    type: "guide",
+    pdfId: state.project.activePdfId,
+    page: pageNumber(),
+    points: [{ x: d.points[0].x, y: d.points[0].y }, { x: d.points[1].x, y: d.points[1].y }],
+    area: { ...state.project.activeArea },
+    system: state.project.activeSystem,
+    updatedAt: Date.now()
+  };
+  pushUndo();
+  state.project.items.push(item);
+  state.selectedId = item.id;
+  rememberPageFloor(state.project.activeArea.floor);
+  afterChange();
+}
+
+/* ---- Guide screen drawing (overlay only, never export) ------------- */
+function guideCanvasMetrics() {
+  const layer = $("canvasTransformLayer"), ws = $("canvasWorkspace");
+  if (!layer || !ws) return null;
+  const lr = layer.getBoundingClientRect(), wr = ws.getBoundingClientRect();
+  if (!lr.width || !wr.width) return null;
+  const z = state.zoom || 1;
+  return { x0: (wr.left - lr.left) / z, y0: (wr.top - lr.top) / z, x1: (wr.right - lr.left) / z, y1: (wr.bottom - lr.top) / z };
+}
+function drawGuideBadge(ctx, anchor, text, u, opts) {
+  const armed = !!(opts && opts.armed);
+  ctx.save();
+  ctx.font = `600 ${11 * u}px Inter, "Noto Sans Thai", system-ui, sans-serif`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const tw = ctx.measureText(text).width;
+  const padX = 6 * u, padY = 3 * u;
+  const bw = tw + padX * 2, bh = 11 * u + padY * 2;
+  let top = anchor.y - 12 * u - bh;
+  let cx = anchor.x;
+  const m = guideCanvasMetrics();
+  if (m) {
+    // Near the top edge the badge flips below the axis, and it never leaves
+    // the visible workspace horizontally.
+    if (top < m.y0 + 4 * u) top = anchor.y + 12 * u;
+    const minC = m.x0 + 4 * u + bw / 2, maxC = m.x1 - 4 * u - bw / 2;
+    if (maxC >= minC) cx = clamp(cx, minC, maxC);
+  }
+  const x = cx - bw / 2, y = top, r = 4 * u;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, bw, bh, r); else ctx.rect(x, y, bw, bh);
+  ctx.fillStyle = GUIDE_T.colorBadgeBg;
+  ctx.fill();
+  ctx.fillStyle = armed ? GUIDE_T.colorBadgeArmedText : GUIDE_T.colorBadgeText;
+  ctx.fillText(text, x + padX, y + bh / 2 + 0.5 * u);
+  ctx.restore();
+}
+function drawGuideSideLines(ctx, A, B, u, offsetPx, widthPx, style) {
+  const dx = B.x - A.x, dy = B.y - A.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  ctx.save();
+  ctx.strokeStyle = style;
+  ctx.lineWidth = widthPx * u;
+  ctx.lineCap = "butt";
+  ctx.setLineDash([]);
+  for (const s of [-1, 1]) {
+    const ox = nx * s * offsetPx * u, oy = ny * s * offsetPx * u;
+    ctx.beginPath(); ctx.moveTo(A.x + ox, A.y + oy); ctx.lineTo(B.x + ox, B.y + oy); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawGuideShape(ctx, A, B, u, opts) {
+  const o = opts || {};
+  const armed = !!o.armed, selected = !!o.selected;
+  const dx = B.x - A.x, dy = B.y - A.y;
+  const len = Math.hypot(dx, dy);
+  const ux = len > 1e-6 ? dx / len : 1, uy = len > 1e-6 ? dy / len : 0;
+  const px = -uy, py = ux;
+  ctx.save();
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "round";
+  ctx.setLineDash([]);
+  // Highlight band: 16 CSS px, butt caps, opacity ≤ 0.40, normal blend. It is
+  // always painted directly over the drawing (no opaque under-stroke), so the
+  // selected and armed states keep the same translucent fill.
+  ctx.strokeStyle = `rgba(${GUIDE_T.colorBand},${armed ? GUIDE_T.armedBandAlpha : GUIDE_T.bandAlpha})`;
+  ctx.lineWidth = GUIDE_T.bandPx * u;
+  ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
+  // Armed: 4 CSS px amber glow just outside each edge of the band (winning
+  // guide only), drawn as two side strips so the band itself stays clean.
+  if (armed) drawGuideSideLines(ctx, A, B, u, GUIDE_T.bandPx / 2 + 2, 4, "rgba(245,158,11,0.55)");
+  // Selected: 2 CSS px blue outline hugging the outside of the 16 px band.
+  if (selected) drawGuideSideLines(ctx, A, B, u, GUIDE_T.bandPx / 2 + 1, 2, GUIDE_T.colorSelected);
+  // Solid 1 CSS px axis. #A16207 keeps ≥4.2:1 on white and on black.
+  ctx.strokeStyle = selected ? GUIDE_T.colorSelected : GUIDE_T.colorAxis;
+  ctx.lineWidth = GUIDE_T.axisPx * u;
+  ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
+  // A: start ring, 8 CSS px across (white fill, 2 px axis-coloured stroke).
+  ctx.beginPath();
+  ctx.arc(A.x, A.y, 4 * u, 0, Math.PI * 2);
+  ctx.fillStyle = GUIDE_T.colorStartFill; ctx.fill();
+  ctx.lineWidth = 2 * u;
+  ctx.strokeStyle = selected ? GUIDE_T.colorSelected : GUIDE_T.colorAxis;
+  ctx.stroke();
+  // B: arrowhead 12 CSS px long centred on B, pointing from A to B.
+  const tipX = B.x + ux * 6 * u, tipY = B.y + uy * 6 * u;
+  const baseX = B.x - ux * 6 * u, baseY = B.y - uy * 6 * u;
+  const half = 5 * u;
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(baseX + px * half, baseY + py * half);
+  ctx.lineTo(baseX - px * half, baseY - py * half);
+  ctx.closePath();
+  ctx.fillStyle = GUIDE_T.colorEndFill; ctx.fill();
+  ctx.lineWidth = 1.5 * u; ctx.strokeStyle = GUIDE_T.colorEndStroke; ctx.lineJoin = "round"; ctx.stroke();
+  // "B" label beside the arrowhead with a white halo so any plan underneath
+  // stays readable; prefers the lower/right side.
+  let lpx = px, lpy = py;
+  if (lpy < -0.01 || (Math.abs(lpy) <= 0.01 && lpx < 0)) { lpx = -lpx; lpy = -lpy; }
+  ctx.font = `700 ${10 * u}px Inter, system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const lx = B.x + lpx * 10 * u, ly = B.y + lpy * 10 * u;
+  ctx.lineWidth = 2.5 * u;
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.strokeText("B", lx, ly);
+  ctx.fillStyle = GUIDE_T.colorEndStroke;
+  ctx.fillText("B", lx, ly);
+  ctx.restore();
+}
+function drawGuideHandles(ctx, A, B, u) {
+  const s = GUIDE_T.handleSizePx * u, hs = s / 2;
+  ctx.save();
+  for (const P of [A, B]) {
+    ctx.beginPath();
+    ctx.rect(P.x - hs, P.y - hs, s, s);
+    ctx.fillStyle = "#FFFFFF"; ctx.fill();
+    ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorSelected; ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawGuides(ctx, armedGuideId) {
+  if (!layerOn("guide") || !state.baseW || !state.baseH) return;
+  const u = 1 / (state.zoom || 1);
+  const list = guideItems(pageItems());
+  if (!list.length) return;
+  const reg = state.viewRegion;
+  // Selected guide last so its outline and handles sit above other guides.
+  const ordered = list.slice().sort((a, b) => (a.id === state.selectedId ? 1 : 0) - (b.id === state.selectedId ? 1 : 0));
+  for (const g of ordered) {
+    if (!itemInRegion(g, reg)) continue;
+    const A = toBase(g.points[0].x, g.points[0].y), B = toBase(g.points[1].x, g.points[1].y);
+    const selected = g.id === state.selectedId;
+    const armed = g.id === armedGuideId;
+    drawGuideShape(ctx, A, B, u, { selected, armed });
+    drawGuideBadge(ctx, B, guideBadgeText(g.points), u, { armed });
+    if (selected) drawGuideHandles(ctx, A, B, u);
+  }
+}
+function drawGuideDraft(ctx, d) {
+  if (!d || !Array.isArray(d.points) || d.points.length < 2) return;
+  const A0 = d.points[0], B0 = d.points[1];
+  const A = toBase(A0.x, A0.y), B = toBase(B0.x, B0.y);
+  const u = 1 / (state.zoom || 1);
+  drawGuideShape(ctx, A, B, u, { selected: false, armed: false });
+  drawGuideBadge(ctx, B, `${guideLengthMeters([A0, B0]).toFixed(2)} m • ${formatGuideAngle(guideAngleDeg([A0, B0]))}`, u, {});
+}
+
+/* ---- US-58: guide capture (screen-space 8 CSS px) and auto-follow ---- */
+function guideVisibleForCapture() {
+  if (!layerOn("guide")) return [];
+  const pdfId = state.project.activePdfId, page = pageNumber();
+  return state.project.items.filter(i => i && i.type === "guide" &&
+    i.pdfId === pdfId && Number(i.page) === Number(page) &&
+    Array.isArray(i.points) && i.points.length >= 2);
+}
+// Distance is measured perpendicular to the guide axis in screen pixels, so
+// the 8 px zone feels the same at 100% and 200% zoom and on every viewport.
+// Among several guides the closest wins; a tie goes to the newest item.
+function findGuideCapture(cursor, prev) {
+  const guides = guideVisibleForCapture();
+  if (!guides.length || !state.baseW || !state.baseH) return null;
+  const W = state.baseW, H = state.baseH;
+  const zoom = state.zoom || 1;
+  const cx = cursor.x * W, cy = cursor.y * H;
+  const px = prev ? prev.x * W : null, py = prev ? prev.y * H : null;
+  const order = new Map();
+  state.project.items.forEach((it, i) => order.set(it.id, i));
+  let best = null;
+  for (const g of guides) {
+    const A = { x: g.points[0].x * W, y: g.points[0].y * H };
+    const B = { x: g.points[1].x * W, y: g.points[1].y * H };
+    const dx = B.x - A.x, dy = B.y - A.y;
+    const len2 = dx * dx + dy * dy;
+    if (len2 < 1e-9) continue;
+    const t = ((cx - A.x) * dx + (cy - A.y) * dy) / len2;
+    const fx = A.x + t * dx, fy = A.y + t * dy;
+    const perpPx = Math.hypot(cx - fx, cy - fy) * zoom;
+    if (perpPx > GUIDE_T.capturePx + 1e-6) continue;
+    const tc = clamp(t, 0, 1);
+    const projBase = { x: A.x + tc * dx, y: A.y + tc * dy };
+    let farBase = projBase;
+    if (t >= 0 && t <= 1) {
+      // Far end = the guide end ahead of the projection along the direction of
+      // travel. Perpendicular arrivals pick B (the arrow end); a run that has
+      // already passed the far end only snaps back to that end, never beyond.
+      const dirx = px !== null ? cx - px : dx;
+      const diry = px !== null ? cy - py : dy;
+      const along = dirx * dx + diry * dy;
+      const tol = 1e-9 * Math.max(1, Math.hypot(dirx, diry) * Math.sqrt(len2));
+      const towardB = along >= -tol;
+      farBase = towardB ? B : A;
+      if (Math.hypot(farBase.x - projBase.x, farBase.y - projBase.y) < 1e-6) farBase = projBase;
+    }
+    const idx = order.has(g.id) ? order.get(g.id) : -1;
+    if (!best || perpPx < best.perpPx - 1e-6 || (Math.abs(perpPx - best.perpPx) <= 1e-6 && idx > best.order)) {
+      best = {
+        guideId: g.id, order: idx, perpPx,
+        proj: { x: projBase.x / W, y: projBase.y / H },
+        farEnd: { x: farBase.x / W, y: farBase.y / H },
+        extra: Math.hypot(farBase.x - projBase.x, farBase.y - projBase.y) >= 1e-6
+      };
+    }
+  }
+  return best;
+}
+// One resolved cursor point: armed guide projection wins over every other
+// snap; otherwise only the US-51 hub landing applies (as before).
+function resolveWireAt(cursor, prev) {
+  const cap = findGuideCapture(cursor, prev);
+  if (cap) return { pt: { x: cap.proj.x, y: cap.proj.y }, armed: cap };
+  const hs = snapToHub(cursor);
+  if (hs) return { pt: { x: hs.x, y: hs.y }, armed: null };
+  return { pt: { x: cursor.x, y: cursor.y }, armed: null };
+}
+function wirePreviewState() {
+  const d = state.draft;
+  if (!d || d.type !== "wire" || !Array.isArray(d.points)) return null;
+  if (state.wireDrag && state.wireDrag.moved) {
+    return { pts: d.points.map(p => ({ x: p.x, y: p.y })), armed: state.wireArmed || null, dragging: true };
+  }
+  if (d.points.length >= 1 && state.mouse) {
+    const prev = d.points[d.points.length - 1];
+    const res = resolveWireAt(state.mouse, prev);
+    return { pts: [...d.points.map(p => ({ x: p.x, y: p.y })), { x: res.pt.x, y: res.pt.y }], armed: res.armed || null, dragging: false };
+  }
+  return { pts: d.points.map(p => ({ x: p.x, y: p.y })), armed: null, dragging: false };
+}
+function setWireArmedUI(armed) {
+  const on = !!armed;
+  if (state.wireArmedUi === on) return;
+  state.wireArmedUi = on;
+  const row = $("wireArmedStatus");
+  if (row) {
+    row.classList.toggle("hidden", !on);
+    row.classList.toggle("flex", on);
+  }
+}
+function clearWireTransientState() {
+  state.wireDrag = null;
+  state.wireArmed = null;
+  setWireArmedUI(false);
+}
+// Move the provisional last point of the wire draft for a drag stroke. The
+// first press on an empty sheet appended only the start; the first movement
+// appends the moving end, later moves replace it.
+function moveWireDrag(wd, d, snapped) {
+  if (!wd || !d || d.type !== "wire") return;
+  if (wd.pendingAppend) {
+    d.points.push({ x: snapped.x, y: snapped.y });
+    wd.pendingAppend = false;
+  }
+  const idx = d.points.length - 1;
+  const prev = d.points[idx - 1];
+  if (!prev) return;
+  const res = resolveWireAt(snapped, prev);
+  d.points[idx] = { x: res.pt.x, y: res.pt.y };
+  state.wireArmed = res.armed || null;
+}
+// Armed click or drag release: build [previous..., projection, farEnd] as one
+// normal wire (real metres, usual Tag, one undo step) and end the draft now.
+function completeGuideWire(armed, basePoints) {
+  const pts = (basePoints || []).map(p => ({ x: p.x, y: p.y }));
+  const same = (a, b) => Math.hypot((a.x - b.x) * state.baseW, (a.y - b.y) * state.baseH) < 1e-4;
+  if (!pts.length || !same(pts[pts.length - 1], armed.proj)) pts.push({ x: armed.proj.x, y: armed.proj.y });
+  if (!same(armed.farEnd, armed.proj) && !same(pts[pts.length - 1], armed.farEnd)) pts.push({ x: armed.farEnd.x, y: armed.farEnd.y });
+  state.wireArmed = null;
+  state.wireDrag = null;
+  state.guideDrag = null;
+  if (pts.length < 2) { setWireArmedUI(false); drawOverlay(); return; }
+  // US-51 + US-58: if the far end lies inside a hub's snap radius the run is
+  // tied to that hub by id; the endpoint itself stays exactly on the guide.
+  const end = pts[pts.length - 1];
+  const hs = snapToHub(end);
+  state.draft = { type: "wire", points: pts, autoGuide: true, hubIds: hs ? [hs.hub.id] : [] };
+  finishDraft();
+}
+function finishWireDragInteraction(e, cancelled) {
+  const wd = state.wireDrag;
+  if (!wd) return false;
+  if (!wd.moved || cancelled) {
+    state.wireDrag = null;
+    state.wireArmed = null;
+    setWireArmedUI(false);
+    return true;
+  }
+  const d = state.draft;
+  if (!d || d.type !== "wire") {
+    state.wireDrag = null; state.wireArmed = null; setWireArmedUI(false);
+    return true;
+  }
+  // Resolve the final point one last time from the release coordinates.
+  let snapped;
+  try {
+    const raw = eventPoint(e);
+    snapped = snapPoint(raw, e);
+  } catch (_) {
+    snapped = d.points[d.points.length - 1];
+  }
+  state.wireDrag = null;
+  moveWireDrag(wd, d, snapped);
+  if (state.wireArmed) completeGuideWire(state.wireArmed, d.points.slice(0, -1));
+  else finishDraft();
+  return true;
+}
+
 function drawDraft(ctx) {
   const d = state.draft;
   if (!d) return;
-  const pts = [...d.points];
-  if (state.mouse) pts.push(state.mouse);
+  // US-57: guide draft has its own highlighter preview (band, axis, A, B, badge).
+  if (d.type === "guide") { drawGuideDraft(ctx, d); return; }
+  let pts;
+  let armed = null;
+  if (d.type === "wire") {
+    const pv = wirePreviewState();
+    pts = pv ? pv.pts.map(p => ({ x: p.x, y: p.y })) : [];
+    armed = pv ? pv.armed : null;
+  } else {
+    pts = [...d.points];
+    if (state.mouse) {
+      const hubSnap = snapToHub(state.mouse);
+      pts.push(hubSnap ? { x: hubSnap.x, y: hubSnap.y } : state.mouse);
+    }
+  }
   if (pts.length < 2) {
     if (pts.length === 1) {
       // The very first point, before any line exists, in the same colours the
@@ -3389,11 +4699,19 @@ function drawDraft(ctx) {
       ctx.lineWidth = 1.2; ctx.strokeStyle = c; ctx.stroke();
       ctx.restore();
     }
+    if (d.type === "wire") setWireArmedUI(false);
     return;
   }
+  const u = 1 / (state.zoom || 1);
   ctx.save();
   ctx.strokeStyle = d.type === "rack" ? "#f97316" : "#38bdf8";
-  ctx.lineWidth = 2;
+  // US-48: the blue draft line is drawn at exactly the width the wire will
+  // have once it is placed, so what the user sees while dragging matches the
+  // finished line at every slider setting. A rack draft is not a wire and
+  // keeps its old preview thickness.
+  ctx.lineWidth = d.type === "wire"
+    ? Math.max(0.4, wireWidthPt(state.wireWidthMm))
+    : 2;
   // Preview line is continuous too, so the drawn line looks the same as the preview.
   ctx.setLineDash([]);
   ctx.beginPath();
@@ -3403,14 +4721,7 @@ function drawDraft(ctx) {
   });
   ctx.stroke();
   ctx.setLineDash([]);
-  // Every placed point gets a dot. Only the newest one used to be drawn, so a
-  // run with three clicks looked like a single dot and the user reasonably
-  // concluded the extra clicks had not registered. The dots use the preview
-  // colour rather than amber, so the "yellow blob" complaint stays fixed.
-  //
-  // The dots are semi-transparent and smaller than before: solid 3.5px discs
-  // measured about 8.9 CSS px across on a 2px preview line, so the start point
-  // buried both the line it belonged to and the plan beneath it.
+  // Every placed point gets a dot (hollow ring at the start, small discs after).
   const dotColor = d.type === "rack" ? "#f97316" : "#0284c7";
   ctx.globalAlpha = DRAFT_DOT_ALPHA;
   d.points.forEach((pt, i) => {
@@ -3418,8 +4729,6 @@ function drawDraft(ctx) {
     ctx.beginPath();
     ctx.arc(p.x, p.y, DRAFT_DOT_RADIUS, 0, Math.PI * 2);
     if (i === 0) {
-      // US-26: the start point is a hollow ring instead of a solid disc, so
-      // the run start stays readable without burying the line or the plan.
       ctx.lineWidth = 1.2;
       ctx.strokeStyle = dotColor;
       ctx.stroke();
@@ -3428,6 +4737,7 @@ function drawDraft(ctx) {
       ctx.fill();
     }
   });
+  ctx.globalAlpha = 1;
   // US-42: the live cursor dot (and its blue ring) hides equipment under the
   // point during wire/rack draft, so it is skipped for those tools.
   const last = toBase(pts[pts.length - 1].x, pts[pts.length - 1].y);
@@ -3436,12 +4746,10 @@ function drawDraft(ctx) {
     ctx.fillStyle = dotColor; ctx.fill();
     ctx.lineWidth = 1; ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.stroke();
   }
-  // US-40: while a wire/rack run is open, the magnet must be visible: a hollow
-  // target ring where the next point will actually land, and a highlight on the
-  // start ring when the pointer is close enough for a deliberate close. The
-  // gesture alone never closes the run; this only tells the user what Enter or
-  // the finish button will do.
-  if ((d.type === "wire" || d.type === "rack") && state.mouse) {
+  // US-40: while a wire/rack run is open, the magnet must be visible. While a
+  // guide is armed the endpoint belongs to the guide, so only the guide's own
+  // projection/auto-follow marks are shown (US-58: no other snap may pull it).
+  if ((d.type === "wire" || d.type === "rack") && state.mouse && !armed) {
     const m = toBase(state.mouse.x, state.mouse.y);
     const nearStart = draftStartAt(state.mouse);
     ctx.beginPath();
@@ -3460,12 +4768,46 @@ function drawDraft(ctx) {
       ctx.stroke();
     }
   }
+  // US-58 armed preview: projection ring, double-stroke green auto-follow
+  // segment to the guide far end, and a green ring at that far end.
+  if (d.type === "wire" && armed) {
+    const proj = pts[pts.length - 1];
+    const P = toBase(proj.x, proj.y);
+    const F = toBase(armed.farEnd.x, armed.farEnd.y);
+    ctx.save();
+    if (Math.hypot(F.x - P.x, F.y - P.y) > 1e-4) {
+      ctx.lineCap = "round";
+      ctx.setLineDash([]);
+      ctx.strokeStyle = GUIDE_T.colorAutoOuter;
+      ctx.lineWidth = 5 * u;
+      ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(F.x, F.y); ctx.stroke();
+      ctx.strokeStyle = GUIDE_T.colorAutoInner;
+      ctx.lineWidth = 3 * u;
+      ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(F.x, F.y); ctx.stroke();
+    }
+    // Projection: 10 CSS px amber ring with a dark centre dot.
+    ctx.beginPath(); ctx.arc(P.x, P.y, 5 * u, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fill();
+    ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorArmed; ctx.stroke();
+    ctx.beginPath(); ctx.arc(P.x, P.y, 1.8 * u, 0, Math.PI * 2);
+    ctx.fillStyle = "#0F172A"; ctx.fill();
+    // Far end: 12 CSS px green ring.
+    ctx.beginPath(); ctx.arc(F.x, F.y, 6 * u, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(6,78,59,0.28)"; ctx.fill();
+    ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorAutoInner; ctx.stroke();
+    ctx.restore();
+  }
   ctx.globalAlpha = 1;
-  const total = d.type === "rack" ? rackMeters(pts, state.rackMode || "horizontal") : polyMeters(pts);
-  labelBox(ctx, last.x + 10, last.y - 10, `${formatMeters(total)} m`, "#38bdf8");
+  let totalPts = pts;
+  if (d.type === "wire" && armed) totalPts = [...pts, { x: armed.farEnd.x, y: armed.farEnd.y }];
+  const total = d.type === "rack" ? rackMeters(pts, state.rackMode || "horizontal") : polyMeters(totalPts);
+  const labelText = armed ? `รวม ${total.toFixed(2)} m` : `${formatMeters(total)} m`;
+  const anchorBase = armed ? toBase(armed.farEnd.x, armed.farEnd.y) : last;
+  labelBox(ctx, anchorBase.x + 10, anchorBase.y - 10, labelText, armed ? "#10B981" : "#38bdf8");
   ctx.restore();
+  if (d.type === "wire") setWireArmedUI(!!armed);
   const badge = $("liveWireLengthBadge");
-  if (badge) badge.textContent = `${formatMeters(total)} m`;
+  if (badge) badge.textContent = armed ? `รวม ${total.toFixed(2)} m` : `${formatMeters(total)} m`;
 }
 function drawAiZone(ctx) {
   const z = state.aiZone;
@@ -3491,8 +4833,26 @@ function drawAiZone(ctx) {
 function snapshotItems() {
   return JSON.stringify({
     items: state.project.items,
-    annotations: state.project.annotations || []
+    annotations: state.project.annotations || [],
+    // US-52.5: a rename or delete of a master-DB value also touches the items,
+    // so one Ctrl+Z has to put both the list and every line back together.
+    masterDb: masterDbSnapshot()
   });
+}
+function masterDbSnapshot() {
+  const copy = {};
+  for (const f of ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"]) {
+    copy[f] = [...(state.masterDb[f] || [])];
+  }
+  return copy;
+}
+function restoreMasterDbSnapshot(snap) {
+  if (!snap) return;
+  for (const f of ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"]) {
+    if (Array.isArray(snap[f])) state.masterDb[f] = [...snap[f]];
+  }
+  saveMasterDb();
+  refreshMasterDbUI();
 }
 function pushUndo() {
   state.history.undo.push(snapshotItems());
@@ -3510,6 +4870,8 @@ function applySnapshot(json) {
     state.project.annotations = Array.isArray(parsed.annotations) ? parsed.annotations : [];
   }
   normalizeCountItemShapes(state.project.items);
+  // US-52.5: restore the master-DB lists captured with the same step.
+  if (parsed && !Array.isArray(parsed) && parsed.masterDb) restoreMasterDbSnapshot(parsed.masterDb);
   state.selectedId = null;
   state.selectedAnnotId = null;
 }
@@ -3548,6 +4910,7 @@ function itemLabel(item) {
   if (item.type === "wire") return `${item.wireType} ${item.wireSize} ${formatMeters(item.meters)}m`;
   if (item.type === "riser") return `${item.dir} ${formatMeters(item.meters)}m`;
   if (item.type === "rack") return `${item.spec} ${formatMeters(item.meters)}m`;
+  if (item.type === "guide") return `เส้นนำสาย ${guideLengthMeters(item.points).toFixed(2)} m`;
   return item.type;
 }
 function selectedItem() {
@@ -3628,8 +4991,8 @@ function wirePreset() {
   if (state.confirmedWirePreset) return state.confirmedWirePreset;
   return readWireForm();
 }
-function newWireItem(points, cfg) {
-  return {
+function newWireItem(points, cfg, opts) {
+  const item = {
     id: uid("wire"),
     type: "wire",
     pdfId: state.project.activePdfId,
@@ -3655,17 +5018,29 @@ function newWireItem(points, cfg) {
     system: state.project.activeSystem,
     updatedAt: Date.now()
   };
+  // US-58: guides can bind a run to a hub that sat in snap range of the guide
+  // far end without moving the endpoint off the guide (see wireEndsAtHub).
+  const hubIds = opts && Array.isArray(opts.hubIds) ? [...new Set(opts.hubIds.filter(Boolean))] : [];
+  if (hubIds.length) item.hubIds = hubIds;
+  return item;
 }
 function finishDraft() {
   const d = state.draft;
   state.draft = null;
+  state.wireDrag = null;
+  state.wireArmed = null;
+  setWireArmedUI(false);
   hideWireTouchBar();
   $("liveWireLengthBadge") && ($("liveWireLengthBadge").textContent = "0.0 m");
-  if (!d || d.points.length < 2) { drawOverlay(); return; }
+  // US-57: a guide draft is finalised only by endGuideDraft (drag release).
+  if (!d || d.type === "guide" || !Array.isArray(d.points) || d.points.length < 2) { drawOverlay(); return; }
   // US-40: closing on purpose is allowed, and a deliberate close usually leaves
   // the last point sitting on the first one. Drop that duplicate so the closed
   // run is not a degenerate two-point line, and say what happened.
-  if (d.points.length >= 3) {
+  // FIX-1 (s58 review / US-58 AC3/AC4/AC7): an armed guide completion must
+  // keep its far end even when the stroke started within CLOSE_TOL of it;
+  // only ordinary wire drafts use the close-loop trim.
+  if (d.points.length >= 3 && !d.autoGuide) {
     const f = d.points[0], l = d.points[d.points.length - 1];
     if (Math.hypot((f.x - l.x) * state.baseW, (f.y - l.y) * state.baseH) <= Pen.CLOSE_TOL) {
       d.points.pop();
@@ -3673,6 +5048,7 @@ function finishDraft() {
     }
   }
   pushUndo();
+  let autoWire = null;
   if (d.type === "rack") {
     const spec = $("selectRackSpec")?.value || state.masterDb.rackSpecs[0] || "CR";
     const count = clamp(Number($("inputRackCount")?.value) || 1, 1, 99);
@@ -3694,10 +5070,20 @@ function finishDraft() {
     });
   } else {
     const cfg = wirePreset();
-    state.project.items.push(newWireItem(d.points, cfg));
+    // Normal runs bind to a hub geometrically (the endpoint itself sits on the
+    // hub centre); only an armed guide completion carries an id binding, so
+    // the endpoint can stay exactly on the guide far end.
+    const wire = newWireItem(d.points, cfg, { hubIds: d.autoGuide ? (d.hubIds || []) : [] });
+    state.project.items.push(wire);
+    // Only an armed guide completion announces the auto-follow toast; an
+    // ordinary wire (click-click or plain drag) stays silent like before.
+    autoWire = d.autoGuide ? wire : null;
   }
   rememberPageFloor(state.project.activeArea.floor);
   afterChange();
+  if (autoWire) {
+    showToast(`ต่ออัตโนมัติถึงปลายทางแล้ว • ${(Number(autoWire.meters) || 0).toFixed(2)} m`, "success", 2500);
+  }
 }
 function placeRiser(pt) {
   const cfg = wirePreset();
@@ -3797,10 +5183,13 @@ function tagAnchorFor(item) {
 // True when the point is on the tag text itself, measured from the same font
 // the renderer uses, with a few pixels of slack for a fingertip.
 function pointInTag(item, pt, ctx) {
+  // US-57: guides carry no tag, so they never answer a tag hit.
+  if (item.type === "guide") return false;
   // Each kind answers to its own layer. A rack tag used to be gated on the
   // wire flag as well, so hiding wire labels made visible rack tags dead.
   if (!tagVisible(item)) return false;
-  const anchor = tagAnchorFor(item);
+  // US-49: click the tag where it is now, not where it was anchored.
+  const anchor = tagHitAnchor(item);
   if (!anchor || !anchor.text) return false;
   const m = tagMetrics(ctx, anchor.cx, anchor.cy, anchor.text);
   if (!m.w) return false;
@@ -3835,16 +5224,36 @@ function hitTest(pt) {
     const hd = Math.hypot((sel.x - pt.x) * state.baseW, (handleY - pt.y) * state.baseH);
     if (hd < 12) return { item: sel, dist: 0, part: "handle", vertex: -1 };
   }
+  // US-57: a selected guide's two endpoint handles win inside 16 CSS px, so
+  // the ends can always be grabbed even when a wire runs over them.
+  if (sel && sel.type === "guide" && layerOn("guide") && Array.isArray(sel.points)) {
+    const z = state.zoom || 1;
+    for (let i = 0; i < sel.points.length && i < 2; i++) {
+      const gp = sel.points[i];
+      const hd = Math.hypot((pt.x - gp.x) * state.baseW * z, (pt.y - gp.y) * state.baseH * z);
+      if (hd <= GUIDE_T.handlePx) return { item: sel, dist: 0, vertex: i, part: "vertex" };
+    }
+  }
   // Tags are checked in their own pass, before dots and lines. A wire running
   // through a tag used to win on distance (0px) against the tag's fixed score,
   // so clicking the visible label selected the unrelated line underneath. Any
   // tag under the pointer now wins outright; among several, the last drawn
   // (topmost) one wins.
+  //
+  // US-49: a press on the label now moves only the label. Returning "move"
+  // here made grabbing the visible tag drag the whole wire, which is the bug
+  // the user reported: they tried to nudge the text aside and the line left
+  // the drawing. "tag" is handled in startDrag/updateDrag and never touches
+  // the item's geometry.
   let tagHit = null;
   for (const item of items) {
     if (pointInTag(item, pt, mctx)) tagHit = item;
   }
-  if (tagHit) return { item: tagHit, dist: 0, vertex: -1, part: "move" };
+  if (tagHit) return { item: tagHit, dist: 0, vertex: -1, part: "tag" };
+  // US-51: a hub is grabbed by its ring, before dots and lines, so a wire
+  // arriving from underneath can never steal the click.
+  const hubHit = hubHitTest(pt);
+  if (hubHit) return { item: hubHit, dist: 0, vertex: -1, part: "move" };
   // Dots and line vertices are checked before the line bodies, for the same
   // reason: a wire drawn under a dot is closer to the pointer (0px) than the
   // dot's centre, so the dot could never be picked where it crossed a line.
@@ -3859,7 +5268,7 @@ function hitTest(pt) {
       // placed right next to a marker.
       const pick = Math.max(6, markerRadius(item) + 2);
       if (d < pick && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
-    } else if (item.points && item.points.length >= 2 && shapeVisible(item)) {
+    } else if (item.points && item.points.length >= 2 && shapeVisible(item) && item.type !== "guide") {
       for (let i = 0; i < item.points.length; i++) {
         const vp = item.points[i];
         const vd = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
@@ -3870,22 +5279,50 @@ function hitTest(pt) {
   for (const item of items) {
     if (!item.points || item.points.length < 2) continue;
     if (!shapeVisible(item)) continue;
+    if (item.type === "guide") continue;
     for (let i = 1; i < item.points.length; i++) {
       const d = distToSegmentPx(pt, item.points[i - 1], item.points[i]);
       if (d < 8 && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
     }
+  }
+  // US-57/59: the guide band is checked last. It is 16 px wide plus 4 CSS px
+  // slack on each side (24 px total, constant in screen pixels) and only wins
+  // when no wire, point, riser, rack, tag or hub sits under the pointer.
+  if (!best && layerOn("guide")) {
+    const zoom = state.zoom || 1;
+    const halfPx = GUIDE_T.bandPx / 2 + GUIDE_T.selectSlopPx;
+    let guideHit = null;
+    for (const g of items) {
+      if (g.type !== "guide" || !Array.isArray(g.points) || g.points.length < 2) continue;
+      const A = toBase(g.points[0].x, g.points[0].y), B = toBase(g.points[1].x, g.points[1].y);
+      const P = { x: pt.x * state.baseW, y: pt.y * state.baseH };
+      const dx = B.x - A.x, dy = B.y - A.y;
+      const len2 = dx * dx + dy * dy;
+      if (len2 < 1e-9) continue;
+      const t = clamp(((P.x - A.x) * dx + (P.y - A.y) * dy) / len2, 0, 1);
+      const dPx = Math.hypot(P.x - (A.x + t * dx), P.y - (A.y + t * dy)) * zoom;
+      if (dPx <= halfPx + 1e-6 && (!guideHit || dPx <= guideHit.dist)) {
+        guideHit = { item: g, dist: dPx, vertex: -1, part: "move" };
+      }
+    }
+    if (guideHit) return guideHit;
   }
   return best;
 }
 function startDrag(hit, pt) {
   pushUndo();
   const item = hit.item;
+  const part = hit.part === "handle" ? "rotate" : (hit.part || (hit.vertex >= 0 ? "vertex" : "move"));
   state.drag = {
     itemId: item.id,
-    part: hit.part === "handle" ? "rotate" : (hit.part || (hit.vertex >= 0 ? "vertex" : "move")),
+    part,
     vertex: hit.vertex,
     start: { x: pt.x, y: pt.y },
     origin: JSON.parse(JSON.stringify(item)),
+    // US-49: a tag drag starts from the tag's own offset, so grabbing a moved
+    // label a second time continues from where it sits instead of snapping
+    // back to the anchor.
+    tagStart: part === "tag" ? tagOffsetOf(item) : null,
     moved: false
   };
 }
@@ -3897,6 +5334,20 @@ function updateDrag(pt) {
   const dx = pt.x - d.start.x;
   const dy = pt.y - d.start.y;
   if (Math.abs(dx) > 0.0005 || Math.abs(dy) > 0.0005) d.moved = true;
+  if (d.part === "tag") {
+    // US-49: only the text moves. The points, metres and colour of the item are
+    // left untouched, so the wire stays on the drawing and the tag steps aside.
+    const px = dx * state.baseW, py = dy * state.baseH;
+    const start = d.tagStart || { dx: 0, dy: 0 };
+    item.tagOffset = {
+      dx: Math.round((start.dx + px) * 10) / 10,
+      dy: Math.round((start.dy + py) * 10) / 10
+    };
+    item.updatedAt = Date.now();
+    state.drag.moved = true;
+    drawOverlay();
+    return;
+  }
   if (d.part === "rotate") {
     const cx = d.origin.x, cy = d.origin.y;
     item.rotation = Math.round((Math.atan2(pt.y - cy, pt.x - cx) * 180 / Math.PI + 90 + 360) % 360);
@@ -3908,9 +5359,18 @@ function updateDrag(pt) {
       if ($("riserRotationValue")) $("riserRotationValue").textContent = `${item.rotation}°`;
     }
   } else if (d.part === "vertex" && d.vertex >= 0 && item.points) {
-    item.points[d.vertex] = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
-    if (item.type === "wire") item.meters = polyMeters(item.points);
-    if (item.type === "rack") item.meters = rackMeters(item.points, item.mode);
+    if (item.type === "guide" && item.points.length === 2) {
+      // US-57: dragging a guide handle keeps the other end fixed and follows
+      // the drawing rule (≤8° snaps to 0°, Shift locks 0°/90°).
+      const other = item.points[1 - d.vertex];
+      const cand = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+      const snapped = guideSnapPoint(other, cand, !!d.shiftKey);
+      item.points[d.vertex] = { x: clamp(snapped.x, 0, 1), y: clamp(snapped.y, 0, 1) };
+    } else {
+      item.points[d.vertex] = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+      if (item.type === "wire") item.meters = polyMeters(item.points);
+      if (item.type === "rack") item.meters = rackMeters(item.points, item.mode);
+    }
   } else if (item.points) {
     item.points = d.origin.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
     if (item.type === "wire") item.meters = polyMeters(item.points);
@@ -4013,7 +5473,10 @@ function panGestureActive(e) {
   // the select tool.
   // A pen's side button (barrel key) is the one-handed zoom gesture, so it
   // must pan/zoom even inside an annot tool: only the primary button draws.
-  if (isAnnotTool() && !penSecondaryButton(e) && (isPenPointer(e) || e.pointerType === "mouse")) return false;
+  // US-58: the wire tool also draws on a primary pen/mouse drag now (drag
+  // stroke); panning there stays on two fingers, Space-drag or the pen's
+  // side button, exactly like the annotation and guide tools.
+  if ((isAnnotTool() || state.tool === "guide" || state.tool === "wire") && !penSecondaryButton(e) && (isPenPointer(e) || e.pointerType === "mouse")) return false;
   return penNavActive() && (isPenPointer(e) || e.pointerType === "mouse");
 }
 // True when a pen press came from a button other than the nib (side/barrel key).
@@ -4077,6 +5540,7 @@ function snapPoint(pt, e) {
       const d = Math.hypot((item.x - pt.x) * state.baseW, (item.y - pt.y) * state.baseH);
       if (d < bestD) { bestD = d; best = { x: item.x, y: item.y }; }
     } else if (item.points) {
+      if (item.type === "guide") continue;
       for (const vp of item.points) {
         if (isOwnEnd(vp)) continue;
         const d = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
@@ -4089,7 +5553,7 @@ function snapPoint(pt, e) {
     // would collapse the new point onto the previous one and look like a dead
     // tap. Nearby vertices of finished items still snap.
     for (const item of pageItems()) {
-      if (!item.points) continue;
+      if (!item.points || item.type === "guide") continue;
       for (const vp of item.points) {
         if (item.id === state.draft?.id) continue;
         const d = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
@@ -4195,16 +5659,29 @@ function bindPenHud() {
   syncPenHudState();
 }
 function addDraftPoint(pt, e) {
-  if (!insidePage(pt)) return;
+  // US-58: returns the index of the point it appended, or -1 when the press
+  // was ignored (outside the page or a duplicate press). The wire tool uses
+  // this to decide whether the press can become a drag stroke.
+  if (!insidePage(pt)) return -1;
+  // US-51: while a flat run is being drawn, a point landing inside a hub's
+  // snap radius is pulled onto the hub centre and records which hub it hit,
+  // so the run is tied to that hub's vertical metres.
+  const hubSnap = snapToHub(pt);
+  if (hubSnap) pt = { x: hubSnap.x, y: hubSnap.y };
   const type = state.tool === "rack" ? "rack" : "wire";
   if (!state.draft) state.draft = { type, points: [] };
+  if (hubSnap) {
+    state.draft.hubIds = state.draft.hubIds || [];
+    if (!state.draft.hubIds.includes(hubSnap.hub.id)) state.draft.hubIds.push(hubSnap.hub.id);
+  }
   const last = state.draft.points[state.draft.points.length - 1];
-  if (last && Math.hypot((last.x - pt.x) * state.baseW, (last.y - pt.y) * state.baseH) < 2) return;
+  if (last && Math.hypot((last.x - pt.x) * state.baseW, (last.y - pt.y) * state.baseH) < 2) return -1;
   state.draft.points.push({ x: pt.x, y: pt.y });
   showWireTouchBar();
   const title = $("wireFloatingModeTitle");
   if (title) title.textContent = type === "rack" ? "ถอดราง CR/RW" : "เดินสายแนวราบ";
   drawOverlay();
+  return state.draft.points.length - 1;
 }
 
 /* ------------------------------------------------------------------ *
@@ -4227,7 +5704,7 @@ const DRAFT_DOT_RADIUS = 1.8;
 const DRAFT_LIVE_RADIUS = 3.2;
 // Tools where a crosshair genuinely helps aim. Select/drag keeps the normal
 // cursor because the arrow already tells the user what is about to be grabbed.
-const CROSSHAIR_TOOLS = new Set(["wire", "rack", "riser", "count"]);
+const CROSSHAIR_TOOLS = new Set(["wire", "rack", "riser", "count", "guide"]);
 
 function crosshairWanted(tool = state.tool) {
   if (state.penMode === true) return false;
@@ -4246,6 +5723,7 @@ function crosshairSnapNear(pt) {
   if (!pt || !state.baseW) return false;
   const tol = 12;
   for (const item of pageItems()) {
+    if (item.type === "guide") continue;
     const verts = (item.type === "count" || item.type === "riser")
       ? [{ x: item.x, y: item.y }]
       : (item.points || []);
@@ -4488,6 +5966,7 @@ function showWireTouchBar() {
 }
 function hideWireTouchBar() {
   $("wireTouchFloatingBar")?.classList.add("hidden");
+  setWireArmedUI(false);
   syncRiserBarOpenClass();
 }
 
@@ -4537,8 +6016,9 @@ function runContextCommand(btn) {
   closeContextMenu();
   switch (kind) {
     case "undoPoint":
-      if (state.draft?.points?.length) state.draft.points.pop();
+      if (state.draft?.type !== "guide" && state.draft?.points?.length) state.draft.points.pop();
       if (state.draft && !state.draft.points.length) state.draft = null;
+      state.wireArmed = null;
       drawOverlay();
       break;
     case "finishH":
@@ -4549,6 +6029,9 @@ function runContextCommand(btn) {
       break;
     case "cancel":
       state.draft = null;
+      state.guideDrag = null;
+      state.wireArmed = null;
+      setWireArmedUI(false);
       hideWireTouchBar();
       $("liveWireLengthBadge") && ($("liveWireLengthBadge").textContent = "0.0 m");
       drawOverlay();
@@ -4569,10 +6052,16 @@ function runContextCommand(btn) {
  * ------------------------------------------------------------------ */
 function setTool(tool) {
   const prevTool = state.tool;
+  // US-57: choosing the guide tool while its layer is hidden turns the layer
+  // back on first (setLayers shows 'แสดงเส้นนำสายแล้ว').
+  if (tool === "guide" && typeof layerOn === "function" && !layerOn("guide")) setLayers({ guide: true });
   state.tool = tool;
   state.draft = null;
   state.calib = null;
   state.aiZone = null;
+  // US-57/58: leaving a tool drops any live guide/wire gesture and armed UI.
+  state.guideDrag = null;
+  clearWireTransientState();
   // US-34: the floating bar carries the live hint ("ระยะ 5m ดิ่งลง") and the
   // preset box. Once riser mode ends those values are stale, so the old hint
   // kept flying up from a direction the user had already left and the box kept
@@ -4588,11 +6077,16 @@ function setTool(tool) {
     b.className = `px-2 py-1 rounded-lg font-semibold ${active ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-200"}`;
   });
   $("panelCountSettings")?.classList.toggle("hidden", tool !== "count");
+  $("panelHubSettings")?.classList.toggle("hidden", tool !== "hub");
+  if (typeof syncHubPanel === "function") syncHubPanel();
   $("panelWireSettings")?.classList.toggle("hidden", !(tool === "wire" || tool === "riser"));
   // US-34: the riser sub-panel follows the tool and reflects the live direction.
   if (typeof syncRiserUI === "function") syncRiserUI();
   $("panelRackSettings")?.classList.toggle("hidden", tool !== "rack");
   $("panelAnnotSettings")?.classList.toggle("hidden", !isAnnotTool(tool));
+  // US-57: the tool-specific settings tray shows the flat-wire form only for
+  // the tools that place wires/risers; guide has no spec form at all.
+  document.body.classList.toggle("guide-tool-active", tool === "guide");
   // US-30: mirror the tool onto the phone dock and open the tray's tool
   // section the first time a drawing tool is chosen.
   if (typeof syncDockActive === "function") syncDockActive();
@@ -5150,6 +6644,17 @@ function handlePenTap(pt, e) {
     addDraftPoint(snapped, e);
     return;
   }
+  if (state.tool === "hub") {
+    // US-51: a tap pins one hub. If a hub already sits there, reuse it instead
+    // of stacking a second pin on the same spot.
+    const existing = hubHitTest(pt);
+    if (existing) { selectItem(existing.id); showToast("จุดฮับนี้มีอยู่แล้ว", "info"); return; }
+    const hub = placeHub(normPointFromEvent(pt));
+    selectItem(hub.id);
+    showToast(`ปักฮับ ${formatMeters(hubMetersOf(hub))}m ${hub.dir} — ลากสายมาปล่อยใกล้จุดนี้`, "success");
+    drawOverlay();
+    return;
+  }
   if (state.tool === "riser") { beginRiserPlace(snapped, e); return; }
   if (isAnnotTool()) {
     // A pen tap is a click, so text is placed right away and the shape tools
@@ -5307,6 +6812,12 @@ function bindCanvas() {
       return;
     }
     const snapped = snapPoint(pt, e);
+    if (state.tool === "guide") {
+      // US-57: one press-drag from A to B, like a highlighter stroke.
+      if (!insidePage(pt)) return;
+      beginGuideDraft(pt, e);
+      return;
+    }
     if (state.tool === "select") {
       const hit = hitTest(pt);
       const normSel = normPointFromEvent(pt);
@@ -5365,12 +6876,50 @@ function bindCanvas() {
       return;
     }
     if (state.tool === "wire" || state.tool === "rack") {
+      // US-58: while a wire run is already open, a press whose point touches a
+      // visible guide zone (click-click mode) completes the run at once.
+      if (state.tool === "wire" && state.draft && state.draft.type === "wire" &&
+          Array.isArray(state.draft.points) && state.draft.points.length >= 1 && insidePage(snapped)) {
+        const prevPt = state.draft.points[state.draft.points.length - 1];
+        const res = resolveWireAt(snapped, prevPt);
+        if (res.armed) {
+          completeGuideWire(res.armed, state.draft.points.slice());
+          canvas.style.cursor = "";
+          return;
+        }
+      }
       // US-40: same rule on the mouse path, so the two input methods cannot
       // disagree about when a run ends.
-      addDraftPoint(snapped, e);
+      const appended = addDraftPoint(snapped, e);
+      // US-58: every press on the wire tool may become a drag stroke. Until
+      // the pointer travels 4 CSS px it is still an ordinary click, so the
+      // click-click flow is untouched; after that the last point follows the
+      // pointer and releasing commits the run (auto-complete if armed).
+      if (state.tool === "wire" && appended >= 0 && state.draft && state.draft.type === "wire") {
+        state.wireArmed = null;
+        state.wireDrag = {
+          pointerId: e.pointerId,
+          downX: e.clientX,
+          downY: e.clientY,
+          moved: false,
+          pendingAppend: state.draft.points.length === 1,
+          shiftKey: !!e.shiftKey
+        };
+      }
       return;
     }
-    if (state.tool === "riser") { beginRiserPlace(snapped, e); return; }
+    if (state.tool === "hub") {
+    // US-51: a tap pins one hub. If a hub already sits there, reuse it instead
+    // of stacking a second pin on the same spot.
+    const existing = hubHitTest(pt);
+    if (existing) { selectItem(existing.id); showToast("จุดฮับนี้มีอยู่แล้ว", "info"); return; }
+    const hub = placeHub(normPointFromEvent(pt));
+    selectItem(hub.id);
+    showToast(`ปักฮับ ${formatMeters(hubMetersOf(hub))}m ${hub.dir} — ลากสายมาปล่อยใกล้จุดนี้`, "success");
+    drawOverlay();
+    return;
+  }
+  if (state.tool === "riser") { beginRiserPlace(snapped, e); return; }
     if (isAnnotTool()) {
       const norm = normPointFromEvent(pt);
       if (!norm) return;
@@ -5413,6 +6962,13 @@ function bindCanvas() {
     const raw = eventPoint(e);
     const pt = snapPoint(raw, e);
     state.mouse = pt;
+    // US-57: the guide highlighter stroke follows the raw pointer (snapping
+    // near-horizontal to 0° and Shift to 0°/90° inside updateGuideDraft).
+    if (state.draft && state.draft.type === "guide" && state.guideDrag && state.guideDrag.pointerId === e.pointerId) {
+      updateGuideDraft(raw, e);
+      drawOverlay();
+      return;
+    }
     // An edit gesture (move / resize / rotate) owns the pointer until release.
     if (state.annotEdit) {
       const norm = normPointFromEvent(raw);
@@ -5453,7 +7009,20 @@ function bindCanvas() {
     if (state.riserDrag && state.riserDrag.pointerId === e.pointerId) {
       if (updateRiserDrag(e)) return;
     }
-    if (state.drag) updateDrag(pt);
+    // US-58: a drag stroke in the wire tool owns the pointer while it moves.
+    if (state.wireDrag && state.wireDrag.pointerId === e.pointerId && state.draft && state.draft.type === "wire") {
+      // 8 CSS px, the same slop as a one-finger pan: a jittery click/tap stays
+      // a click-click point, while a deliberate drag becomes a stroke at once.
+      const wdist = Math.hypot(e.clientX - state.wireDrag.downX, e.clientY - state.wireDrag.downY);
+      if (!state.wireDrag.moved && wdist >= Pen.PAN_THRESHOLD) state.wireDrag.moved = true;
+      if (state.wireDrag.moved) {
+        state.wireDrag.shiftKey = !!e.shiftKey;
+        moveWireDrag(state.wireDrag, state.draft, snapPoint(raw, e));
+        drawOverlay();
+        return;
+      }
+    }
+    if (state.drag) { state.drag.shiftKey = !!e.shiftKey; updateDrag(pt); }
     else if (state.draft) { drawOverlay(); }
 
     else if (penModeActive() && (isPenPointer(e) || e.pointerType === "mouse")) drawOverlay();
@@ -5573,6 +7142,20 @@ function bindCanvas() {
       drawOverlay();
       return;
     }
+    // US-57: finish the guide highlighter stroke on release.
+    if (state.draft && state.draft.type === "guide" && state.guideDrag && state.guideDrag.pointerId === e.pointerId) {
+      if (e.type === "pointerup") updateGuideDraft(eventPoint(e), e);
+      endGuideDraft(e.type === "pointerup");
+      canvas.style.cursor = "";
+      return;
+    }
+    // US-58: release of a wire drag stroke either completes onto the guide or
+    // commits an ordinary run from the start to the release point.
+    if (state.wireDrag && state.wireDrag.pointerId === e.pointerId) {
+      finishWireDragInteraction(e, e.type === "pointercancel");
+      canvas.style.cursor = "";
+      return;
+    }
     endDrag();
     canvas.style.cursor = "";
   };
@@ -5676,6 +7259,8 @@ function bindKeyboard() {
     if (lower === "u") setTool("annot:underline");
     if (lower === "k") setTool("annot:strike");
     if (lower === "s") setTool("annot:stamp");
+    // US-57: G toggles the guide-line tool in and out.
+    if (lower === "g") setTool(state.tool === "guide" ? "select" : "guide");
     if (lower === "l") $("btnAnnotPanel")?.click();
     if (key === "Delete" || key === "Backspace") {
       const checked = state.checkedItemIds || new Set();
@@ -5699,6 +7284,10 @@ function bindKeyboard() {
     if (key === "Escape") {
       if (state.ctxMenuOpen) { e.preventDefault(); closeContextMenu(); return; }
       state.draft = null; state.calib = null; state.aiZone = null;
+      // US-57/58: Esc cancels a guide draft, a wire drag stroke and any armed
+      // guide capture without creating or consuming anything.
+      state.guideDrag = null;
+      clearWireTransientState();
       // cancel a shape that is still being dragged
       if (state.annotDrag) { state.annotDrag = null; state.annotDraft = null; }
       // cancel an in-flight move/resize/rotate, restoring the starting values
@@ -5711,7 +7300,7 @@ function bindKeyboard() {
       if (state.tool !== "select") setTool("select");
       drawOverlay();
     }
-    if (key === "Enter" && state.draft) { e.preventDefault(); finishDraft(); }
+    if (key === "Enter" && state.draft && state.draft.type !== "guide") { e.preventDefault(); finishDraft(); }
     // The three old tag shortcuts keep working: E is the count label, W covers
     // the wire and rack labels together, R is the rack label alone.
     if (lower === "e") toggleLayerGroup(["tagCount"]);
@@ -5755,7 +7344,7 @@ function bindKeyboard() {
     if (key === "PageDown") { e.preventDefault(); setPage(pageNumber() + 1); }
     // ปากกา/คีย์บอร์ด: ถอยจุดล่าสุด, ปัดจอด้วย Space, ซูมหยาบ
     if (key === " " && !e.repeat) { e.preventDefault(); state.spaceKey = true; const c = $("overlayRenderCanvas"); if (c) c.style.cursor = "grab"; }
-    if (key === "Backspace" && state.draft?.points?.length) { e.preventDefault(); state.draft.points.pop(); drawOverlay(); }
+    if (key === "Backspace" && state.draft?.points?.length && state.draft.type !== "guide") { e.preventDefault(); state.draft.points.pop(); state.wireArmed = null; drawOverlay(); }
     if (key === "n") {
       const p = state.mouse;
       if (p && state.tool === "count") { const id = placeCount(snapPoint(p, {})); if (state.selectedId) { state.penUndo.push(state.selectedId); } }
@@ -5881,7 +7470,7 @@ function initLayerPanel() {
 function refreshPageItemsList() {
   const list = $("pageItemsList");
   if (!list) return;
-  const items = pageItems();
+  const items = takeoffPageItems();
   const badge = $("rightSidebarCountBadge");
   if (badge) badge.textContent = String(items.length);
   // US-30: the collapsed rail shows the same count.
@@ -5957,19 +7546,45 @@ function updateCheckedUI() {
   if (cnt) cnt.textContent = String(count);
   $("bulkAreaUpdateBar")?.classList.toggle("hidden", count === 0);
   const chk = $("chkSelectAllPageItems");
-  if (chk) chk.checked = pageItems().length > 0 && count === pageItems().length;
+  const takeoff = takeoffPageItems();
+  if (chk) chk.checked = takeoff.length > 0 && count === takeoff.length;
 }
 function updateInspector() {
   const box = $("selectedItemInspector");
   if (!box) return;
   const item = selectedItem();
-  if (!item) { box.classList.add("hidden"); box.__sig = ""; if (typeof followSelectionInTray === "function") followSelectionInTray(); return; }
+  if (!item) {
+    box.classList.add("hidden");
+    box.__sig = "";
+    // US-53: clearing the pick ends the "same selected run" session, so the
+    // remembered conduit values must not leak to a later pick of this wire.
+    if (box.__lastItemId) {
+      box.__lastItemId = null;
+      if (typeof specResetConduitMemory === "function") specResetConduitMemory();
+    }
+    if (typeof followSelectionInTray === "function") followSelectionInTray();
+    return;
+  }
+  // US-53: a new item means a new undo step even in the same field, and a new
+  // selection session for the remembered conduit values.
+  if (box.__lastItemId !== item.id) {
+    box.__lastItemId = item.id;
+    if (typeof specResetUndoCoalesce === "function") specResetUndoCoalesce();
+    if (typeof specResetConduitMemory === "function") specResetConduitMemory();
+  }
   box.classList.remove("hidden");
   // US-30: reveal the "ข้อมูลที่เลือก" tray section when something is picked.
   if (typeof followSelectionInTray === "function") followSelectionInTray();
   // During a drag this runs on every pointermove. Rebuild the panel only when
   // the selected item really changed.
-  const sig = JSON.stringify(item);
+  // US-53: the spec editor has its own change detection, so it is refreshed
+  // even when the read-only summary above is unchanged.
+  if (typeof syncItemSpecEditor === "function") syncItemSpecEditor(item);
+  // US-53 AC-6: the read-only summary above the editor must also redraw when a
+  // hub it points at changes (metres, direction, deleted) without the wire
+  // itself being touched. Put the live chip markup in the comparison key.
+  const hubChips = item.type === "wire" ? hubChipHtmlForWire(item) : "";
+  const sig = JSON.stringify(item) + (hubChips ? `|hub:${hubChips}` : "");
   if (box.__sig === sig) return;
   box.__sig = sig;
   const details = $("selectedItemDetails");
@@ -5980,13 +7595,21 @@ function updateInspector() {
         <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>`;
     } else if (item.type === "wire") {
       details.innerHTML = `<div class="font-bold text-sky-200">${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} ×${item.wireCount}</div>
-        <div>${escapeHtml(item.side)} ${escapeHtml(item.circuit || "")} · ระยะ ${formatMeters(item.meters)} m</div>
+        <div class="flex flex-wrap items-center gap-1"><span>${escapeHtml(item.side)} ${escapeHtml(item.circuit || "")} · ระยะ ${formatMeters(item.meters)} m</span>${hubChips}</div>
         <div>ท่อ: ${escapeHtml(item.conduitType || "-")} ×${item.conduitCount || 0} · ${escapeHtml(item.wiringMethod || "")}</div>
         <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
     } else if (item.type === "riser") {
       details.innerHTML = `<div class="font-bold text-sky-200">แนวดิ่ง ${item.dir} ${formatMeters(item.meters)} m</div>
         <div>${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} · ${escapeHtml(item.circuit || "")}</div>
         <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
+    } else if (item.type === "guide") {
+      // US-57: a guide is not a run. The inspector shows only its name, length
+      // in metres, angle in degrees and a delete button — no spec form at all.
+      const gLen = guideLengthMeters(item.points).toFixed(2);
+      const gAng = formatGuideAngle(guideAngleDeg(item.points));
+      details.innerHTML = `<div class="font-bold text-amber-200">เส้นนำสาย</div>
+        <div data-guide-length="${gLen}">ความยาว ${gLen} m · มุม ${escapeHtml(gAng)}</div>
+        <button type="button" id="btnDeleteGuideItem" class="mt-1 px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-semibold">ลบเส้นนำสาย</button>`;
     } else {
       details.innerHTML = `<div class="font-bold text-orange-200">${escapeHtml(item.spec)} ×${item.count}</div>
         <div>${item.mode === "vertical" ? "แนวดิ่ง" : "แนวราบ"} · ${formatMeters(item.meters)} m</div>
@@ -6019,6 +7642,8 @@ function updateInspector() {
       $("selectedMarkerSizeValue").textContent = `${markerRadius(item)}px`;
     }
   }
+  // US-53: the spec editor for this item (wire / riser / rack).
+  if (typeof syncItemSpecEditor === "function") syncItemSpecEditor(item);
   const areaEditor = $("selectedItemAreaEditor");
   if (areaEditor) areaEditor.classList.toggle("hidden", !["count", "wire", "rack", "riser"].includes(item.type));
   setSelectValue($("editSelBuilding"), item.area?.building || "");
@@ -6038,6 +7663,386 @@ function updateSelectedArea() {
   item.updatedAt = Date.now();
   afterChange();
   showToast(`อัปเดตระบบเป็น ${item.system || "ไม่ระบุ"} แล้ว`, "success");
+}
+
+/* ================================================================== *
+ * US-53 — EDIT A DRAWN RUN'S SPEC
+ * The inspector used to describe a picked wire and nothing more. Now the
+ * wire/riser/rack it shows can be corrected in place: wrong cable type,
+ * forgotten secondary cable, wrong conduit, wrong vertical length.
+ * Only the selected item is touched. Metres and points never move.
+ * ================================================================== */
+
+// Pipe methods only. Same rule the drawing form uses, so a run edited here
+// behaves exactly like one drawn from the panel.
+function specMethodHasConduit(method) {
+  return method === "ｶ" || method === "PF";
+}
+
+// US-53 AC-4 follow-up: leaving a pipe method (ｶ/PF) for ｺ etc. clears the
+// run's conduit, as the rule requires. Remember what was there for THIS
+// selection only, so choosing a pipe method again brings EP16/ﾛ/count back
+// instead of silently swapping in the first catalog type and the defaults.
+let specConduitMemory = null;
+function specResetConduitMemory() { specConduitMemory = null; }
+
+// Options for one of the master lists, always keeping the item's own value
+// selectable even if that value was deleted from the list.
+function specOptionsHtml(list, current) {
+  const opts = [...(list || [])];
+  if (current && !opts.includes(current)) opts.unshift(current);
+  return opts.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+}
+// Put a value into a box even when the master list has no such option (an old
+// project may hold a spec that was later deleted from the DB). Without this the
+// select silently falls to "" and an edit looks like it erased the value.
+function specSetValue(el, value) {
+  if (!el) return;
+  const want = value == null ? "" : String(value);
+  if (el.tagName === "SELECT") {
+    const has = [...el.options].some(o => o.value === want);
+    if (!has) {
+      const opt = document.createElement("option");
+      opt.value = want;
+      opt.textContent = want || "-";
+      el.appendChild(opt);
+    }
+  }
+  el.value = want;
+}
+
+// ---------- undo coalescing ----------
+// Typing a circuit name must not leave 12 undo steps behind. Consecutive edits
+// of the same field on the same item share one history entry until the field
+// changes, the item changes, or a second passes.
+let specEditKey = null, specEditLast = 0;
+function specUndoStep(key) {
+  const now = Date.now();
+  // Coalesce only a rapid burst while the value is still being refined with
+  // the SAME key. A different value gets its own step, so undo is never
+  // ambiguous about which change it reverts.
+  if (specEditKey === key && now - specEditLast < 1000) { specEditLast = now; return; }
+  pushUndo();
+  specEditKey = key;
+  specEditLast = now;
+}
+function specResetUndoCoalesce() { specEditKey = null; specEditLast = 0; }
+
+// ---------- render ----------
+let specRenderGuard = false;
+function syncItemSpecEditor(item) {
+  const wrap = $("itemSpecEditor");
+  if (!wrap) return;
+  const isWireish = item && (item.type === "wire" || item.type === "riser");
+  const isRack = Boolean(item && item.type === "rack");
+  wrap.classList.toggle("hidden", !(isWireish || isRack));
+  if (!(isWireish || isRack)) { wrap.__sig = ""; return; }
+
+  // Never fight the user's cursor: skip the rebuild when the active element
+  // lives inside the editor and we are re-synchronising the same item.
+  const active = document.activeElement;
+  if (active && wrap.contains(active) && wrap.__itemId === item.id && !wrap.__force) return;
+  const sig = JSON.stringify([item.id, item.type, item.side, item.circuit, item.wireType, item.wireSize,
+    item.wireCount, item.wiringMethod, item.conduitMethod, item.conduitType, item.conduitCount,
+    item.extras, item.spec, item.fitting, item.count, item.fittingQty, item.meters]);
+  if (wrap.__sig === sig) return;
+  wrap.__sig = sig;
+  wrap.__itemId = item.id;
+  specRenderGuard = true;
+
+  $("specWireGroup")?.classList.toggle("hidden", !isWireish);
+  $("specRackGroup")?.classList.toggle("hidden", !isRack);
+  $("specRiserMetersRow")?.classList.toggle("hidden", !(item.type === "riser"));
+
+  if (isWireish) {
+    const isPipe = specMethodHasConduit(item.wiringMethod);
+    specSetValue($("specSelSide"), item.side || "一般");
+    if ($("specInputCircuit")) $("specInputCircuit").value = item.circuit || "";
+    $("specSelWireType").innerHTML = specOptionsHtml(state.masterDb.wireTypes, item.wireType);
+    specSetValue($("specSelWireType"), item.wireType);
+    $("specSelWireSize").innerHTML = specOptionsHtml(state.masterDb.wireSizes, item.wireSize);
+    specSetValue($("specSelWireSize"), item.wireSize);
+    if ($("specInputWireCount")) $("specInputWireCount").value = String(Math.max(1, Number(item.wireCount) || 1));
+    specSetValue($("specSelWiringMethod"), item.wiringMethod || "ｺ");
+    // Conduit fields are disabled, not merely hidden, for non-pipe methods.
+    $("specConduitGroup")?.classList.toggle("hidden", !isPipe);
+    $("specConduitBlocked")?.classList.toggle("hidden", isPipe);
+    if (isPipe) {
+      specSetValue($("specSelConduitMethod"), item.conduitMethod || "ｲ");
+      $("specSelConduitType").innerHTML = specOptionsHtml(state.masterDb.conduitTypes, item.conduitType);
+      specSetValue($("specSelConduitType"), item.conduitType);
+      if ($("specInputConduitCount")) $("specInputConduitCount").value = String(Math.max(0, Number(item.conduitCount) || 0));
+    }
+  }
+  if (item.type === "riser" && $("specInputRiserMeters")) {
+    $("specInputRiserMeters").value = String(Number(item.meters) || 0.1);
+  }
+  if (isRack) {
+    $("specSelRackSpec").innerHTML = specOptionsHtml(state.masterDb.rackSpecs, item.spec);
+    specSetValue($("specSelRackSpec"), item.spec);
+    if ($("specInputRackCount")) $("specInputRackCount").value = String(Math.max(1, Number(item.count) || 1));
+    const fList = ["", ...(state.masterDb.rackFittings || [])];
+    $("specSelRackFitting").innerHTML = fList.map(v =>
+      `<option value="${escapeHtml(v)}">${escapeHtml(v || "-- ไม่มีข้อต่อ --")}</option>`).join("");
+    specSetValue($("specSelRackFitting"), item.fitting || "");
+    if ($("specInputRackFittingQty")) $("specInputRackFittingQty").value = String(Math.max(0, Number(item.fittingQty) || 0));
+  }
+  renderSpecExtras(item);
+  specRenderGuard = false;
+}
+
+// Secondary / shared-conduit runs. Shown one card per entry, each editable and
+// removable, with an add button below.
+function renderSpecExtras(item) {
+  const group = $("specExtrasGroup");
+  const list = $("specExtrasList");
+  if (!group || !list) return;
+  const isWireish = item && (item.type === "wire" || item.type === "riser");
+  group.classList.toggle("hidden", !isWireish);
+  if (!isWireish) { list.innerHTML = ""; return; }
+  const extras = Array.isArray(item.extras) ? item.extras : [];
+  if ($("specExtrasCount")) $("specExtrasCount").textContent = `${extras.length} เส้น`;
+  list.innerHTML = extras.length
+    ? extras.map((e, i) => `
+      <div class="rounded-lg bg-slate-950 border border-emerald-600/40 px-1.5 py-1 space-y-1" data-extra-card="${i}">
+        <div class="flex items-center justify-between">
+          <span class="text-[9.5px] font-bold text-emerald-300">สายรอง #${i + 1}</span>
+          <button type="button" data-extra-remove="${i}" class="w-6 h-6 flex items-center justify-center rounded bg-slate-800 hover:bg-rose-600 text-rose-300 hover:text-white text-[11px] font-bold" title="ลบสายรองเส้นนี้">✕</button>
+        </div>
+        <div class="grid grid-cols-3 gap-1">
+          <select data-extra-field="wireType" data-extra-index="${i}" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white font-gothic">${specOptionsHtml(state.masterDb.wireTypes, e.wireType)}</select>
+          <select data-extra-field="wireSize" data-extra-index="${i}" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white font-gothic">${specOptionsHtml(state.masterDb.wireSizes, e.wireSize)}</select>
+          <input type="number" data-extra-field="wireCount" data-extra-index="${i}" min="1" max="99" step="1" value="${Math.max(1, Number(e.wireCount) || 1)}" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white font-mono" />
+        </div>
+      </div>`).join("")
+    : `<div class="text-[9.5px] text-slate-500 italic">ยังไม่มีสายรอง — กด "＋ เพิ่มสายรอง" ถ้าลืมใส่สายร่วมท่อ</div>`;
+  // Set the selects to their stored values (options may lack them).
+  list.querySelectorAll("[data-extra-field]").forEach(el => {
+    const i = Number(el.dataset.extraIndex);
+    const e = extras[i] || {};
+    const v = e[el.dataset.extraField];
+    specSetValue(el, el.dataset.extraField === "wireCount" ? Math.max(1, Number(v) || 1) : v);
+  });
+}
+
+function specFlash(message) {
+  const hint = $("specSavedHint");
+  if (hint) {
+    hint.textContent = message;
+    hint.classList.remove("hidden");
+    clearTimeout(specFlash.__t);
+    specFlash.__t = setTimeout(() => hint.classList.add("hidden"), 1800);
+  }
+  showToast(message, "success");
+}
+
+// ---------- commit ----------
+function applySpecChange(mutator, fieldKey, message, coalesceKey) {
+  const item = selectedItem();
+  if (!item) return;
+  specRenderGuard = true;
+  // `coalesceKey` is the value for a discrete choice (so each different choice
+  // is its own step) or a stable marker for free-text typing (so a burst of
+  // keystrokes stays one step).
+  specUndoStep(`${item.id}:${fieldKey}:${coalesceKey == null ? fieldKey : coalesceKey}`);
+  mutator(item);
+  item.updatedAt = Date.now();
+  // Force the next sync to rebuild even though focus is inside the editor.
+  const wrap = $("itemSpecEditor");
+  if (wrap) { wrap.__sig = ""; wrap.__force = true; }
+  afterChange();
+  if (wrap) { wrap.__force = false; }
+  specRenderGuard = false;
+  if (message) specFlash(message);
+}
+
+function specReadWireField(field) {
+  return {
+    side: () => $("specSelSide")?.value || "一般",
+    circuit: () => $("specInputCircuit")?.value.trim() || "",
+    wireType: () => $("specSelWireType")?.value || "",
+    wireSize: () => $("specSelWireSize")?.value || "",
+    wireCount: () => clamp(Number($("specInputWireCount")?.value) || 1, 1, 99),
+    wiringMethod: () => $("specSelWiringMethod")?.value || "ｺ",
+    conduitMethod: () => $("specSelConduitMethod")?.value || "ｲ",
+    conduitType: () => $("specSelConduitType")?.value || "",
+    conduitCount: () => clamp(Number($("specInputConduitCount")?.value) || 0, 0, 99)
+  }[field]();
+}
+
+function wireSpecSummary(item) {
+  const extra = item.extras && item.extras.length ? ` + สายรอง ${item.extras.length}` : "";
+  return `${item.wireType} ${item.wireSize} ×${item.wireCount}${extra}`;
+}
+
+// One handler per field. `change` for selects/numbers (one step per choice),
+// and a debounced path for free text so typing stays a single undo step.
+function bindItemSpecEditor() {
+  const wireFields = [
+    ["specSelSide", "side", "区分"],
+    ["specInputCircuit", "circuit", "ชื่อวงจร"],
+    ["specSelWireType", "wireType", "ชนิดสาย"],
+    ["specSelWireSize", "wireSize", "ขนาดสาย"],
+    ["specInputWireCount", "wireCount", "จำนวนสาย"],
+    ["specSelWiringMethod", "wiringMethod", "วิธีเดินสาย"],
+    ["specSelConduitMethod", "conduitMethod", "วิธีท่อ"],
+    ["specSelConduitType", "conduitType", "ชนิดท่อ"],
+    ["specInputConduitCount", "conduitCount", "จำนวนท่อ"]
+  ];
+  const wireMap = {
+    specSelSide: "side", specInputCircuit: "circuit", specSelWireType: "wireType",
+    specSelWireSize: "wireSize", specInputWireCount: "wireCount", specSelWiringMethod: "wiringMethod",
+    specSelConduitMethod: "conduitMethod", specSelConduitType: "conduitType",
+    specInputConduitCount: "conduitCount"
+  };
+  const commitWireField = (field) => {
+    const value = specReadWireField(field);
+    // Guard: a select that resolved to "" would erase the spec. Keep the old.
+    if (["wireType", "wireSize", "conduitType"].includes(field) && !String(value).trim()) return;
+    applySpecChange((item) => {
+      if (field === "wiringMethod") {
+        const wasPipe = specMethodHasConduit(item.wiringMethod);
+        const nowPipe = specMethodHasConduit(value);
+        item.wiringMethod = value;
+        // Same rule as the drawing form: a non-pipe method clears the conduit.
+        if (!nowPipe) {
+          // Remember only when actually leaving a pipe method, so switching
+          // around among non-pipe methods never overwrites what EP16/ﾛ was.
+          if (wasPipe) {
+            specConduitMemory = {
+              itemId: item.id,
+              conduitType: item.conduitType || "",
+              conduitCount: clamp(Number(item.conduitCount) || 0, 0, 99),
+              conduitMethod: item.conduitMethod || ""
+            };
+          }
+          item.conduitCount = 0;
+          item.conduitType = "";
+          item.conduitMethod = "";
+          item.sharedConduit = false;
+        } else {
+          // Coming back to a pipe method from a non-pipe one: restore this
+          // selection's saved conduit verbatim if there is one; first-time
+          // non-pipe runs still get the usual defaults.
+          const mem = wasPipe ? null
+            : (specConduitMemory && specConduitMemory.itemId === item.id ? specConduitMemory : null);
+          if (mem) {
+            item.conduitMethod = mem.conduitMethod || "ｲ";
+            item.conduitType = mem.conduitType || state.masterDb.conduitTypes[0] || "";
+            item.conduitCount = clamp(Number(mem.conduitCount) || 0, 0, 99);
+          } else {
+            if (!item.conduitMethod) item.conduitMethod = "ｲ";
+            if (!Number(item.conduitCount)) item.conduitCount = 1;
+            if (!item.conduitType) item.conduitType = state.masterDb.conduitTypes[0] || "";
+          }
+        }
+      } else {
+        item[field] = value;
+        if (field === "conduitCount" && Number(value) === 0) { /* keep type for later */ }
+      }
+    }, field, {
+      side: `区分: ${value}`, circuit: `วงจร: ${value || "-"}`,
+      wireType: `ชนิดสาย: ${value}`, wireSize: `ขนาดสาย: ${value}`,
+      wireCount: `จำนวนสาย: ${value}`,
+      wiringMethod: specMethodHasConduit(value) ? `วิธีเดินสาย: ${value} (มีท่อ)` : `วิธีเดินสาย: ${value} · ปิดช่องท่อแล้ว`,
+      conduitMethod: `วิธีท่อ: ${value}`, conduitType: `ชนิดท่อ: ${value}`,
+      conduitCount: `จำนวนท่อ: ${value}`
+    }[field], field === "circuit" ? "typing" : `${String(value)}`);
+  };
+  for (const [id, field] of Object.entries(wireMap)) {
+    const el = $(id);
+    if (!el || el.dataset.specBound) continue;
+    el.dataset.specBound = "1";
+    const isText = el.tagName === "INPUT" && el.type === "text";
+    if (isText) {
+      let t = null;
+      el.addEventListener("input", () => {
+        clearTimeout(t);
+        t = setTimeout(() => commitWireField(field), 400);
+      });
+      el.addEventListener("change", () => { clearTimeout(t); commitWireField(field); });
+    } else {
+      el.addEventListener("change", () => commitWireField(field));
+    }
+  }
+
+  // riser metres
+  const rm = $("specInputRiserMeters");
+  if (rm && !rm.dataset.specBound) {
+    rm.dataset.specBound = "1";
+    const commitMeters = () => {
+      const v = clamp(Number(rm.value) || 0, 0.1, 999);
+      applySpecChange((item) => { item.meters = v; }, "riserMeters", `ระยะแนวดิ่ง: ${formatMeters(v)} m`);
+    };
+    rm.addEventListener("change", commitMeters);
+  }
+
+  // rack fields
+  const rackMap = {
+    specSelRackSpec: ["spec", "ชนิดราง", "str"],
+    specInputRackCount: ["count", "จำนวนราง", "int1"],
+    specSelRackFitting: ["fitting", "ข้อต่อ", "str"],
+    specInputRackFittingQty: ["fittingQty", "จำนวนข้อต่อ", "int0"]
+  };
+  for (const [id, [field, label, kind]] of Object.entries(rackMap)) {
+    const el = $(id);
+    if (!el || el.dataset.specBound) continue;
+    el.dataset.specBound = "1";
+    el.addEventListener("change", () => {
+      const raw = el.value;
+      const value = kind === "str" ? raw
+        : kind === "int1" ? clamp(Number(raw) || 1, 1, 99)
+          : clamp(Number(raw) || 0, 0, 99);
+      applySpecChange((item) => { item[field] = value; }, field, `${label}: ${value || "-"}`);
+    });
+  }
+
+  // extras: edit / remove / add
+  const list = $("specExtrasList");
+  if (list && !list.dataset.specBound) {
+    list.dataset.specBound = "1";
+    list.addEventListener("change", (ev) => {
+      const el = ev.target.closest("[data-extra-field]");
+      if (!el) return;
+      const i = Number(el.dataset.extraIndex);
+      const key = el.dataset.extraField;
+      const raw = el.value;
+      const isCount = key === "wireCount";
+      // A blank select means the option was never there; keep the old value
+      // rather than quietly wiping the spec.
+      if (!isCount && !String(raw).trim()) return;
+      const value = isCount ? clamp(Number(raw) || 1, 1, 99) : raw;
+      applySpecChange((item) => {
+        if (!Array.isArray(item.extras) || !item.extras[i]) return;
+        item.extras[i][key] = value;
+      }, `extra${i}.${key}`, `สายรอง #${i + 1}: ${isCount ? `จำนวน ${value}` : value}`);
+    });
+    list.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-extra-remove]");
+      if (!btn) return;
+      const i = Number(btn.dataset.extraRemove);
+      applySpecChange((item) => {
+        if (Array.isArray(item.extras)) item.extras.splice(i, 1);
+      }, `extraRemove${i}`, `ลบสายรอง #${i + 1} แล้ว`);
+    });
+  }
+  const addExtra = $("btnSpecAddExtra");
+  if (addExtra && !addExtra.dataset.specBound) {
+    addExtra.dataset.specBound = "1";
+    addExtra.addEventListener("click", () => {
+      const item = selectedItem();
+      if (!item || (item.type !== "wire" && item.type !== "riser")) return;
+      const extra = {
+        wireType: $("specSelWireType")?.value || state.masterDb.wireTypes[0] || "",
+        wireSize: $("specSelWireSize")?.value || state.masterDb.wireSizes[0] || "",
+        wireCount: 1
+      };
+      applySpecChange((it) => {
+        if (!Array.isArray(it.extras)) it.extras = [];
+        it.extras.push(extra);
+      }, `extraAdd${Date.now()}`, `เพิ่มสายรอง: ${extra.wireType} ${extra.wireSize} ×1`);
+    });
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -6079,10 +8084,33 @@ function wireSpecLabel(type, size, count) {
   const n = Math.max(1, Number(count) || 1);
   return n > 1 ? `${base}x${n}` : base;
 }
+// US-55: all secondary cables of one run as one string, "A + B + C". A single
+// extra produces exactly the old wireSpecLabel text (backward compatible), and
+// no extras produces "". The same string is used on screen and in Excel.
+function extrasSpecLabel(extras) {
+  return (Array.isArray(extras) ? extras : [])
+    .map(e => wireSpecLabel(e && (e.type ?? e.wireType), e && (e.size ?? e.wireSize), e && (e.count ?? e.wireCount)))
+    .filter(Boolean)
+    .join(" + ");
+}
+// Same text as extrasSpecLabel, but each cable token is its own inline-block so
+// a line may wrap only at the " + " separators, never inside a spec token.
+function extrasSpecHtml(extras) {
+  return (Array.isArray(extras) ? extras : [])
+    .map(e => wireSpecLabel(e && (e.type ?? e.wireType), e && (e.size ?? e.wireSize), e && (e.count ?? e.wireCount)))
+    .filter(Boolean)
+    .map(t => `<span class="wire-spec-token">${escapeHtml(t)}</span>`)
+    .join(" + ");
+}
 function conduitSpecLabel(type, count) {
   if (!type) return "";
+  // US-51 hard rule from the user: the conduit column in Excel carries the bare
+  // spec only (EP25, EP16). The circuit belongs in its own column, so any
+  // "(วงจร)" style suffix is stripped here rather than trusted to upstream data.
+  const bare = String(type).replace(/\s*[（(]\s*วงจร[^）)]*[）)]/g, "").trim();
+  if (!bare) return "";
   const n = Math.max(0, Number(count) || 0);
-  return n > 1 ? `${type}x${n}` : type;
+  return n > 1 ? `${bare}x${n}` : bare;
 }
 function hiroishoData() {
   const sys = $("selectHiroishoSystemFilter")?.value || "__ALL__";
@@ -6096,6 +8124,9 @@ function hiroishoData() {
     return true;
   };
   const items = state.project.items.filter(match);
+  // US-51: hubs are read from the whole project, not only the filtered page, so
+  // a run keeps its vertical metres whichever filter the user is looking at.
+  const hubs = state.project.items.filter(i => i && i.type === "hub");
   const counts = new Map();
   const wires = new Map();
   const racks = new Map();
@@ -6114,24 +8145,41 @@ function hiroishoData() {
       counts.set(key, row);
     }
     if (item.type === "wire" || item.type === "riser") {
-      const extra = item.extras?.[0] || {};
+      // US-55: the whole secondary-cable list (order, type, size, count) is
+      // part of the group key, so runs with different extras can never merge.
+      const extraList = (Array.isArray(item.extras) ? item.extras : []).map(e => ({
+        type: (e && e.wireType) || "",
+        size: (e && e.wireSize) || "",
+        count: Math.max(1, Number(e && e.wireCount) || 1)
+      }));
+      const firstExtra = extraList[0] || { type: "", size: "", count: 1 };
       const key = [item.system, item.pdfId, item.page, item.area?.building, item.area?.floor, item.area?.zone,
-        item.side, item.circuit, item.wireType, item.wireSize, extra.wireType, extra.wireSize,
+        item.side, item.circuit, item.wireType, item.wireSize, JSON.stringify(extraList),
         item.conduitType, item.wiringMethod, item.conduitMethod,
-        Math.max(1, Number(item.wireCount) || 1), Math.max(1, Number(extra.wireCount) || 1),
+        Math.max(1, Number(item.wireCount) || 1),
         Math.max(0, Number(item.conduitCount) || 0)].join("|");
       const row = wires.get(key) || {
         system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
         building: item.area?.building || "", floor: item.area?.floor || "", zone: item.area?.zone || "",
         pdfId: item.pdfId, pageNo: item.page, side: item.side, circuit: item.circuit,
-        type1: item.wireType, size1: item.wireSize, type2: extra.wireType || "", size2: extra.wireSize || "",
+        type1: item.wireType, size1: item.wireSize, type2: firstExtra.type, size2: firstExtra.size,
         wireCount: Math.max(1, Number(item.wireCount) || 1),
-        extraCount: Math.max(1, Number(extra.wireCount) || 1),
+        extraCount: firstExtra.count,
+        extras: extraList,
         conduitCount: Math.max(0, Number(item.conduitCount) || 0),
         conduit: item.conduitType, method: `${item.wiringMethod || ""}${item.conduitMethod ? "/" + item.conduitMethod : ""}`,
         meters: 0, risers: 0, points: 0, metersVals: [], riserVals: []
       };
-      if (item.type === "wire") { const mm = Number(item.meters) || 0; row.meters += mm; row.metersVals.push(mm); row.points++; }
+      if (item.type === "wire") {
+        const mm = Number(item.meters) || 0;
+        row.meters += mm; row.metersVals.push(mm); row.points++;
+        // US-51: every hub this run lands on adds its vertical metres to THIS
+        // run's own row, next to this run's own cable and conduit spec. Two
+        // circuits sharing one hub each get +1.5m in their own line; the hub's
+        // spec is never copied onto the wire and never multiplied by N.
+        const vert = hubVerticalForWire(item, hubs);
+        if (vert > 0) { row.risers += vert; row.riserVals.push(vert); }
+      }
       if (item.type === "riser") { const rr = Number(item.meters) || 0; row.risers += rr; row.riserVals.push(rr); row.points++; }
       wires.set(key, row);
     }
@@ -6186,6 +8234,21 @@ function hiroishoData() {
     jaCmp(a.spec1, b.spec1) ||
     jaCmp(a.spec2, b.spec2) ||
     jaCmp(a.spec3, b.spec3);
+  // US-55: the full ordered extras list is the secondary sort key (for a single
+  // extra this compares type, size, count in the same order US-47 did).
+  const extrasCmp = (a, b) => {
+    const ea = a.extras || [], eb = b.extras || [];
+    const n = Math.max(ea.length, eb.length);
+    for (let i = 0; i < n; i++) {
+      const x = ea[i], y = eb[i];
+      // No extra at this position sorts after a present one, matching the
+      // existing "empty values sort last" rule for type2/size2.
+      if (!x || !y) return x ? -1 : y ? 1 : 0;
+      const c = jaCmp(x.type, y.type) || jaCmp(x.size, y.size) || numCmp(x.count, y.count);
+      if (c) return c;
+    }
+    return 0;
+  };
   const sortWires = (a, b) =>
     byCommon(a, b) ||
     jaCmp(a.side, b.side) ||
@@ -6193,9 +8256,7 @@ function hiroishoData() {
     jaCmp(a.type1, b.type1) ||
     jaCmp(a.size1, b.size1) ||
     numCmp(a.wireCount, b.wireCount) ||
-    jaCmp(a.type2, b.type2) ||
-    jaCmp(a.size2, b.size2) ||
-    numCmp(a.extraCount, b.extraCount) ||
+    extrasCmp(a, b) ||
     jaCmp(a.conduit, b.conduit) ||
     numCmp(a.conduitCount, b.conduitCount) ||
     jaCmp(a.method, b.method);
@@ -6242,7 +8303,7 @@ function renderHiroishoTable() {
           <td class="py-1.5 px-1.5">${escapeHtml(r.area)}</td>
           <td class="py-1.5 px-1.5">${escapeHtml(r.page)}</td>
           <td class="py-1.5 px-1.5">${escapeHtml(wireSpecLabel(r.type1, r.size1, r.wireCount))}</td>
-          <td class="py-1.5 px-1.5">${escapeHtml(wireSpecLabel(r.type2, r.size2, r.extraCount))}</td>
+          <td class="py-1.5 px-1.5 hiroisho-extras-cell"><div class="hiroisho-extras-wrap">${extrasSpecHtml(r.extras)}</div></td>
           <td class="py-1.5 px-1.5">${escapeHtml(conduitSpecLabel(r.conduit, r.conduitCount) || "-")}</td>
           <td class="py-1.5 px-1.5">${escapeHtml(r.method)}</td>
           <td class="py-1.5 px-1.5 text-right text-sky-300">${formatMeters(r.meters)}</td>
@@ -6297,6 +8358,110 @@ function applyOneDecimal(ws, cols) {
     }
   }
 }
+// US-55: the community build of SheetJS does not write cell alignment or the
+// exact column width back into the .xlsx, so the generated zip is patched in
+// memory: column F gets width 44 and every data cell in F gets
+// wrapText + vertical top through one extra cell format in styles.xml.
+let __xlsxCrcTable = null;
+function xlsxCrc32(u8) {
+  if (!__xlsxCrcTable) {
+    __xlsxCrcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      __xlsxCrcTable[n] = c >>> 0;
+    }
+  }
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < u8.length; i++) c = __xlsxCrcTable[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+async function patchHiroishoWorkbook(raw) {
+  if (typeof DecompressionStream === "undefined") return raw;
+  const u8 = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return raw;
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const td = new TextDecoder(), te = new TextEncoder();
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error("bad central directory");
+    const flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true);
+    const mtime = dv.getUint16(p + 12, true), mdate = dv.getUint16(p + 14, true);
+    const crc = dv.getUint32(p + 16, true), csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+    const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const lo = dv.getUint32(p + 42, true);
+    const name = td.decode(u8.subarray(p + 46, p + 46 + nlen));
+    const extra = u8.slice(p + 46 + nlen, p + 46 + nlen + elen);
+    const comment = u8.slice(p + 46 + nlen + elen, p + 46 + nlen + elen + clen);
+    const lnlen = dv.getUint16(lo + 26, true), lelen = dv.getUint16(lo + 28, true);
+    const dstart = lo + 30 + lnlen + lelen;
+    entries.push({ name, flags: flags & ~0x08, method, mtime, mdate, crc, csize, usize, extra, comment, data: u8.slice(dstart, dstart + csize) });
+    p += 46 + nlen + elen + clen;
+  }
+  const inflate = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+  let alignStyle = -1;
+  for (const e of entries) {
+    if (e.name !== "xl/styles.xml" && e.name !== "xl/worksheets/sheet2.xml") continue;
+    let txt;
+    try {
+      const plain = e.method === 0 ? e.data : await inflate(e.data);
+      txt = td.decode(plain);
+    } catch (_) { continue; }
+    if (e.name === "xl/styles.xml") {
+      const m = txt.match(/<cellXfs count="(\d+)">/);
+      if (m && txt.includes("</cellXfs>")) {
+        alignStyle = Number(m[1]);
+        txt = txt.replace(`<cellXfs count="${alignStyle}">`, `<cellXfs count="${alignStyle + 1}">`)
+          .replace("</cellXfs>", `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs>`);
+      }
+    } else if (alignStyle >= 0 && txt.includes("電線仕様2")) {
+      // Column F width is set through SheetJS wch:44 (the library maps it to
+      // its own Excel width and reads it back as wch 44). Here we only add the
+      // wrap/top cell format to every data cell in column F (F2, F3, ...).
+      txt = txt.replace(/<c r="F(\d+)"([^>]*)>/g, (all, rowNo, attrs) => {
+        if (Number(rowNo) < 2) return all;
+        const clean = attrs.replace(/\s+s="\d+"/g, "");
+        return `<c r="F${rowNo}"${clean} s="${alignStyle}">`;
+      });
+    } else continue;
+    e.data = te.encode(txt);
+    e.method = 0; e.crc = xlsxCrc32(e.data); e.csize = e.data.length; e.usize = e.data.length;
+  }
+  // Rebuild the zip: local headers, data, central directory, end record.
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  const w16 = (arr, v) => { arr.push(v & 0xFF, (v >>> 8) & 0xFF); };
+  const w32 = (arr, v) => { arr.push(v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF); };
+  for (const e of entries) {
+    const nameB = te.encode(e.name);
+    const lh = [0x50, 0x4B, 0x03, 0x04];
+    w16(lh, 20); w16(lh, e.flags); w16(lh, e.method); w16(lh, e.mtime); w16(lh, e.mdate);
+    w32(lh, e.crc); w32(lh, e.csize); w32(lh, e.usize); w16(lh, nameB.length); w16(lh, e.extra.length);
+    chunks.push(new Uint8Array(lh), nameB, e.extra, e.data);
+    const ch = [0x50, 0x4B, 0x01, 0x02];
+    w16(ch, 20); w16(ch, 20); w16(ch, e.flags); w16(ch, e.method); w16(ch, e.mtime); w16(ch, e.mdate);
+    w32(ch, e.crc); w32(ch, e.csize); w32(ch, e.usize); w16(ch, nameB.length); w16(ch, e.extra.length); w16(ch, e.comment.length);
+    w16(ch, 0); w16(ch, 0); w32(ch, 0); w32(ch, offset);
+    central.push(new Uint8Array(ch), nameB, e.extra, e.comment);
+    offset += lh.length + nameB.length + e.extra.length + e.data.length;
+  }
+  const centralSize = central.reduce((s, c) => s + c.length, 0);
+  const end = [0x50, 0x4B, 0x05, 0x06];
+  w16(end, 0); w16(end, 0); w16(end, entries.length); w16(end, entries.length);
+  w32(end, centralSize); w32(end, offset); w16(end, 0);
+  const total = offset + centralSize + end.length;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const c of [...chunks, ...central, new Uint8Array(end)]) { out.set(c, pos); pos += c.length; }
+  return out;
+}
 function exportExcel() {
   const data = hiroishoData();
   const wb = XLSX.utils.book_new();
@@ -6310,15 +8475,19 @@ function exportExcel() {
   XLSX.utils.book_append_sheet(wb, ws1, "個数");
 
   const wireAoa = [["ระบบ", "区分/回路", "棟/階/区分け", "หน้า PDF", "電線仕様1", "電線仕様2", "配管仕様", "配線・配管方法", "実測長(m)", "立上り(m)", "箇所"]];
-  data.wires.forEach(r => wireAoa.push([r.system, [r.side, r.circuit].filter(Boolean).join(" "), r.area, Number(r.page), wireSpecLabel(r.type1, r.size1, r.wireCount), wireSpecLabel(r.type2, r.size2, r.extraCount), conduitSpecLabel(r.conduit, r.conduitCount), r.method, Number(formatMeters(r.meters)), Number(formatMeters(r.risers)), r.points]));
+  data.wires.forEach(r => wireAoa.push([r.system, [r.side, r.circuit].filter(Boolean).join(" "), r.area, Number(r.page), wireSpecLabel(r.type1, r.size1, r.wireCount), extrasSpecLabel(r.extras), conduitSpecLabel(r.conduit, r.conduitCount), r.method, Number(formatMeters(r.meters)), Number(formatMeters(r.risers)), r.points]));
   wireAoa.push(["", "", "", "", "", "", "", "รวม", Number(formatMeters(data.wires.reduce((s, r) => s + r.meters, 0))), Number(formatMeters(data.wires.reduce((s, r) => s + r.risers, 0))), data.wires.reduce((s, r) => s + r.points, 0)]);
   const ws2 = XLSX.utils.aoa_to_sheet(wireAoa);
   data.wires.forEach((r, i) => {
     setNumFormat(ws2, i + 1, 8); setNumFormat(ws2, i + 1, 9);
     const mCell = sumFormulaCell(r.metersVals, 1); if (mCell) ws2[XLSX.utils.encode_cell({ r: i + 1, c: 8 })] = mCell;
     const rCell = sumFormulaCell(r.riserVals, 1); if (rCell) ws2[XLSX.utils.encode_cell({ r: i + 1, c: 9 })] = rCell;
+    // US-55: column F (電線仕様2) is 44 wch, wraps, and sits at the top; the
+    // row height stays automatic so long extra lists are never clipped.
+    const fCell = ws2[XLSX.utils.encode_cell({ r: i + 1, c: 5 })];
+    if (fCell) fCell.s = { alignment: { wrapText: true, vertical: "top" } };
   });
-  ws2["!cols"] = Array.from({ length: 11 }, (_, i) => ({ wch: i === 7 ? 18 : 12 }));
+  ws2["!cols"] = Array.from({ length: 11 }, (_, i) => ({ wch: i === 5 ? 44 : i === 7 ? 18 : 12 }));
   XLSX.utils.book_append_sheet(wb, ws2, "ケーブル");
 
   const rackAoa = [["ระบบ", "棟/階/区分け", "หน้า PDF", "ラック種別", "水平長(m)", "垂直長(m)", "立上り箇所", "継手"]];
@@ -6337,8 +8506,20 @@ function exportExcel() {
   applyOneDecimal(ws2, [8, 9]);
   applyOneDecimal(ws3, [4, 5]);
   const safe = (state.project.name || "hiroisho").replace(/[\\/:*?"<>|]/g, "_");
-  XLSX.writeFile(wb, `${safe}_拾い書.xlsx`);
-  showToast("สร้างไฟล์ Excel แล้ว", "success");
+  const fileName = `${safe}_拾い書.xlsx`;
+  let raw;
+  try { raw = XLSX.write(wb, { bookType: "xlsx", type: "array" }); }
+  catch (_) { XLSX.writeFile(wb, fileName); showToast("สร้างไฟล์ Excel แล้ว", "success"); return; }
+  const finish = (bytes) => {
+    const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    showToast("สร้างไฟล์ Excel แล้ว", "success");
+  };
+  patchHiroishoWorkbook(raw).then(finish).catch(() => finish(raw));
 }
 // US-46: one definition of "marked page" and one overlay raster builder,
 // shared by the per-page export and the combined all-pages export so the
@@ -6348,7 +8529,9 @@ function markedPagesFor(pdf, maxN) {
   for (let n = 1; n <= maxN; n++) {
     // A page counts as marked when it carries a marker or an annotation:
     // any layer the export draws.
-    const hasMarker = state.project.items.some(i => i.pdfId === pdf.id && Number(i.page) === n);
+    // US-59: a guide never reaches an export, so it must not mark a page either
+    // (a page carrying only a guide stays unmarked, exactly like no guide).
+    const hasMarker = state.project.items.some(i => i.type !== "guide" && i.pdfId === pdf.id && Number(i.page) === n);
     const hasAnnot = state.project.annotations.some(a => a.pdfId === pdf.id && Number(a.page) === n);
     if (hasMarker || hasAnnot) markedPages.push(n);
   }
@@ -6502,6 +8685,10 @@ function drawPageLayers(ctx, reg, opts = {}) {
   ctx.textBaseline = "middle";
   const items = opts.items || pageItems();
   for (const item of items) {
+    // US-59: EVERY export path funnels through here, so this single guard keeps
+    // guides out of per-page PDF, combined PDF and any raster export even while
+    // the guide layer is on or a guide is selected/armed.
+    if (item && item.type === "guide") continue;
     if (opts.cull !== false && !itemInRegion(item, reg)) continue;
     drawMarkerItem(ctx, item, opts.showSelection === true);
   }
@@ -8039,6 +10226,8 @@ function bootShell() {
       const label = btn.querySelector("span")?.textContent?.trim() || "";
       const tip = `${label}${btn.title && /คีย์ลัด:/.test(btn.title) ? " (" + (btn.title.match(/คีย์ลัด:\s*([^)\s]+)/) || ["", ""])[1] + ")" : ""}`;
       if (label) btn.dataset.tip = tip;
+      // US-57: the guide tool's hover card carries its one-line hint too.
+      if (btn.dataset.tool === "guide") btn.dataset.tip = "เส้นนำสาย (G) — ลากจาก A ไป B";
       // aria-label keeps the name for screen readers after the span is hidden.
       if (label) btn.setAttribute("aria-label", label);
       rail.appendChild(btn);
@@ -8078,7 +10267,7 @@ function buildMobileDock() {
     copy.title = btn.title || "";
     copy.innerHTML = btn.innerHTML;
     // Thai short name from the rail tooltip ("นับอุปกรณ์ (2)" -> "นับอุปกรณ์").
-    copy.setAttribute("aria-label", (btn.dataset.tip || btn.title || "").replace(/\s*\(.*\)$/, ""));
+    copy.setAttribute("aria-label", (btn.dataset.tip || btn.title || "").replace(/\s*\(.*$/, ""));
     copy.dataset.tip = copy.getAttribute("aria-label");
     copy.querySelectorAll("span").forEach((s) => s.remove());
     copy.addEventListener("click", () => btn.click());
@@ -8240,7 +10429,7 @@ function followToolInTray(tool) {
 function syncTrayBadges() {
   // Same count the records head shows (items on the current page), so the two
   // badges can never disagree.
-  const n = pageItems().length;
+  const n = takeoffPageItems().length;
   // The layer counter lives in the tray; refresh it here too so a page-item or
   // page change never leaves a stale 7/7 behind.
 
@@ -8808,6 +10997,8 @@ function bindUI() {
     drawOverlay();
     afterChange();
   });
+  // US-53: wire/riser/rack spec editor in the selection tray.
+  bindItemSpecEditor();
 
   // count panel
   // US-39: opening the catalog also re-sorts and rebuilds the category filter,
@@ -8835,6 +11026,9 @@ function bindUI() {
 
   // inspector
   $("btnDeleteSelectedItem")?.addEventListener("click", deleteSelected);
+  $("selectedItemDetails")?.addEventListener("click", (ev) => {
+    if (ev.target.closest("#btnDeleteGuideItem")) deleteSelected();
+  });
   $("inputRiserRotation")?.addEventListener("input", (e) => {
     const item = selectedItem();
     if (!item || item.type !== "riser") return;
@@ -8867,6 +11061,7 @@ function bindUI() {
   $("btnConfirmPrimaryWire")?.addEventListener("click", confirmWirePreset);
   $("btnAddExtraWireToBundle")?.addEventListener("click", addExtraWire);
   $("btnClearConfirmedWirePreset")?.addEventListener("click", () => { state.confirmedWirePreset = null; renderWirePresetBox(); showToast("ล้างชุดสายแล้ว", "info"); });
+  if (typeof bindHubPanel === "function") bindHubPanel();
   document.querySelectorAll("[data-quickadd]").forEach(btn => {
     btn.addEventListener("click", () => openQuickAdd(btn.dataset.quickadd));
   });
@@ -8883,7 +11078,7 @@ function bindUI() {
 
   // right sidebar
   $("chkSelectAllPageItems")?.addEventListener("change", (e) => {
-    state.checkedItemIds = new Set(e.target.checked ? pageItems().map(i => i.id) : []);
+    state.checkedItemIds = new Set(e.target.checked ? takeoffPageItems().map(i => i.id) : []);
     refreshPageItemsList();
   });
   $("btnDeleteCheckedItems")?.addEventListener("click", () => {
@@ -8897,7 +11092,7 @@ function bindUI() {
     afterChange();
   });
   $("btnDeleteAllPageItems")?.addEventListener("click", () => {
-    const items = pageItems();
+    const items = takeoffPageItems();
     if (!items.length) return;
     if (!confirm(`ลบรายการทั้งหมดในหน้านี้ (${items.length} รายการ)?`)) return;
     const ids = new Set(items.map(i => i.id));
@@ -9050,11 +11245,33 @@ function bindUI() {
   $("btnCloseWireMasterDb")?.addEventListener("click", () => closeModal("modalWireMasterDb"));
   $("inputImportWireDbCsv")?.addEventListener("change", async (e) => { if (e.target.files[0]) importWireCsv(e.target.files[0]); e.target.value = ""; });
   $("btnExportWireDbCsv")?.addEventListener("click", exportWireCsv);
+  // US-52.2: the + button now accepts a whole list, so "EP16, EP22, EP28" adds
+  // three in one go. Enter in the box does the same.
   document.querySelectorAll("[data-addwiredb]").forEach(btn => {
     btn.addEventListener("click", () => {
       const field = btn.dataset.addwiredb;
       const inputId = { wireTypes: "inputNewWireTypeDb", wireSizes: "inputNewWireSizeDb", conduitTypes: "inputNewConduitTypeDb" }[field];
-      saveDbValue(field, inputId);
+      const input = $(inputId);
+      if (!input) return;
+      if (!input.value.trim()) { showToast("พิมพ์ค่าที่ต้องการเพิ่มก่อน", "warn"); return; }
+      const n = addDbValuesBulk(field, input.value);
+      if (n) input.value = "";
+    });
+  });
+  ["inputNewWireTypeDb", "inputNewWireSizeDb", "inputNewConduitTypeDb", "inputNewRackSpecDb", "inputNewRackFittingDb"].forEach(id => {
+    const el = $(id);
+    if (!el || el.dataset.bulkBound) return;
+    el.dataset.bulkBound = "1";
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter") return;
+      // In the multi-value textarea Enter must make a new line, so a whole list
+      // can be typed by hand. Ctrl/Cmd+Enter adds instead.
+      if (ev.target && ev.target.tagName === "TEXTAREA" && !(ev.ctrlKey || ev.metaKey)) return;
+      ev.preventDefault();
+      const field = { inputNewWireTypeDb: "wireTypes", inputNewWireSizeDb: "wireSizes", inputNewConduitTypeDb: "conduitTypes",
+        inputNewRackSpecDb: "rackSpecs", inputNewRackFittingDb: "rackFittings" }[id];
+      if (!el.value.trim()) return;
+      if (addDbValuesBulk(field, el.value)) el.value = "";
     });
   });
   document.querySelectorAll("[data-cancelwiredb]").forEach(btn => {
@@ -9070,8 +11287,18 @@ function bindUI() {
   $("btnCloseRackMasterDb")?.addEventListener("click", () => closeModal("modalRackMasterDb"));
   $("inputImportRackDbCsv")?.addEventListener("change", async (e) => { if (e.target.files[0]) importRackCsv(e.target.files[0]); e.target.value = ""; });
   $("btnExportRackDbCsv")?.addEventListener("click", exportRackCsv);
-  $("btnSaveRackSpecDb")?.addEventListener("click", () => saveDbValue("rackSpecs", "inputNewRackSpecDb"));
-  $("btnSaveRackFittingDb")?.addEventListener("click", () => saveDbValue("rackFittings", "inputNewRackFittingDb"));
+  $("btnSaveRackSpecDb")?.addEventListener("click", () => {
+    const el = $("inputNewRackSpecDb");
+    if (!el) return;
+    if (!el.value.trim()) { showToast("พิมพ์ค่าที่ต้องการเพิ่มก่อน", "warn"); return; }
+    if (addDbValuesBulk("rackSpecs", el.value)) el.value = "";
+  });
+  $("btnSaveRackFittingDb")?.addEventListener("click", () => {
+    const el = $("inputNewRackFittingDb");
+    if (!el) return;
+    if (!el.value.trim()) { showToast("พิมพ์ค่าที่ต้องการเพิ่มก่อน", "warn"); return; }
+    if (addDbValuesBulk("rackFittings", el.value)) el.value = "";
+  });
   $("btnCancelEditRackSpec")?.addEventListener("click", () => { editingDb = null; $("inputNewRackSpecDb").value = ""; });
   $("btnCancelEditRackFitting")?.addEventListener("click", () => { editingDb = null; $("inputNewRackFittingDb").value = ""; });
 
@@ -9128,10 +11355,10 @@ function bindUI() {
 
   // wire floating bar
   $("btnWireUndoPoint")?.addEventListener("click", () => {
-    if (state.draft?.points.length) { state.draft.points.pop(); drawOverlay(); }
+    if (state.draft?.type !== "guide" && state.draft?.points.length) { state.draft.points.pop(); state.wireArmed = null; drawOverlay(); }
     if (state.draft && !state.draft.points.length) state.draft = null;
   });
-  $("btnWireCancelAll")?.addEventListener("click", () => { state.draft = null; hideWireTouchBar(); drawOverlay(); });
+  $("btnWireCancelAll")?.addEventListener("click", () => { state.draft = null; state.guideDrag = null; state.wireArmed = null; setWireArmedUI(false); hideWireTouchBar(); drawOverlay(); });
   $("btnWireFinishHorizontal")?.addEventListener("click", finishDraft);
   // The label says "จบราบ + ดิ่งขึ้น". It used to switch the tool and silently
   // drop the horizontal run it was meant to keep, so both this button and the
@@ -9411,6 +11638,25 @@ async function boot() {
     // Tag geometry, exposed because tags now take the click before the lines
     // drawn under them and that ordering has to be checked on a real layout.
     tags: { tagAnchorFor, pointInTag, polyTagAnchor, countTagAnchor, tagMetrics, labelBox },
+    // US-51: Smart Riser Hub, exposed for acceptance runs.
+    // US-53: drawn-run spec editor, exposed for acceptance runs.
+    afterChange: afterChange, updateInspector: updateInspector,
+    spec: { sync: syncItemSpecEditor, apply: applySpecChange, resetCoalesce: specResetUndoCoalesce,
+            hasConduit: specMethodHasConduit, extras: renderSpecExtras },
+    // US-52: master DB editing, exposed for acceptance runs.
+    master: { normalize: normalizeDbValue, toHalf: toHalfWidth, split: splitDbBulk,
+              bulkAdd: addDbValuesBulk, inline: startInlineEdit, commitInline: commitInlineEdit,
+              used: itemsUsingDbValue, renameAll: renameDbValueEverywhere,
+              delSafe: deleteDbValueSafe, lists: () => masterDbSnapshot(),
+              rows: renderDbLists, rebuild: refreshMasterDbUI, list: (f) => [...(state.masterDb[f]||[])] },
+    hub: { items: hubPanelItems, place: placeHub, snap: snapToHub, hit: hubHitTest,
+           wiresAt: wiresAtHub, count: hubWireCount, draw: drawRiserHub,
+           sync: syncHubPanel, meters: hubMetersOf, snapPx: hubSnapPx },
+    // US-57..US-59: guide-line helpers for acceptance runs.
+    guide: { items: guideItems, capture: findGuideCapture, resolve: resolveWireAt, preview: wirePreviewState,
+             complete: completeGuideWire, angleDeg: guideAngleDeg, formatAngle: formatGuideAngle,
+             length: guideLengthMeters, snap: guideSnapPoint, draw: drawGuides, takeoff: takeoffPageItems,
+             get armed() { return state.wireArmed; }, get drag() { return state.guideDrag; }, T: GUIDE_T }, 
     undo, redo, pushUndo, applySnapshot, snapshotItems, persistProject,
     setTool,
     // US-29: read/set the tag plate opacity (0..1) from the console.
