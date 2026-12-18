@@ -6,14 +6,14 @@
   <title>Hiroisho Pro — ระบบถอดแบบและนับจำนวนอุปกรณ์ไฟฟ้า PDF</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="vendor/pdfjs/3.11.174/pdf.min.js"></script>
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261217s60" />
+  <link rel="stylesheet" href="style.css?v=20261217s63" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#020617" />
 </head>
@@ -78,8 +78,8 @@
       <button data-tool="wire" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: 3 (เดินสายแนวราบ) Esc: กลับไปเครื่องมือเลือก/เลื่อน">
         <i data-lucide="spline" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden md:inline">เดินสายแนวราบ</span>
       </button>
-      <!-- US-57: guide line, draw once by dragging from A to the far end B -->
-      <button data-tool="guide" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="คีย์ลัด: G (เส้นนำสาย — ลากจาก A ไป B)">
+      <!-- US-57/63: guide line, drag A→B or click point-by-point then finish -->
+      <button data-tool="guide" class="tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-300 hover:bg-slate-800" title="เส้นนำสาย (G) — ลาก A ไป B เพื่อได้เส้นตรง หรือคลิกทีละจุดเพื่อหักเลี้ยว แล้วกด Enter หรือ ‘จบเส้นนำสาย’">
         <svg viewBox="0 0 16 16" class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="2.6" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M4.6 8h7.2"/><path d="M9.6 5.4 12.8 8l-3.2 2.6" fill="currentColor"/>
         </svg><span class="hidden md:inline">เส้นนำสาย</span>
@@ -219,6 +219,22 @@
     </button>
   </div><!-- /shelf band -->
 
+  <!-- US-62: non-blocking PDF font-asset warning. Hidden (display:none) in the
+       normal state so it takes no space and adds no geometry; when a bundled
+       CMap or standard font cannot be loaded it appears in-flow between the
+       tool shelf and the workspace, pushing the canvas down instead of
+       covering it. role=alert announces it once without stealing focus. -->
+  <div id="pdfResourceWarning" class="hidden" role="alert" aria-live="assertive" aria-atomic="true">
+    <i data-lucide="triangle-alert" class="pdf-resource-warning-icon" aria-hidden="true"></i>
+    <div id="pdfResourceWarningText">
+      <strong>ข้อความบางส่วนในแบบแสดงไม่ได้</strong>
+      <span>ชุดตัวอักษรของตัวอ่าน PDF โหลดไม่ครบ โปรดตรวจว่าโฟลเดอร์ <code>vendor</code> ติดตั้งครบ แล้วลองโหลดหน้าใหม่อีกครั้ง</span>
+    </div>
+    <button type="button" id="btnDismissPdfResourceWarning" aria-label="ปิดคำเตือน" title="ปิดคำเตือน">
+      <i data-lucide="x" aria-hidden="true"></i>
+    </button>
+  </div>
+
   <div class="workspace-row">
   <!-- ==================== MAIN TOOL RAIL (US-30, 52px) ====================
        The five takeoff tools are moved here from the header at boot, so no
@@ -281,9 +297,21 @@
         </div>
       </div>
 
+      <!-- US-63: floating finish bar for the click/tap multi-point guide chain.
+           Hidden unless a chain is open; sits in the workspace and flips to
+           the opposite side when the pointer/pen comes near it. -->
+      <div id="guideChainFloatingBar" class="hidden" role="group" aria-label="วาดเส้นนำสายหลายจุด">
+        <button type="button" id="btnFinishGuideChain" title="จบเส้นนำสาย (Enter)" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          <span>จบเส้นนำสาย</span>
+        </button>
+        <div id="guideChainHint">คลิกเพื่อเพิ่มจุด · Shift: ล็อกแนวตรง · Backspace: ลบจุดล่าสุด · Esc: ยกเลิก</div>
+      </div>
+
       <!-- CAD CONTEXT MENU (right-click on the drawing surface) -->
       <div id="canvasContextMenu" class="hidden fixed z-[60] min-w-[210px] rounded-xl border border-amber-500/60 shadow-2xl p-1 text-[12px]">
         <div id="ctxMenuTitle" class="px-2 py-1 text-[10px] font-bold text-amber-300/90 border-b border-slate-800 mb-1">เมนูวาด</div>
+        <button type="button" data-ctx="finishGuide" class="ctx-item" style="display:none"><span class="ctx-key">↵</span><span>จบเส้นนำสาย</span></button>
         <button type="button" data-ctx="undoPoint" class="ctx-item"><span class="ctx-key">↩</span><span>ถอย 1 จุด</span></button>
         <button type="button" data-ctx="finishH" class="ctx-item"><span class="ctx-key">→</span><span>จบเส้นแนวราบ</span></button>
         <button type="button" data-ctx="finishV" class="ctx-item"><span class="ctx-key">↕</span><span>จบแนวราบ + แนวตั้ง</span></button>
@@ -330,6 +358,17 @@
         <!-- US-58: armed guide status row (hidden until the run touches a guide zone) -->
         <div id="wireArmedStatus" class="hidden items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold leading-snug" role="status" aria-live="polite" style="background:#052E16;border:1px solid #10B981;color:#D1FAE5;max-width:100%;white-space:normal;overflow-wrap:anywhere;">
           <span aria-hidden="true" style="flex:none;color:#6EE7B7;">➜</span><span id="wireArmedStatusText">ปล่อย/คลิกเพื่อต่อถึงปลายทาง</span>
+        </div>
+
+        <!-- US-64: draft-only destination quick pick for armed multi-point guides -->
+        <div id="wireTargetQuickPickBar" class="hidden" role="group" aria-label="เลือกจุดหมายบนเส้นนำสาย">
+          <button type="button" id="btnGuideTargetPrevious" class="wire-target-step-btn" aria-label="จุดก่อนหน้า" title="จุดก่อนหน้า">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <span id="wireTargetQuickPickLabel" role="status" aria-live="polite">จุดหมาย: B</span>
+          <button type="button" id="btnGuideTargetNext" class="wire-target-step-btn" aria-label="จุดถัดไป" title="จุดถัดไป">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
         </div>
 
         <!-- Step 1: Horizontal Polyline Controls -->
@@ -2077,6 +2116,6 @@
   <div id="toastNotification" class="hidden fixed top-14 right-4 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-white shadow-2xl"></div>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261217s60"></script>
+  <script type="module" src="script.js?v=20261217s63"></script>
 </body>
 </html>

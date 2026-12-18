@@ -7,6 +7,17 @@ const $ = (id) => document.getElementById(id);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const MM_PER_PT = 25.4 / 72;
 const APP_ID = "hiroisho-pro-takeoff";
+// US-62: pdf.js 3.11.174 is bundled with the app so its worker, CJK CMaps and
+// standard fonts are always same-origin. Resolve every path from this module's
+// own URL (never a leading "/") so deploying under a subpath such as /denki/
+// keeps working; the index.html script tag uses the matching relative path.
+const PDFJS_VERSION = "3.11.174";
+const PDFJS_VENDOR_REL = `vendor/pdfjs/${PDFJS_VERSION}/`;
+const PDFJS_VENDOR_BASE = new URL(`./${PDFJS_VENDOR_REL}`, import.meta.url).href;
+const PDFJS_CMAP_URL = new URL("cmaps/", PDFJS_VENDOR_BASE).href;
+const PDFJS_STANDARD_FONTS_URL = new URL("standard_fonts/", PDFJS_VENDOR_BASE).href;
+const PDFJS_WORKER_URL = new URL("pdf.worker.min.js", PDFJS_VENDOR_BASE).href;
+const PDF_FONT_DIAG_LIMIT = 100;
 
 /* ------------------------------------------------------------------ *
  * 0. Small helpers
@@ -305,6 +316,12 @@ const state = {
 
   project: freshProject(),
   pdfDocs: new Map(),
+  // US-62: diagnostics for bundled pdf.js font assets that failed to load
+  // (CMap or standard font), plus the resource keys the user dismissed in this
+  // session. Session-only: never persisted into the project or exported.
+  pdfFontDiagnostics: [],
+  pdfWarningDismissedKeys: [],
+  pdfWarningVisible: false,
   draft: null,
   calib: null,
   aiZone: null,
@@ -326,6 +343,9 @@ const state = {
   wireDrag: null,
   wireArmed: null,
   wireArmedUi: false,
+  // US-64: draft-only destination override chosen while an armed wire run is
+  // touching a guide ({ guideId, targetIndex }). Never persisted into the project.
+  wireTargetPick: null,
   pointers: new Map(),
   // Touches refused at pointerdown (a palm in pen-lock mode). Their pointerup
   // must be ignored too, or the tool would run on a touch that was never
@@ -1322,6 +1342,7 @@ async function openSavedProject(id, dataOverride = null) {
   state.selectedAnnotId = null;
   state.selectedId = null;
   state.pdfDocs.clear();
+  clearPdfResourceDiagnostics();
   state.history.undo = []; state.history.redo = [];
   closeModal("modalProjects");
   refreshProjectUI();
@@ -1355,6 +1376,7 @@ function deleteSavedProject(id) {
     localStorage.removeItem("hiroisho_project");
     state.project = freshProject();
     state.pdfDocs.clear();
+    clearPdfResourceDiagnostics();
     refreshProjectUI();
     renderPdfPage();
   }
@@ -1447,25 +1469,268 @@ function syncScaleSelect() {
     setSelectValue(sel, String(scale));
   }
 }
+/* ------------------------------------------------------------------ *
+ * US-62 — local pdf.js font assets & failure diagnostics
+ *
+ * pdf.js silently drops glyphs when a CID CMap or a standard font file cannot
+ * be fetched (a non-embedded MS-Gothic page loses whole lines and leaves only
+ * their frames). The worker, CMaps and standard fonts now come from this
+ * app's vendor/ folder; the factories below fetch them on the main thread,
+ * record every failure in state.pdfFontDiagnostics and drive the in-flow Thai
+ * warning strip. A successful fetch of the same resource marks its entries
+ * recovered and hides the strip again. Benign system-font substitution
+ * warnings ("Cannot load system font") are not asset failures and never
+ * raise the strip by themselves.
+ * ------------------------------------------------------------------ */
+function configurePdfJs() {
+  if (window.pdfjsLib?.GlobalWorkerOptions) {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+  }
+}
+configurePdfJs();
+
+function pdfResourceKey(pdfId, type, name) {
+  return `${pdfId || ""}|${type}|${name}`;
+}
+function pdfAssetRelativePath(type, name) {
+  return type === "cmap"
+    ? `${PDFJS_VENDOR_REL}cmaps/${name}.bcmap`
+    : `${PDFJS_VENDOR_REL}standard_fonts/${name}`;
+}
+function recordPdfFontAssetError({ pdfId = null, fileName = null, resourceType, resourceName, message, page = null }) {
+  const now = Date.now();
+  const pageNo = Number(page) > 0 ? Number(page) : null;
+  const name = resourceName || "(unknown)";
+  const key = pdfResourceKey(pdfId, resourceType, name);
+  const dismissed = (state.pdfWarningDismissedKeys || []).includes(key);
+  const list = state.pdfFontDiagnostics || (state.pdfFontDiagnostics = []);
+  let entry = list.find(d => d.pdfId === pdfId && d.resourceType === resourceType && d.resourceName === name && d.page === pageNo);
+  if (entry) {
+    entry.count = (entry.count || 1) + 1;
+    entry.timestamp = now;
+    entry.at = new Date(now).toISOString();
+    entry.message = String(message || "");
+    entry.recovered = false;
+    entry.recoveredAt = null;
+    if (dismissed) { entry.dismissed = true; entry.status = "dismissed"; }
+    else if (!entry.dismissed) { entry.status = "active"; }
+  } else {
+    entry = {
+      id: `pdfdiag_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: now,
+      at: new Date(now).toISOString(),
+      pdfId: pdfId || null,
+      fileName: fileName || null,
+      page: pageNo,
+      resourceType,
+      resourceName: name,
+      resourcePath: pdfAssetRelativePath(resourceType, name),
+      message: String(message || ""),
+      recovered: false,
+      recoveredAt: null,
+      dismissed,
+      status: dismissed ? "dismissed" : "active",
+      count: 1
+    };
+    list.push(entry);
+    while (list.length > PDF_FONT_DIAG_LIMIT) list.shift();
+  }
+  syncPdfResourceWarning();
+  return entry;
+}
+function recordPdfFontAssetSuccess({ pdfId = null, resourceType, resourceName }) {
+  const now = Date.now();
+  let changed = false;
+  for (const d of state.pdfFontDiagnostics || []) {
+    if (d.pdfId !== pdfId || d.resourceType !== resourceType || d.resourceName !== resourceName) continue;
+    if (d.status === "recovered" && d.recovered) continue;
+    d.recovered = true;
+    d.recoveredAt = new Date(now).toISOString();
+    d.status = "recovered";
+    changed = true;
+  }
+  if (changed || state.pdfWarningVisible) syncPdfResourceWarning();
+}
+function activePdfResourceWarnings() {
+  const pdfId = currentPdf()?.id || null;
+  const dismissed = new Set(state.pdfWarningDismissedKeys || []);
+  return (state.pdfFontDiagnostics || []).filter(d =>
+    d.pdfId === pdfId && d.status === "active" && !d.recovered && !d.dismissed &&
+    !dismissed.has(pdfResourceKey(d.pdfId, d.resourceType, d.resourceName)));
+}
+function showPdfResourceWarning() {
+  const el = $("pdfResourceWarning");
+  if (!el) return;
+  if (el.classList.contains("hidden")) {
+    el.classList.remove("hidden");
+    if (window.lucide?.createIcons) { try { window.lucide.createIcons(); } catch (_) {} }
+  }
+  state.pdfWarningVisible = true;
+}
+function hidePdfResourceWarning() {
+  const el = $("pdfResourceWarning");
+  if (el) el.classList.add("hidden");
+  state.pdfWarningVisible = false;
+}
+function syncPdfResourceWarning() {
+  if (activePdfResourceWarnings().length) showPdfResourceWarning();
+  else hidePdfResourceWarning();
+}
+function dismissPdfResourceWarning({ restoreFocus = true } = {}) {
+  const now = Date.now();
+  const active = activePdfResourceWarnings();
+  for (const d of active) {
+    d.dismissed = true;
+    d.dismissedAt = new Date(now).toISOString();
+    if (!d.recovered) d.status = "dismissed";
+    const key = pdfResourceKey(d.pdfId, d.resourceType, d.resourceName);
+    if (!state.pdfWarningDismissedKeys.includes(key)) state.pdfWarningDismissedKeys.push(key);
+  }
+  hidePdfResourceWarning();
+  if (restoreFocus) {
+    // No dedicated "open PDF" button exists in the app bar; hand focus to the
+    // canvas workspace without starting any render or gesture.
+    const target = $("btnOpenPdfFiles") || $("canvasWorkspace");
+    if (target) {
+      if (target.id === "canvasWorkspace" && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+      if (typeof target.focus === "function") { try { target.focus({ preventScroll: true }); } catch (_) { target.focus(); } }
+    }
+  }
+  return active.length;
+}
+function clearPdfResourceDiagnostics() {
+  state.pdfFontDiagnostics = [];
+  state.pdfWarningDismissedKeys = [];
+  hidePdfResourceWarning();
+}
+function bindPdfResourceWarningUI() {
+  const btn = $("btnDismissPdfResourceWarning");
+  if (!btn || btn.__pdfWarnBound) return;
+  btn.__pdfWarnBound = true;
+  btn.addEventListener("click", () => dismissPdfResourceWarning({ restoreFocus: true }));
+}
+// Custom main-thread factories keep useWorkerFetch=false (as in s60) but
+// fetch the bundled files directly so failures never disappear silently.
+function makeLocalPdfFactories(pdf) {
+  const fixedPdfId = pdf?.id || null;
+  const fixedFileName = pdf?.name || null;
+  // A document opened while importing has no id yet (openPdfDocWithPassword
+  // runs before the project record exists), so resolve the active PDF at fetch
+  // time when the creation-time id is null. The active project PDF is always
+  // the one whose pages are being rendered.
+  const activePdfId = () => fixedPdfId || currentPdf()?.id || null;
+  const context = () => {
+    const id = activePdfId();
+    const cur = currentPdf();
+    return {
+      pdfId: id,
+      fileName: fixedFileName || cur?.name || null,
+      page: cur?.id === id ? pageNumber() : null
+    };
+  };
+  class LocalCMapReaderFactory {
+    constructor({ baseUrl = null, isCompressed = true } = {}) {
+      this.baseUrl = baseUrl;
+      this.isCompressed = isCompressed;
+    }
+    async fetch({ name } = {}) {
+      if (!this.baseUrl) {
+        const msg = 'The CMap "baseUrl" parameter must be specified, ensure that the "cMapUrl" and "cMapPacked" API parameters are provided.';
+        recordPdfFontAssetError({ ...context(), resourceType: "cmap", resourceName: name || "(unknown)", message: msg });
+        throw new Error(msg);
+      }
+      if (!name) throw new Error("CMap name must be specified.");
+      const url = `${this.baseUrl}${name}${this.isCompressed ? ".bcmap" : ""}`;
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}`);
+        const data = new Uint8Array(await response.arrayBuffer());
+        recordPdfFontAssetSuccess({ pdfId: activePdfId(), resourceType: "cmap", resourceName: name });
+        return { cMapData: data, compressionType: this.isCompressed ? 1 : 0 };
+      } catch (err) {
+        recordPdfFontAssetError({ ...context(), resourceType: "cmap", resourceName: name, message: err?.message || String(err) });
+        throw new Error(`Unable to load ${this.isCompressed ? "binary " : ""}CMap at: ${url}`);
+      }
+    }
+  }
+  class LocalStandardFontDataFactory {
+    constructor({ baseUrl = null } = {}) {
+      this.baseUrl = baseUrl;
+    }
+    async fetch({ filename } = {}) {
+      if (!this.baseUrl) {
+        const msg = 'The standard font "baseUrl" parameter must be specified, ensure that the "standardFontDataUrl" API parameter is provided.';
+        recordPdfFontAssetError({ ...context(), resourceType: "standardFont", resourceName: filename || "(unknown)", message: msg });
+        throw new Error(msg);
+      }
+      if (!filename) throw new Error("Font filename must be specified.");
+      const url = `${this.baseUrl}${filename}`;
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}`);
+        const data = new Uint8Array(await response.arrayBuffer());
+        recordPdfFontAssetSuccess({ pdfId: activePdfId(), resourceType: "standardFont", resourceName: filename });
+        return data;
+      } catch (err) {
+        recordPdfFontAssetError({ ...context(), resourceType: "standardFont", resourceName: filename, message: err?.message || String(err) });
+        throw new Error(`Unable to load font data at: ${url}`);
+      }
+    }
+  }
+  return { CMapReaderFactory: LocalCMapReaderFactory, StandardFontDataFactory: LocalStandardFontDataFactory };
+}
+function pdfSourceOptions(pdf, extra = {}) {
+  return {
+    cMapUrl: PDFJS_CMAP_URL,
+    cMapPacked: true,
+    standardFontDataUrl: PDFJS_STANDARD_FONTS_URL,
+    useSystemFonts: true,
+    disableFontFace: false,
+    isEvalSupported: false,
+    useWorkerFetch: false,
+    ...makeLocalPdfFactories(pdf),
+    ...extra
+  };
+}
+async function failedPdfFontAssetsReachable(pdf) {
+  const failed = new Map();
+  for (const d of state.pdfFontDiagnostics || []) {
+    if (d.pdfId !== pdf.id || d.recovered) continue;
+    failed.set(d.resourcePath, d);
+  }
+  if (!failed.size) return false;
+  for (const d of failed.values()) {
+    const assetRel = d.resourceType === "cmap" ? `cmaps/${d.resourceName}.bcmap` : `standard_fonts/${d.resourceName}`;
+    const url = new URL(assetRel, PDFJS_VENDOR_BASE).href;
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return false;
+    } catch (_) {
+      return false;
+    }
+  }
+  return true;
+}
 async function getPdfDoc(pdf) {
   if (!pdf) return null;
-  if (state.pdfDocs.has(pdf.id)) return state.pdfDocs.get(pdf.id);
+  if (state.pdfDocs.has(pdf.id)) {
+    // US-62: after a CMap/standard-font failure pdf.js keeps the ErrorFont in
+    // the open document, so restoring the file and navigating would still show
+    // the blank frame and the stale warning. When every failed bundled asset
+    // is reachable again, rebuild the document from the original bytes; the
+    // successful factory fetch marks the diagnostics recovered and hides the
+    // strip, and the re-render draws the text that was missing.
+    if (await failedPdfFontAssetsReachable(pdf)) state.pdfDocs.delete(pdf.id);
+    else return state.pdfDocs.get(pdf.id);
+  }
   let bytes = null;
   if (pdf.__bytes) bytes = pdf.__bytes;
   else if (pdf.data) bytes = bytesFromB64(pdf.data);
   else bytes = await idbGetPdf(pdf.id);
   if (!bytes) return null;
-  if (!window.pdfjsLib) throw new Error("ยังโหลด pdf.js ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต");
-  const doc = await pdfjsLib.getDocument({
-    data: bytes.slice(),
-    cMapUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/",
-    cMapPacked: true,
-    standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
-    useSystemFonts: true,
-    disableFontFace: false,
-    isEvalSupported: false,
-    useWorkerFetch: false
-  }).promise;
+  if (!window.pdfjsLib) throw new Error("ยังโหลด pdf.js ไม่สำเร็จ กรุณาตรวจสอบโฟลเดอร์ vendor/pdfjs/3.11.174 ให้ติดตั้งครบ");
+  configurePdfJs();
+  const doc = await pdfjsLib.getDocument({ data: bytes.slice(), ...pdfSourceOptions(pdf) }).promise;
   state.pdfDocs.set(pdf.id, doc);
   return doc;
 }
@@ -1491,8 +1756,11 @@ async function openPdfDocWithPassword(bytes, name) {
   // pdf.js transfers (detaches) the buffer it is given, so every attempt needs
   // its own fresh copy or the retry fails with "ArrayBuffer is detached".
   const makeData = () => bytes.slice();
+  // US-62: use the same bundled CMap/font options on the first open and every
+  // password retry so encrypted drawings render their non-embedded fonts too.
+  const sourcePdf = { id: null, name: name || null };
   try {
-    return await pdfjsLib.getDocument({ data: makeData() }).promise;
+    return await pdfjsLib.getDocument({ data: makeData(), ...pdfSourceOptions(sourcePdf) }).promise;
   } catch (err) {
     if (err?.name !== "PasswordException") throw err;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -1500,7 +1768,7 @@ async function openPdfDocWithPassword(bytes, name) {
       if (pwd === null) throw new Error("ยกเลิกการเปิดไฟล์ที่ถูกล็อก");
       if (pwd === "") continue;
       try {
-        return await pdfjsLib.getDocument({ data: makeData(), password: pwd }).promise;
+        return await pdfjsLib.getDocument({ data: makeData(), ...pdfSourceOptions(sourcePdf, { password: pwd }) }).promise;
       } catch (err2) {
         if (err2?.name !== "PasswordException") throw err2;
         if (attempt === 2) throw new Error("รหัสผ่านไม่ถูกต้อง (ลองครบ 3 ครั้งแล้ว)");
@@ -1821,6 +2089,9 @@ async function renderPdfPage(refit = false) {
   const pdf = currentPdf();
   const prompt = $("emptyPdfPrompt");
   const layer = $("canvasTransformLayer");
+  // US-62: the strip belongs to the active document; switching documents or
+  // clearing a project must not leave another file's warning hanging around.
+  syncPdfResourceWarning();
   if (!pdf) {
     prompt?.classList.remove("hidden");
     layer?.classList.add("hidden");
@@ -4277,7 +4548,13 @@ const GUIDE_T = Object.freeze({
   // US-60/US-61 tokens from design_tokens.guide_bend_us60_us61.
   bendSizePx: 14, bendFill: "#DBEAFE", midFill: "#FFFFFF",
   targetActiveBg: "#2563EB", targetActiveText: "#FFFFFF",
-  targetInactiveBg: "#FFFFFF", targetInactiveText: "#1F2937", targetInactiveBorder: "#64748B"
+  targetInactiveBg: "#FFFFFF", targetInactiveText: "#1F2937", targetInactiveBorder: "#64748B",
+  // US-63/US-64 tokens (UI spec US-63/US-64).
+  chainMinDupPx: 2, dragSlopPx: 4, chainRubberAxis: "#2563EB",
+  chainStartFill: "#F59E0B", chainStartStroke: "#78350F",
+  chainPointStroke: "#2563EB", chainPointFill: "#FFFFFF",
+  targetMarkerStroke: "#A16207", targetRingOuter: "#047857", targetRingFill: "#D1FAE5",
+  targetTagBg: "#064E3B", targetTagText: "#FFFFFF"
 });
 function guideItems(list) {
   return (list || pageItems()).filter(i => i && i.type === "guide" && Array.isArray(i.points) && i.points.length >= 2);
@@ -4287,8 +4564,39 @@ function guideLengthMeters(points) {
 }
 // US-61: an older guide saved before autoTarget existed is read as "B" without
 // rewriting the user's project. Only an explicit "A" changes the target.
+// US-64 keeps this helper as the backward-compatible A/B view; the real target
+// is now guideTargetIndex(), which can point at any waypoint.
 function guideAutoTarget(item) {
   return item && item.autoTarget === "A" ? "A" : "B";
+}
+// US-64: 0..n-1 is the source of truth when present. Legacy guides without
+// autoTargetIndex read autoTarget 'A' as 0 and anything else as the last point.
+function guideTargetIndex(item) {
+  if (!item || !Array.isArray(item.points) || item.points.length < 2) return 0;
+  const n = item.points.length;
+  const raw = item.autoTargetIndex;
+  if (Number.isInteger(raw) && raw >= 0 && raw < n) return raw;
+  return item.autoTarget === "A" ? 0 : n - 1;
+}
+function guideTargetLabelAt(n, index, full) {
+  if (index <= 0) return full ? "A (ต้นเส้น)" : "A";
+  if (index >= n - 1) return full ? "B (ปลายเส้น)" : "B";
+  return `จุดหัก ${index}`;
+}
+function guideTargetLabel(item, index, full) {
+  const n = item && Array.isArray(item.points) ? item.points.length : 2;
+  const idx = Number.isInteger(index) ? index : guideTargetIndex(item);
+  return guideTargetLabelAt(n, idx, full);
+}
+// Internal write: keeps autoTarget:'A'|'B' in sync for callers that still read
+// the s60/s61 field. Never touches coordinates or already drawn wires.
+function guideApplyTargetIndex(item, index) {
+  if (!item || !Array.isArray(item.points) || item.points.length < 2) return -1;
+  const n = item.points.length;
+  const idx = clamp(Math.round(Number(index) || 0), 0, n - 1);
+  item.autoTargetIndex = idx;
+  item.autoTarget = idx === 0 ? "A" : "B";
+  return idx;
 }
 function guideIsStraight(points) {
   return Array.isArray(points) && points.length === 2;
@@ -4318,17 +4626,25 @@ function guideBadgeText(points) {
   // reports the total polyline length across all of its legs.
   return guideIsStraight(points) ? `${len} • ${formatGuideAngle(guideAngleDeg(points))}` : len;
 }
-// US-61: one undo step for switching the auto-follow destination. Coordinates,
-// segments and already drawn wires are deliberately untouched.
-function setGuideTarget(item, target) {
-  if (!item || item.type !== "guide") return false;
-  const next = target === "A" ? "A" : "B";
-  if (guideAutoTarget(item) === next) return false;
+// US-64: one undo step for choosing any waypoint as the auto-follow destination.
+// Coordinates, segments and already drawn wires are deliberately untouched.
+function setGuideTargetIndex(item, index) {
+  if (!item || item.type !== "guide" || !Array.isArray(item.points) || item.points.length < 2) return false;
+  const n = item.points.length;
+  const next = Number(index);
+  if (!Number.isInteger(next) || next < 0 || next >= n) return false;
+  if (guideTargetIndex(item) === next && item.autoTargetIndex === next) return false;
   pushUndo();
-  item.autoTarget = next;
+  guideApplyTargetIndex(item, next);
   item.updatedAt = Date.now();
   afterChange();
   return true;
+}
+// US-61 compatible A/B setter for straight guides and older tests.
+function setGuideTarget(item, target) {
+  if (!item || item.type !== "guide" || !Array.isArray(item.points) || item.points.length < 2) return false;
+  const nextIndex = target === "A" ? 0 : item.points.length - 1;
+  return setGuideTargetIndex(item, nextIndex);
 }
 // US-60: choose which bend the inspector button targets: the bend last grabbed
 // on the canvas when it is still valid, otherwise the last bend of the guide.
@@ -4346,8 +4662,16 @@ function removeGuideBend(item, index) {
   const n = item.points.length;
   let idx = index;
   if (!Number.isInteger(idx) || idx < 1 || idx > n - 2) idx = n - 2;
+  const curTarget = guideTargetIndex(item);
   pushUndo();
   item.points.splice(idx, 1);
+  // US-64: keep the same waypoint selected. Removing the destination itself
+  // falls back to the new last point B; removing an earlier bend shifts the
+  // index down by one so an inner destination stays the same point.
+  let nextTarget;
+  if (idx === curTarget) nextTarget = item.points.length - 1;
+  else nextTarget = idx < curTarget ? curTarget - 1 : curTarget;
+  guideApplyTargetIndex(item, nextTarget);
   if (state.guideBendSel && state.guideBendSel.guideId === item.id) state.guideBendSel = null;
   item.updatedAt = Date.now();
   afterChange();
@@ -4370,35 +4694,206 @@ function guideSnapPoint(a, b, shiftKey) {
   }
   return { x: ex, y: ey };
 }
+function guideChainActive() {
+  return !!(state.draft && state.draft.type === "guide" && state.draft.mode === "chain");
+}
+// US-63: press-drag still draws the old straight A→B guide. Until the pointer
+// travels past the small drag slop it is treated as the first click of a chain.
 function beginGuideDraft(pt, e) {
   const a = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
-  state.draft = { type: "guide", points: [{ ...a }, { ...a }] };
-  state.guideDrag = { pointerId: e?.pointerId, start: a, shiftKey: !!e?.shiftKey };
+  state.draft = { type: "guide", mode: "pending", points: [{ ...a }] };
+  state.guideDrag = { pointerId: e?.pointerId, start: a, shiftKey: !!e?.shiftKey, moved: false };
   state.selectedId = null;
   state.selectedAnnotId = null;
+  state.wireTargetPick = null;
   updateInspector();
   drawOverlay();
 }
 function updateGuideDraft(pt, e) {
   const d = state.draft;
   if (!d || d.type !== "guide" || !state.guideDrag) return;
-  const a = d.points[0];
+  const gd = state.guideDrag;
   const raw = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
-  const b = guideSnapPoint(a, raw, !!e?.shiftKey);
-  d.points[1] = { x: clamp(b.x, 0, 1), y: clamp(b.y, 0, 1) };
-  state.guideDrag.shiftKey = !!e?.shiftKey;
+  const a = d.points[0];
+  const movedPx = Math.hypot((raw.x - a.x) * (state.baseW || 1), (raw.y - a.y) * (state.baseH || 1)) * (state.zoom || 1);
+  if (!gd.moved && movedPx >= GUIDE_T.dragSlopPx - 1e-9) {
+    gd.moved = true;
+    d.mode = "drag";
+  }
+  if (d.mode === "drag") {
+    const b = guideSnapPoint(a, raw, !!e?.shiftKey);
+    d.points = [{ x: a.x, y: a.y }, { x: clamp(b.x, 0, 1), y: clamp(b.y, 0, 1) }];
+  }
+  gd.shiftKey = !!e?.shiftKey;
 }
+// US-63: total CSS-pixel length of every placed leg (chain) or the single
+// A→B leg (drag). The minimum-length gate is measured on the committed points.
 function guideDraftLengthPx(d) {
   if (!d || !Array.isArray(d.points) || d.points.length < 2) return 0;
-  const a = d.points[0], b = d.points[1];
-  return Math.hypot((b.x - a.x) * state.baseW, (b.y - a.y) * state.baseH) * (state.zoom || 1);
+  let px = 0;
+  for (let i = 1; i < d.points.length; i++) {
+    px += Math.hypot((d.points[i].x - d.points[i - 1].x) * (state.baseW || 1),
+                     (d.points[i].y - d.points[i - 1].y) * (state.baseH || 1)) * (state.zoom || 1);
+  }
+  return px;
+}
+// US-63 chain: the preview only snaps 0°/90° while Shift is held; it never
+// applies the old horizontal auto-snap, so L/U/Z routes follow the clicks.
+function guideChainPreviewPoint(d) {
+  if (!guideChainActive() || !state.mouse || !Array.isArray(d.points) || !d.points.length) return null;
+  if (!insidePage(state.mouse)) return null;
+  const last = d.points[d.points.length - 1];
+  const raw = { x: clamp(state.mouse.x, 0, 1), y: clamp(state.mouse.y, 0, 1) };
+  const snapped = d.shiftKey ? guideSnapPoint(last, raw, true) : raw;
+  return { x: clamp(snapped.x, 0, 1), y: clamp(snapped.y, 0, 1) };
+}
+// A pen tap in the guide tool starts the same chain directly (no drag gesture).
+function startGuideChainAt(pt) {
+  const a = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+  state.draft = { type: "guide", mode: "chain", points: [{ ...a }], shiftKey: false };
+  state.guideDrag = null;
+  state.selectedId = null;
+  state.selectedAnnotId = null;
+  state.wireTargetPick = null;
+  state.mouse = { x: a.x, y: a.y };
+  updateInspector();
+  syncGuideChainUI();
+  drawOverlay();
+}
+function appendGuideChainPoint(norm, e) {
+  if (!guideChainActive()) return -1;
+  const d = state.draft;
+  const last = d.points[d.points.length - 1];
+  let p = { x: clamp(norm.x, 0, 1), y: clamp(norm.y, 0, 1) };
+  if (e?.shiftKey && last) {
+    const snapped = guideSnapPoint(last, p, true);
+    p = { x: clamp(snapped.x, 0, 1), y: clamp(snapped.y, 0, 1) };
+  }
+  const dupPx = Math.hypot((p.x - last.x) * (state.baseW || 1), (p.y - last.y) * (state.baseH || 1)) * (state.zoom || 1);
+  if (dupPx < GUIDE_T.chainMinDupPx - 1e-9) return -1;
+  d.points.push(p);
+  d.shiftKey = !!e?.shiftKey;
+  state.mouse = { x: p.x, y: p.y };
+  syncGuideChainUI();
+  drawOverlay();
+  return d.points.length - 1;
+}
+function removeLastGuideChainPoint() {
+  if (!guideChainActive()) return false;
+  const d = state.draft;
+  d.points.pop();
+  if (!d.points.length) {
+    state.draft = null;
+    state.guideDrag = null;
+    state.mouse = null;
+  } else {
+    const last = d.points[d.points.length - 1];
+    state.mouse = { x: last.x, y: last.y };
+  }
+  syncGuideChainUI();
+  drawOverlay();
+  return true;
+}
+function cancelGuideChainDraft() {
+  if (!guideChainActive()) return false;
+  state.draft = null;
+  state.guideDrag = null;
+  state.mouse = null;
+  syncGuideChainUI();
+  drawOverlay();
+  return true;
+}
+// One click/tap chain becomes one guide item with every waypoint in order and
+// the US-64 defaults: autoTarget 'B' (last point) plus autoTargetIndex n-1.
+function finishGuideChainDraft() {
+  if (!guideChainActive()) return false;
+  const d = state.draft;
+  if (!Array.isArray(d.points) || d.points.length < 2) return false;
+  if (guideDraftLengthPx(d) < GUIDE_T.minLenPx - 1e-6) return false;
+  const pts = d.points.map(p => ({ x: p.x, y: p.y }));
+  state.draft = null;
+  state.guideDrag = null;
+  state.mouse = null;
+  const item = {
+    id: uid("gd"),
+    type: "guide",
+    pdfId: state.project.activePdfId,
+    page: pageNumber(),
+    points: pts,
+    autoTarget: "B",
+    autoTargetIndex: pts.length - 1,
+    area: { ...state.project.activeArea },
+    system: state.project.activeSystem,
+    updatedAt: Date.now()
+  };
+  pushUndo();
+  state.project.items.push(item);
+  state.selectedId = item.id;
+  state.guideBendSel = null;
+  rememberPageFloor(state.project.activeArea.floor);
+  syncGuideChainUI();
+  afterChange();
+  return true;
+}
+// Floating 'จบเส้นนำสาย' bar is shown only while a click/tap chain is open.
+function syncGuideChainUI() {
+  const bar = $("guideChainFloatingBar");
+  const on = guideChainActive();
+  const btn = $("btnFinishGuideChain");
+  if (btn) btn.disabled = !on || !state.draft || state.draft.points.length < 2;
+  if (!bar) return;
+  bar.classList.toggle("hidden", !on);
+  if (!on) {
+    bar.classList.remove("is-bottom");
+    bar.dataset.side = "top";
+    return;
+  }
+  positionGuideChainBar();
+}
+function positionGuideChainBar() {
+  if (!guideChainActive()) return;
+  const bar = $("guideChainFloatingBar"), ws = $("canvasWorkspace"), layer = $("canvasTransformLayer");
+  if (!bar || !ws || bar.classList.contains("hidden") || !state.mouse) return;
+  const wr = ws.getBoundingClientRect(), br = bar.getBoundingClientRect();
+  const lr = layer ? layer.getBoundingClientRect() : null;
+  if (!wr.width || !wr.height || !lr || !lr.width) return;
+  const cx = lr.left + state.mouse.x * lr.width, cy = lr.top + state.mouse.y * lr.height;
+  const pad = 48;
+  const near = cx >= br.left - pad && cx <= br.right + pad && cy >= br.top - pad && cy <= br.bottom + pad;
+  if (!near) return;
+  let side = bar.dataset.side === "bottom" ? "bottom" : "top";
+  const preferred = cy < wr.top + wr.height / 2 ? "bottom" : "top";
+  side = preferred === side ? (side === "top" ? "bottom" : "top") : preferred;
+  bar.dataset.side = side;
+  bar.classList.toggle("is-bottom", side === "bottom");
 }
 function endGuideDraft(commit) {
   const d = state.draft;
+  const gd = state.guideDrag;
   state.guideDrag = null;
-  if (!d || d.type !== "guide") { drawOverlay(); return; }
+  if (!d || d.type !== "guide") { syncGuideChainUI(); drawOverlay(); return; }
+  if (!commit) {
+    state.draft = null;
+    state.mouse = null;
+    syncGuideChainUI();
+    drawOverlay();
+    return;
+  }
+  // A press that never moved past the slop is a click: keep A and enter the
+  // multi-point chain mode with the floating finish bar visible.
+  if (d.mode === "pending") {
+    const a = d.points[0];
+    d.mode = "chain";
+    d.points = [{ x: a.x, y: a.y }];
+    d.shiftKey = false;
+    state.mouse = { x: a.x, y: a.y };
+    syncGuideChainUI();
+    drawOverlay();
+    return;
+  }
+  if (d.mode !== "drag") { syncGuideChainUI(); drawOverlay(); return; }
   state.draft = null;
-  if (!commit || guideDraftLengthPx(d) < GUIDE_T.minLenPx - 1e-6) { drawOverlay(); return; }
+  if (guideDraftLengthPx(d) < GUIDE_T.minLenPx - 1e-6) { drawOverlay(); return; }
   const item = {
     id: uid("gd"),
     type: "guide",
@@ -4406,8 +4901,9 @@ function endGuideDraft(commit) {
     page: pageNumber(),
     points: [{ x: d.points[0].x, y: d.points[0].y }, { x: d.points[1].x, y: d.points[1].y }],
     // US-61: every new guide follows to B (the line end) until the inspector
-    // is used to switch it to A.
+    // is used to switch it. US-64 adds the explicit index (1 for this 2-point guide).
     autoTarget: "B",
+    autoTargetIndex: 1,
     area: { ...state.project.activeArea },
     system: state.project.activeSystem,
     updatedAt: Date.now()
@@ -4512,12 +5008,17 @@ function drawGuideShape(ctx, pts, u, opts) {
   const armed = !!o.armed, selected = !!o.selected;
   const P = (Array.isArray(pts) ? pts : []).filter(Boolean);
   if (P.length < 2) return;
-  const target = o.target === "A" ? "A" : "B";
-  const targetIdx = target === "A" ? 0 : P.length - 1;
-  const startIdx = target === "A" ? P.length - 1 : 0;
-  const T = P[targetIdx], S = P[startIdx];
-  // The arrowhead points outward at the target end, away from its neighbour.
-  const adj = P[targetIdx === 0 ? 1 : P.length - 2];
+  const n = P.length;
+  // US-64: any waypoint can be the destination. End targets keep the exact
+  // s60/s61 arrow/ring drawing; an inner target draws the arrow over that
+  // bend and leaves both outer endpoints labelled A and B.
+  const targetIdx = Number.isInteger(o.targetIndex)
+    ? clamp(o.targetIndex, 0, n - 1)
+    : (o.target === "A" ? 0 : n - 1);
+  const isStartTarget = targetIdx === 0;
+  const isEndTarget = targetIdx === n - 1;
+  const T = P[targetIdx];
+  const adj = P[targetIdx === 0 ? 1 : targetIdx - 1];
   const dx = T.x - adj.x, dy = T.y - adj.y;
   const len = Math.hypot(dx, dy);
   const ux = len > 1e-6 ? dx / len : 1, uy = len > 1e-6 ? dy / len : 0;
@@ -4545,34 +5046,45 @@ function drawGuideShape(ctx, pts, u, opts) {
   ctx.beginPath();
   P.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
   ctx.stroke();
-  // Labels: both ends carry their own letter beside the marker with a white
-  // halo so any plan underneath stays readable; they prefer the lower/right
-  // side of the leg. The target's letter is "B" by default and "A" after the
-  // inspector switches autoTarget, while the other end stays the start ring.
+
   let lpx = px, lpy = py;
   if (lpy < -0.01 || (Math.abs(lpy) <= 0.01 && lpx < 0)) { lpx = -lpx; lpy = -lpy; }
   ctx.font = `700 ${10 * u}px Inter, system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.lineWidth = 2.5 * u;
-  ctx.strokeStyle = "#FFFFFF";
-  // Start end (the opposite of autoTarget): ring 8 CSS px across (white fill,
-  // 2 px axis-coloured stroke) plus its letter.
-  ctx.beginPath();
-  ctx.arc(S.x, S.y, 4 * u, 0, Math.PI * 2);
-  ctx.fillStyle = GUIDE_T.colorStartFill; ctx.fill();
-  ctx.lineWidth = 2 * u;
-  ctx.strokeStyle = selected ? GUIDE_T.colorSelected : GUIDE_T.colorAxis;
-  ctx.stroke();
-  const startLetter = target === "A" ? "B" : "A";
-  const slx = S.x + lpx * 10 * u, sly = S.y + lpy * 10 * u;
-  ctx.lineWidth = 2.5 * u;
-  ctx.strokeStyle = "#FFFFFF";
-  ctx.strokeText(startLetter, slx, sly);
-  ctx.fillStyle = GUIDE_T.colorEndStroke;
-  ctx.fillText(startLetter, slx, sly);
+  const drawRing = (p) => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 4 * u, 0, Math.PI * 2);
+    ctx.fillStyle = GUIDE_T.colorStartFill; ctx.fill();
+    ctx.lineWidth = 2 * u;
+    ctx.strokeStyle = selected ? GUIDE_T.colorSelected : GUIDE_T.colorAxis;
+    ctx.stroke();
+  };
+  const drawEndLetter = (letter, p) => {
+    const lx = p.x + lpx * 10 * u, ly = p.y + lpy * 10 * u;
+    ctx.lineWidth = 2.5 * u;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.strokeText(letter, lx, ly);
+    ctx.fillStyle = GUIDE_T.colorEndStroke;
+    ctx.fillText(letter, lx, ly);
+  };
+
+  // Start end (the opposite of the target for the old A/B cases): ring 8 CSS
+  // px across (white fill, 2 px axis-coloured stroke) plus its letter. With
+  // an inner target both outer endpoints stay labelled A and B.
+  if (isStartTarget) {
+    drawRing(P[n - 1]);
+    drawEndLetter("B", P[n - 1]);
+  } else {
+    drawRing(P[0]);
+    drawEndLetter("A", P[0]);
+    if (!isEndTarget) {
+      drawRing(P[n - 1]);
+      drawEndLetter("B", P[n - 1]);
+    }
+  }
   // Target end: arrowhead 12 CSS px long centred on the target, pointing
-  // outward from its neighbour (US-61: it moves to A when autoTarget is A).
+  // outward from its neighbour (US-61: it moves to A; US-64: to any waypoint).
   const tipX = T.x + ux * 6 * u, tipY = T.y + uy * 6 * u;
   const baseX = T.x - ux * 6 * u, baseY = T.y - uy * 6 * u;
   const half = 5 * u;
@@ -4583,12 +5095,7 @@ function drawGuideShape(ctx, pts, u, opts) {
   ctx.closePath();
   ctx.fillStyle = GUIDE_T.colorEndFill; ctx.fill();
   ctx.lineWidth = 1.5 * u; ctx.strokeStyle = GUIDE_T.colorEndStroke; ctx.lineJoin = "round"; ctx.stroke();
-  const lx = T.x + lpx * 10 * u, ly = T.y + lpy * 10 * u;
-  ctx.lineWidth = 2.5 * u;
-  ctx.strokeStyle = "#FFFFFF";
-  ctx.strokeText(target, lx, ly);
-  ctx.fillStyle = GUIDE_T.colorEndStroke;
-  ctx.fillText(target, lx, ly);
+  if (isStartTarget || isEndTarget) drawEndLetter(isStartTarget ? "A" : "B", T);
   ctx.restore();
 }
 // US-60: midpoint handle at the centre of one leg. It is omitted on legs too
@@ -4662,11 +5169,11 @@ function drawGuides(ctx, armedGuideId) {
     if (!itemInRegion(g, reg)) continue;
     const ptsBase = g.points.map(p => toBase(p.x, p.y));
     if (ptsBase.length < 2) continue;
-    const target = guideAutoTarget(g);
+    const targetIdx = guideTargetIndex(g);
     const selected = g.id === state.selectedId;
     const armed = g.id === armedGuideId;
-    drawGuideShape(ctx, ptsBase, u, { selected, armed, target });
-    const targetNorm = target === "A" ? g.points[0] : g.points[g.points.length - 1];
+    drawGuideShape(ctx, ptsBase, u, { selected, armed, targetIndex: targetIdx });
+    const targetNorm = g.points[targetIdx] || g.points[g.points.length - 1];
     drawGuideBadge(ctx, toBase(targetNorm.x, targetNorm.y), guideBadgeText(g.points), u, { armed });
     if (selected) {
       const bendSel = state.guideBendSel && state.guideBendSel.guideId === g.id ? state.guideBendSel.index : -1;
@@ -4674,13 +5181,121 @@ function drawGuides(ctx, armedGuideId) {
     }
   }
 }
+// US-63: live badge for the click chain. Keeps its distance perpendicular to
+// the current leg and clamps inside the visible workspace.
+function drawGuideChainBadge(ctx, anchorNorm, prevNorm, text, u) {
+  const P = toBase(anchorNorm.x, anchorNorm.y);
+  const Q = prevNorm ? toBase(prevNorm.x, prevNorm.y) : P;
+  let vx = P.x - Q.x, vy = P.y - Q.y;
+  const vl = Math.hypot(vx, vy);
+  let nx = 0, ny = -1;
+  if (vl > 1e-6) { nx = -vy / vl; ny = vx / vl; if (ny > 0.01) { nx = -nx; ny = -ny; } }
+  ctx.save();
+  ctx.font = `600 ${11 * u}px Inter, "Noto Sans Thai", system-ui, sans-serif`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const tw = ctx.measureText(text).width;
+  const padX = 6 * u, padY = 3 * u;
+  const bw = tw + padX * 2, bh = 11 * u + padY * 2;
+  let cx = P.x + nx * 12 * u, cy = P.y + ny * 12 * u;
+  const m = guideCanvasMetrics();
+  if (m) {
+    cx = clamp(cx, m.x0 + 4 * u + bw / 2, m.x1 - 4 * u - bw / 2);
+    cy = clamp(cy, m.y0 + 4 * u + bh / 2, m.y1 - 4 * u - bh / 2);
+  }
+  const x = cx - bw / 2, y = cy - bh / 2, r = 4 * u;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, bw, bh, r); else ctx.rect(x, y, bw, bh);
+  ctx.fillStyle = GUIDE_T.colorBadgeBg; ctx.fill();
+  ctx.fillStyle = GUIDE_T.colorBadgeText;
+  ctx.fillText(text, x + padX, y + bh / 2 + 0.5 * u);
+  ctx.restore();
+}
+function drawGuideChainDraft(ctx, d, u) {
+  const P = d.points.map(p => toBase(p.x, p.y));
+  if (!P.length) return;
+  const preview = guideChainPreviewPoint(d);
+  const previewBase = preview ? toBase(preview.x, preview.y) : null;
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.setLineDash([]);
+  // All placed legs: the same 16 CSS px translucent highlighter band and
+  // 1 CSS px #A16207 axis as a finished guide.
+  if (P.length >= 2) {
+    ctx.strokeStyle = `rgba(${GUIDE_T.colorBand},${GUIDE_T.bandAlpha})`;
+    ctx.lineWidth = GUIDE_T.bandPx * u;
+    ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+    ctx.strokeStyle = GUIDE_T.colorAxis;
+    ctx.lineWidth = GUIDE_T.axisPx * u;
+    ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+  }
+  // Rubber band from the latest placed point to the cursor/pen: same band,
+  // blue 1 CSS px axis, no automatic horizontal snap.
+  if (previewBase) {
+    const lastP = P[P.length - 1];
+    if (Math.hypot(previewBase.x - lastP.x, previewBase.y - lastP.y) > 1e-4) {
+      ctx.strokeStyle = `rgba(${GUIDE_T.colorBand},${GUIDE_T.bandAlpha})`;
+      ctx.lineWidth = GUIDE_T.bandPx * u;
+      ctx.beginPath(); ctx.moveTo(lastP.x, lastP.y); ctx.lineTo(previewBase.x, previewBase.y); ctx.stroke();
+      ctx.strokeStyle = GUIDE_T.chainRubberAxis;
+      ctx.lineWidth = GUIDE_T.axisPx * u;
+      ctx.beginPath(); ctx.moveTo(lastP.x, lastP.y); ctx.lineTo(previewBase.x, previewBase.y); ctx.stroke();
+    }
+  }
+  // Placed point markers: A is the prominent amber square; intermediate
+  // points are white circles with a blue rim and their 1..k number when the
+  // 10 px disc has room. The latest point carries a blue ring.
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  P.forEach((p, i) => {
+    if (i === 0) {
+      const s = 12 * u, hs = s / 2;
+      ctx.beginPath(); ctx.rect(p.x - hs, p.y - hs, s, s);
+      ctx.fillStyle = GUIDE_T.chainStartFill; ctx.fill();
+      ctx.lineWidth = 1.5 * u; ctx.strokeStyle = GUIDE_T.chainStartStroke; ctx.stroke();
+      ctx.font = `700 ${10 * u}px Inter, system-ui, sans-serif`;
+      ctx.lineWidth = 2.5 * u; ctx.strokeStyle = "#FFFFFF";
+      ctx.strokeText("A", p.x + 12 * u, p.y - 10 * u);
+      ctx.fillStyle = GUIDE_T.chainStartStroke;
+      ctx.fillText("A", p.x + 12 * u, p.y - 10 * u);
+    } else {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 5 * u, 0, Math.PI * 2);
+      ctx.fillStyle = GUIDE_T.chainPointFill; ctx.fill();
+      ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.chainPointStroke; ctx.stroke();
+      const num = String(i);
+      ctx.font = `700 ${8 * u}px Inter, system-ui, sans-serif`;
+      if (ctx.measureText(num).width <= 8.5 * u) {
+        ctx.fillStyle = "#1D4ED8";
+        ctx.fillText(num, p.x, p.y + 0.3 * u);
+      }
+    }
+  });
+  const lastP = P[P.length - 1];
+  ctx.beginPath(); ctx.arc(lastP.x, lastP.y, 9 * u, 0, Math.PI * 2);
+  ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.chainPointStroke; ctx.stroke();
+  ctx.restore();
+  const totalPts = preview ? [...d.points, preview] : d.points.slice();
+  const total = totalPts.length >= 2 ? polyMeters(totalPts) : 0;
+  const anchorNorm = preview || d.points[d.points.length - 1];
+  const prevNorm = preview ? d.points[d.points.length - 1] : (d.points.length >= 2 ? d.points[d.points.length - 2] : d.points[0]);
+  drawGuideChainBadge(ctx, anchorNorm, prevNorm, `รวม ${total.toFixed(2)} m · ${d.points.length} จุด`, u);
+}
 function drawGuideDraft(ctx, d) {
-  if (!d || !Array.isArray(d.points) || d.points.length < 2) return;
-  const A0 = d.points[0], B0 = d.points[1];
+  if (!d || !Array.isArray(d.points) || !d.points.length) return;
   const u = 1 / (state.zoom || 1);
-  const ptsBase = [toBase(A0.x, A0.y), toBase(B0.x, B0.y)];
-  drawGuideShape(ctx, ptsBase, u, { selected: false, armed: false, target: "B" });
-  drawGuideBadge(ctx, ptsBase[1], guideBadgeText([A0, B0]), u, {});
+  // Old press-drag mode keeps the s60 straight preview untouched.
+  if (d.mode === "drag") {
+    if (d.points.length < 2) return;
+    const A0 = d.points[0], B0 = d.points[1];
+    const ptsBase = [toBase(A0.x, A0.y), toBase(B0.x, B0.y)];
+    drawGuideShape(ctx, ptsBase, u, { selected: false, armed: false, target: "B" });
+    drawGuideBadge(ctx, ptsBase[1], guideBadgeText([A0, B0]), u, {});
+    return;
+  }
+  // US-63 click chain (and the tiny pending press before it becomes a drag).
+  drawGuideChainDraft(ctx, d, u);
+  if (d.mode === "chain") positionGuideChainBar();
 }
 
 /* ---- US-58: guide capture (screen-space 8 CSS px) and auto-follow ---- */
@@ -4691,14 +5306,10 @@ function guideVisibleForCapture() {
     i.pdfId === pdfId && Number(i.page) === Number(page) &&
     Array.isArray(i.points) && i.points.length >= 2);
 }
-// US-60/US-61: every leg of a guide can be captured. Distance is the
-// perpendicular distance to the leg in screen pixels (constant 8 px at 100%
-// and 200% zoom); beyond the outer ends A/B the leg's extension still counts,
-// exactly like the straight guide in s59, and the projection is clamped to the
-// end. From the projection the armed path follows the remaining waypoints in
-// order and always finishes at the guide's autoTarget (default B) — never at
-// the opposite end and never depending on the direction the run came from.
-// Among several guides the closest wins; an exact tie goes to the newest item.
+// US-60/US-61: every leg of a guide can be captured. US-64 adds an arbitrary
+// destination index: from the projection the armed path follows the guide's
+// polyline through every intermediate waypoint, forward or backward, and stops
+// exactly at the chosen target (never walking past it to B).
 function guideArmedPath(armed) {
   if (!armed) return [];
   // An armed object built outside findGuideCapture (older helpers/tests) only
@@ -4706,6 +5317,106 @@ function guideArmedPath(armed) {
   if (Array.isArray(armed.path) && armed.path.length) return armed.path.map(p => ({ x: p.x, y: p.y }));
   if (armed.farEnd) return [{ x: armed.farEnd.x, y: armed.farEnd.y }];
   return [];
+}
+// Waypoints after the projection, in travel order, up to targetIndex. The
+// projection itself is not included: callers prepend it (or completeGuideWire
+// pushes it) and drop any coincident duplicate there.
+function guidePathTowardTarget(g, segment, projNorm, targetIndex) {
+  if (!g || !Array.isArray(g.points) || g.points.length < 2) return { path: [], farEnd: null };
+  const W = state.baseW || 1, H = state.baseH || 1;
+  const n = g.points.length;
+  const seg = clamp(Number(segment) || 0, 0, n - 2);
+  const tIdx = clamp(Number(targetIndex) || 0, 0, n - 1);
+  const projBase = { x: (projNorm.x || 0) * W, y: (projNorm.y || 0) * H };
+  const sameBase = (a, b) => Math.hypot((a.x - b.x) * W, (a.y - b.y) * H) < 1e-4;
+  const raw = [];
+  if (tIdx <= seg) {
+    for (let j = seg; j >= tIdx; j--) raw.push(g.points[j]);
+  } else {
+    for (let j = seg + 1; j <= tIdx; j++) raw.push(g.points[j]);
+  }
+  const path = [];
+  let lastBase = projBase;
+  for (const rp of raw) {
+    if (!rp) continue;
+    const bp = { x: rp.x * W, y: rp.y * H };
+    if (sameBase(bp, lastBase)) continue;
+    path.push({ x: rp.x, y: rp.y });
+    lastBase = bp;
+  }
+  return { path, farEnd: { x: g.points[tIdx].x, y: g.points[tIdx].y } };
+}
+// Current destination for an armed run on guide g: the draft-only quick pick
+// wins while it belongs to this same guide; otherwise the guide's own target.
+function guideEffectiveTargetForArmed(armed, g) {
+  if (!g || !Array.isArray(g.points) || g.points.length < 2) return 0;
+  const n = g.points.length;
+  const pick = state.wireTargetPick;
+  if (pick && pick.guideId === g.id) {
+    const pi = Number(pick.targetIndex);
+    if (Number.isInteger(pi) && pi >= 0 && pi < n) return pi;
+  }
+  if (armed && Number.isInteger(armed.targetIndex) && armed.targetIndex >= 0 && armed.targetIndex < n) return armed.targetIndex;
+  return guideTargetIndex(g);
+}
+// Rebuild only the destination-dependent fields of an armed capture. Used when
+// Tab / marker click / quick-pick buttons change the draft's target mid-run.
+function retargetGuideArmed(armed, targetIndex) {
+  if (!armed) return armed;
+  const g = state.project.items.find(i => i.id === armed.guideId && i.type === "guide");
+  if (!g || !Array.isArray(g.points) || g.points.length < 2) return armed;
+  const n = g.points.length;
+  const tIdx = clamp(Number(targetIndex) || 0, 0, n - 1);
+  const leg = guidePathTowardTarget(g, armed.segment, armed.proj, tIdx);
+  return {
+    ...armed,
+    path: leg.path,
+    farEnd: leg.farEnd,
+    target: tIdx === 0 ? "A" : (tIdx === n - 1 ? "B" : tIdx),
+    targetIndex: tIdx,
+    targetLabel: guideTargetLabelAt(n, tIdx, false),
+    extra: leg.path.length > 0
+  };
+}
+// The armed capture that is on screen right now: during a drag stroke it lives
+// in state.wireArmed; for the older click-click flow the hover preview is
+// resolved on demand from state.mouse.
+function currentGuideArmed() {
+  if (state.wireArmed) return state.wireArmed;
+  const d = state.draft;
+  if (d && d.type === "wire" && Array.isArray(d.points) && d.points.length >= 1 && state.mouse) {
+    const prev = d.points[d.points.length - 1];
+    const res = resolveWireAt(state.mouse, prev);
+    if (res.armed) return res.armed;
+  }
+  return null;
+}
+// US-64 quick pick: change the destination for THIS open draft only. Never
+// pushes undo, never edits the guide, never moves a point or completes a wire.
+function setWireTargetPick(targetIndex) {
+  const cur = currentGuideArmed();
+  if (!cur || !cur.guideId) return false;
+  const g = state.project.items.find(i => i.id === cur.guideId && i.type === "guide");
+  if (!g || !Array.isArray(g.points) || g.points.length < 2) return false;
+  const n = g.points.length;
+  const idx = Number(targetIndex);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= n) return false;
+  state.wireTargetPick = { guideId: g.id, targetIndex: idx };
+  if (state.wireArmed && state.wireArmed.guideId === g.id) state.wireArmed = retargetGuideArmed(state.wireArmed, idx);
+  const shown = state.wireArmed || cur;
+  syncWireTargetQuickPickUI(shown);
+  drawOverlay();
+  return true;
+}
+function cycleGuideTargetPick(dir) {
+  const cur = currentGuideArmed();
+  if (!cur || !cur.guideId) return false;
+  const g = state.project.items.find(i => i.id === cur.guideId && i.type === "guide");
+  if (!g || !Array.isArray(g.points) || g.points.length < 2) return false;
+  const n = g.points.length;
+  const curIdx = guideEffectiveTargetForArmed(cur, g);
+  const next = ((curIdx + (dir < 0 ? -1 : 1)) % n + n) % n;
+  return setWireTargetPick(next);
 }
 function findGuideCapture(cursor, prev) {
   const guides = guideVisibleForCapture();
@@ -4715,15 +5426,20 @@ function findGuideCapture(cursor, prev) {
   const cx = cursor.x * W, cy = cursor.y * H;
   const order = new Map();
   state.project.items.forEach((it, i) => order.set(it.id, i));
-  const sameBase = (a, b) => Math.hypot((a.x - b.x) * W, (a.y - b.y) * H) < 1e-4;
+  const draftIsWire = !!(state.draft && state.draft.type === "wire");
+  const pick = draftIsWire ? state.wireTargetPick : null;
   let best = null;
   for (const g of guides) {
     const pts = g.points.map(p => ({ x: p.x * W, y: p.y * H }));
     const n = pts.length;
     if (n < 2) continue;
-    const target = guideAutoTarget(g);
-    const targetIndex = target === "A" ? 0 : n - 1;
-    const farNorm = g.points[targetIndex];
+    // US-64: guide default target is any index; a draft-only quick pick for
+    // this guide overrides it until the draft ends or another guide is reached.
+    let targetIndex = guideTargetIndex(g);
+    if (pick && pick.guideId === g.id) {
+      const pi = Number(pick.targetIndex);
+      if (Number.isInteger(pi) && pi >= 0 && pi < n) targetIndex = pi;
+    }
     for (let i = 0; i < n - 1; i++) {
       const A = pts[i], B = pts[i + 1];
       const dx = B.x - A.x, dy = B.y - A.y;
@@ -4740,28 +5456,24 @@ function findGuideCapture(cursor, prev) {
       const projBase = { x: A.x + t * dx, y: A.y + t * dy };
       const idx = order.has(g.id) ? order.get(g.id) : -1;
       if (best && !(perpPx < best.perpPx - 1e-6 || (Math.abs(perpPx - best.perpPx) <= 1e-6 && idx > best.order))) continue;
-      // Remaining waypoints from this leg toward the target end, deduplicated
-      // against the projection and each other (projection on a bend or end).
-      const rawPath = [];
-      if (target === "B") { for (let j = i + 1; j < n; j++) rawPath.push(g.points[j]); }
-      else { for (let j = i; j >= 0; j--) rawPath.push(g.points[j]); }
-      const path = [];
-      let lastBase = projBase;
-      for (const rp of rawPath) {
-        const bp = { x: rp.x * W, y: rp.y * H };
-        if (sameBase(bp, lastBase)) continue;
-        path.push({ x: rp.x, y: rp.y });
-        lastBase = bp;
-      }
+      const projNorm = { x: projBase.x / W, y: projBase.y / H };
+      const leg = guidePathTowardTarget(g, i, projNorm, targetIndex);
       best = {
         guideId: g.id, order: idx, perpPx,
-        proj: { x: projBase.x / W, y: projBase.y / H },
-        farEnd: { x: farNorm.x, y: farNorm.y },
-        path, target, segment: i,
-        extra: path.length > 0
+        proj: projNorm,
+        farEnd: leg.farEnd,
+        path: leg.path,
+        target: targetIndex === 0 ? "A" : (targetIndex === n - 1 ? "B" : targetIndex),
+        targetIndex,
+        targetLabel: guideTargetLabelAt(n, targetIndex, false),
+        segment: i,
+        extra: leg.path.length > 0
       };
     }
   }
+  // Reaching a different guide starts that guide's own destination: forget an
+  // override that belonged to the previous guide (returning later starts fresh).
+  if (best && pick && pick.guideId !== best.guideId) state.wireTargetPick = null;
   return best;
 }
 // One resolved cursor point: armed guide projection wins over every other
@@ -4796,9 +5508,158 @@ function setWireArmedUI(armed) {
     row.classList.toggle("flex", on);
   }
 }
+// US-64: the quick-pick strip adds a row to the floating wire bar. If the
+// armed projection lands under that bar (e.g. the guide's first leg sits near
+// the top-left corner), flip the whole bar to the bottom of the workspace so
+// the user can still release/click on the guide. The decision follows the
+// projection, not the cursor, so moving onto the bar to press prev/next does
+// not chase the buttons; when the strip is hidden the bar returns to the exact
+// s60 top-left position.
+function positionWireFloatingBarForProjection(projNorm) {
+  const bar = $("wireTouchFloatingBar"), q = $("wireTargetQuickPickBar"), ws = $("canvasWorkspace"), layer = $("canvasTransformLayer");
+  if (!bar || !q || !ws || !layer) return;
+  const show = !q.classList.contains("hidden") && !bar.classList.contains("hidden");
+  if (!show || !projNorm) { bar.classList.remove("is-qp-bottom"); return; }
+  const wr = ws.getBoundingClientRect(), lr = layer.getBoundingClientRect(), br = bar.getBoundingClientRect();
+  if (!wr.width || !lr.width || !br.width) return;
+  const cx = lr.left + projNorm.x * lr.width, cy = lr.top + projNorm.y * lr.height;
+  const pad = 8;
+  const covers = cx >= br.left - pad && cx <= br.right + pad && cy >= br.top - pad && cy <= br.bottom + pad;
+  if (covers) bar.classList.toggle("is-qp-bottom", !bar.classList.contains("is-qp-bottom"));
+}
+// US-64 quick-pick strip in the existing floating wire bar. Only shown while
+// an armed run is on a guide with 3+ points; 2-point guides keep the s60 UI.
+function syncWireTargetQuickPickUI(armed) {
+  const bar = $("wireTargetQuickPickBar"), label = $("wireTargetQuickPickLabel");
+  let show = false, text = "";
+  if (armed && state.draft && state.draft.type === "wire" && layerOn("guide")) {
+    const g = state.project.items.find(i => i.id === armed.guideId && i.type === "guide");
+    if (g && Array.isArray(g.points) && g.points.length >= 3) {
+      const idx = guideEffectiveTargetForArmed(armed, g);
+      show = true;
+      text = `จุดหมาย: ${guideTargetLabel(g, idx, false)}`;
+    }
+  }
+  if (bar) bar.classList.toggle("hidden", !show);
+  if (label && show && label.textContent !== text) label.textContent = text;
+}
+function hideWireTargetQuickPickUI() {
+  const bar = $("wireTargetQuickPickBar");
+  if (bar) bar.classList.add("hidden");
+  $("wireTouchFloatingBar")?.classList.remove("is-qp-bottom");
+}
+// US-64: while an armed wire run is touching a guide, every guide waypoint is
+// a destination marker (not a diamond midpoint handle). The current target is
+// a 22 CSS px green ring/fill with a 'จุดหมาย' tag; the others are 12 CSS px
+// white circles with an amber rim and A / 1..k / B labels. Screen-only.
+function drawGuideTargetPickMarkers(ctx, armed, u) {
+  if (!armed || !layerOn("guide")) return;
+  const g = state.project.items.find(i => i.id === armed.guideId && i.type === "guide");
+  if (!g || !Array.isArray(g.points) || g.points.length < 2) return;
+  const n = g.points.length;
+  const active = guideEffectiveTargetForArmed(armed, g);
+  const P = g.points.map(p => toBase(p.x, p.y));
+  const m = guideCanvasMetrics();
+  let cx = 0, cy = 0;
+  for (const p of P) { cx += p.x; cy += p.y; }
+  cx /= n; cy /= n;
+  ctx.save();
+  ctx.setLineDash([]);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const clampPos = (x, y, padX, padY) => {
+    if (!m) return { x, y };
+    return {
+      x: clamp(x, m.x0 + padX + 2 * u, m.x1 - padX - 2 * u),
+      y: clamp(y, m.y0 + padY + 2 * u, m.y1 - padY - 2 * u)
+    };
+  };
+  // Non-target markers first, then the destination ring on top so a tight
+  // corner never hides which point is currently chosen.
+  const order = [];
+  for (let i = 0; i < n; i++) if (i !== active) order.push(i);
+  order.push(active);
+  for (const i of order) {
+    const p = P[i];
+    const isTarget = i === active;
+    if (isTarget) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 9.5 * u, 0, Math.PI * 2);
+      ctx.fillStyle = GUIDE_T.targetRingFill; ctx.fill();
+      ctx.lineWidth = 3 * u; ctx.strokeStyle = GUIDE_T.targetRingOuter; ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 6 * u, 0, Math.PI * 2);
+      ctx.fillStyle = GUIDE_T.chainPointFill; ctx.fill();
+      ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.targetMarkerStroke; ctx.stroke();
+    }
+    // Point label A / 1..k / B. Non-target labels sit 8 px outside the marker
+    // edge along the leg normal; the target label sits to the right so it
+    // never collides with the total-length badge above or 'จุดหมาย' below.
+    const num = guideTargetLabelAt(n, i, false);
+    ctx.font = `700 ${10 * u}px Inter, system-ui, sans-serif`;
+    let lx, ly;
+    if (isTarget) {
+      lx = p.x + 18 * u; ly = p.y;
+    } else {
+      let dx, dy;
+      if (i === 0) { dx = P[1].x - P[0].x; dy = P[1].y - P[0].y; }
+      else if (i === n - 1) { dx = P[n - 1].x - P[n - 2].x; dy = P[n - 1].y - P[n - 2].y; }
+      else { dx = P[i + 1].x - P[i - 1].x; dy = P[i + 1].y - P[i - 1].y; }
+      let nx = -dy, ny = dx;
+      const nl = Math.hypot(nx, ny);
+      if (nl > 1e-6) { nx /= nl; ny /= nl; } else { nx = 0; ny = -1; }
+      if ((p.x - cx) * nx + (p.y - cy) * ny < 0) { nx = -nx; ny = -ny; }
+      lx = p.x + nx * 16 * u; ly = p.y + ny * 16 * u;
+    }
+    const lp = clampPos(lx, ly, 9 * u, 7 * u);
+    ctx.lineWidth = 2.5 * u; ctx.strokeStyle = "#FFFFFF";
+    ctx.strokeText(num, lp.x, lp.y);
+    ctx.fillStyle = GUIDE_T.colorEndStroke;
+    ctx.fillText(num, lp.x, lp.y);
+  }
+  // 'จุดหมาย' tag under the chosen target ring.
+  const T = P[active];
+  const tagText = "จุดหมาย";
+  ctx.font = `700 ${10 * u}px Inter, "Noto Sans Thai", system-ui, sans-serif`;
+  const tw = ctx.measureText(tagText).width;
+  const padX = 5 * u, padY = 2.5 * u;
+  const bw = tw + padX * 2, bh = 10 * u + padY * 2;
+  const tc = clampPos(T.x, T.y + 9.5 * u + 4 * u + bh / 2, bw / 2 + 2 * u, bh / 2 + 2 * u);
+  const tx = tc.x - bw / 2, ty = tc.y - bh / 2, rr = 3 * u;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(tx, ty, bw, bh, rr); else ctx.rect(tx, ty, bw, bh);
+  ctx.fillStyle = GUIDE_T.targetTagBg; ctx.fill();
+  ctx.fillStyle = GUIDE_T.targetTagText;
+  ctx.fillText(tagText, tc.x, tc.y + 0.5 * u);
+  ctx.restore();
+}
+// Hit-test only the US-64 destination markers of the currently armed guide.
+// Mouse/pen uses a 28x28 CSS px box, touch 44x44; the visual circle stays small.
+function guideTargetMarkerAt(pt, pointerType) {
+  if (!layerOn("guide")) return null;
+  const armed = currentGuideArmed();
+  if (!armed || !armed.guideId) return null;
+  const g = state.project.items.find(i => i.id === armed.guideId && i.type === "guide");
+  if (!g || !Array.isArray(g.points) || g.points.length < 2) return null;
+  const W = state.baseW, H = state.baseH, zoom = state.zoom || 1;
+  if (!W || !H) return null;
+  const P = { x: pt.x * W, y: pt.y * H };
+  const radius = pointerType === "touch" ? 22 : 14;
+  let best = null, bestD = Infinity;
+  for (let i = 0; i < g.points.length; i++) {
+    const b = toBase(g.points[i].x, g.points[i].y);
+    const d = Math.hypot(P.x - b.x, P.y - b.y) * zoom;
+    if (d <= radius + 1e-6 && d < bestD) {
+      bestD = d;
+      best = { guideId: g.id, index: i, distancePx: d, targetIndex: guideEffectiveTargetForArmed(armed, g) };
+    }
+  }
+  return best;
+}
 function clearWireTransientState() {
   state.wireDrag = null;
   state.wireArmed = null;
+  state.wireTargetPick = null;
+  hideWireTargetQuickPickUI();
   setWireArmedUI(false);
 }
 // Move the provisional last point of the wire draft for a drag stroke. The
@@ -4872,9 +5733,9 @@ function finishWireDragInteraction(e, cancelled) {
 
 function drawDraft(ctx) {
   const d = state.draft;
-  if (!d) return;
+  if (!d) { hideWireTargetQuickPickUI(); return; }
   // US-57: guide draft has its own highlighter preview (band, axis, A, B, badge).
-  if (d.type === "guide") { drawGuideDraft(ctx, d); return; }
+  if (d.type === "guide") { hideWireTargetQuickPickUI(); drawGuideDraft(ctx, d); return; }
   let pts;
   let armed = null;
   if (d.type === "wire") {
@@ -4902,7 +5763,7 @@ function drawDraft(ctx) {
       ctx.lineWidth = 1.2; ctx.strokeStyle = c; ctx.stroke();
       ctx.restore();
     }
-    if (d.type === "wire") setWireArmedUI(false);
+    if (d.type === "wire") { setWireArmedUI(false); hideWireTargetQuickPickUI(); }
     return;
   }
   const u = 1 / (state.zoom || 1);
@@ -5007,6 +5868,9 @@ function drawDraft(ctx) {
     ctx.lineWidth = 2 * u; ctx.strokeStyle = GUIDE_T.colorAutoInner; ctx.stroke();
     ctx.restore();
   }
+  // US-64: quick-pick destination markers sit above the green preview; the
+  // current destination uses the 22 px ring/fill + 'จุดหมาย' tag.
+  if (d.type === "wire" && armed) drawGuideTargetPickMarkers(ctx, armed, u);
   ctx.globalAlpha = 1;
   let totalPts = pts;
   if (d.type === "wire" && armed) totalPts = [...pts, ...armedPath];
@@ -5016,7 +5880,13 @@ function drawDraft(ctx) {
   const anchorBase = armed && anchorNorm ? toBase(anchorNorm.x, anchorNorm.y) : last;
   labelBox(ctx, anchorBase.x + 10, anchorBase.y - 10, labelText, armed ? "#10B981" : "#38bdf8");
   ctx.restore();
-  if (d.type === "wire") setWireArmedUI(!!armed);
+  if (d.type === "wire") {
+    setWireArmedUI(!!armed);
+    syncWireTargetQuickPickUI(armed || null);
+    positionWireFloatingBarForProjection(armed && pts.length ? pts[pts.length - 1] : null);
+  } else {
+    hideWireTargetQuickPickUI();
+  }
   const badge = $("liveWireLengthBadge");
   if (badge) badge.textContent = armed ? `รวม ${total.toFixed(2)} m` : `${formatMeters(total)} m`;
 }
@@ -5244,6 +6114,8 @@ function finishDraft() {
   state.draft = null;
   state.wireDrag = null;
   state.wireArmed = null;
+  state.wireTargetPick = null;
+  hideWireTargetQuickPickUI();
   setWireArmedUI(false);
   hideWireTouchBar();
   $("liveWireLengthBadge") && ($("liveWireLengthBadge").textContent = "0.0 m");
@@ -5297,7 +6169,8 @@ function finishDraft() {
   rememberPageFloor(state.project.activeArea.floor);
   afterChange();
   if (autoWire) {
-    showToast(`ต่ออัตโนมัติถึงปลายทางแล้ว • ${(Number(autoWire.meters) || 0).toFixed(2)} m`, "success", 2500);
+    // US-64: the run follows the guide to the chosen destination (any waypoint).
+    showToast(`ต่ออัตโนมัติถึงจุดหมายแล้ว • ${(Number(autoWire.meters) || 0).toFixed(2)} m`, "success", 2500);
   }
 }
 function placeRiser(pt) {
@@ -5554,9 +6427,15 @@ function startDrag(hit, pt) {
       // US-60: dragging a midpoint handle inserts a real waypoint at the
       // centre of that leg and turns the gesture into a normal bend drag, so
       // the original leg becomes two legs through the new point.
+      // US-64: if the guide's destination lies at/after this leg, shift its
+      // index by one so it still points at the same physical waypoint (an
+      // untouched end-B default keeps pointing at the new last point B).
       const a = item.points[vertex], b = item.points[vertex + 1];
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const curTarget = guideTargetIndex(item);
       item.points.splice(vertex + 1, 0, mid);
+      const nextTarget = curTarget > vertex ? curTarget + 1 : curTarget;
+      guideApplyTargetIndex(item, nextTarget);
       vertex = vertex + 1;
       part = "vertex";
       state.guideBendSel = { guideId: item.id, index: vertex };
@@ -6051,10 +6930,12 @@ let ctxMenuOutside = null;
 function contextMenuItems() {
   const has = !!state.draft;
   const pts = state.draft?.points?.length || 0;
+  const chain = guideChainActive();
   return {
     undoPoint: pts >= 1,
-    finishH: pts >= 2,
-    finishV: pts >= 2,
+    finishGuide: chain && pts >= 2,
+    finishH: !chain && pts >= 2,
+    finishV: !chain && pts >= 2,
     cancel: has,
     deleteItem: !!state.selectedId,
     // Switching tools clears the draft, so it stays dead while a run is open.
@@ -6066,15 +6947,24 @@ function syncContextMenu() {
   const menu = $("canvasContextMenu");
   if (!menu) return;
   const allow = contextMenuItems();
+  const chain = guideChainActive();
+  const pts = state.draft?.points?.length || 0;
   menu.querySelectorAll("[data-ctx]").forEach(btn => {
     const kind = btn.dataset.ctx;
     const ok = kind === "tool" ? allow.tool : !!allow[kind];
     btn.classList.toggle("is-disabled", !ok);
   });
+  // US-63: while a click chain is open the menu leads with 'จบเส้นนำสาย';
+  // the wire/riser finish commands are hidden and undoPoint removes the latest
+  // chain waypoint. Other tools keep the exact s60 menu.
+  const fg = menu.querySelector('[data-ctx="finishGuide"]');
+  if (fg) fg.style.display = chain ? "" : "none";
+  menu.querySelectorAll('[data-ctx="finishH"], [data-ctx="finishV"]').forEach(b => { b.style.display = chain ? "none" : ""; });
+  const undoBtn = menu.querySelector('[data-ctx="undoPoint"] span:last-child');
+  if (undoBtn) undoBtn.textContent = chain ? "ลบจุดล่าสุด" : "ถอย 1 จุด";
   const title = $("ctxMenuTitle");
   if (title) {
-    const n = state.draft?.points?.length || 0;
-    title.textContent = state.draft ? `กำลังวาด · ${n} จุด` : "เมนูวาด";
+    title.textContent = state.draft ? `กำลังวาด · ${pts} จุด` : "เมนูวาด";
   }
 }
 
@@ -6231,6 +7121,7 @@ function showWireTouchBar() {
 }
 function hideWireTouchBar() {
   $("wireTouchFloatingBar")?.classList.add("hidden");
+  $("wireTouchFloatingBar")?.classList.remove("is-qp-bottom");
   setWireArmedUI(false);
   syncRiserBarOpenClass();
 }
@@ -6281,13 +7172,17 @@ function runContextCommand(btn) {
   closeContextMenu();
   switch (kind) {
     case "undoPoint":
+      if (guideChainActive()) { removeLastGuideChainPoint(); break; }
       if (state.draft?.type !== "guide" && state.draft?.points?.length) state.draft.points.pop();
       if (state.draft && !state.draft.points.length) state.draft = null;
       state.wireArmed = null;
       drawOverlay();
       break;
+    case "finishGuide":
+      finishGuideChainDraft();
+      break;
     case "finishH":
-      finishDraft();
+      if (guideChainActive()) finishGuideChainDraft(); else finishDraft();
       break;
     case "finishV":
       finishThenRiser("↑");
@@ -6296,6 +7191,10 @@ function runContextCommand(btn) {
       state.draft = null;
       state.guideDrag = null;
       state.wireArmed = null;
+      state.wireTargetPick = null;
+      state.mouse = null;
+      hideWireTargetQuickPickUI();
+      syncGuideChainUI();
       setWireArmedUI(false);
       hideWireTouchBar();
       $("liveWireLengthBadge") && ($("liveWireLengthBadge").textContent = "0.0 m");
@@ -6326,6 +7225,8 @@ function setTool(tool) {
   state.aiZone = null;
   // US-57/58: leaving a tool drops any live guide/wire gesture and armed UI.
   state.guideDrag = null;
+  state.wireTargetPick = null;
+  syncGuideChainUI();
   clearWireTransientState();
   // US-34: the floating bar carries the live hint ("ระยะ 5m ดิ่งลง") and the
   // preset box. Once riser mode ends those values are stale, so the old hint
@@ -6901,12 +7802,25 @@ function handlePenTap(pt, e) {
     return;
   }
   if (state.tool === "wire" || state.tool === "rack") {
+    // US-64: a tap on a destination marker changes only the draft's target.
+    if (state.tool === "wire" && state.draft && state.draft.type === "wire") {
+      const markerHit = guideTargetMarkerAt(pt, e?.pointerType || "pen");
+      if (markerHit) { setWireTargetPick(markerHit.index); return; }
+    }
     // US-40: a pen tap NEVER ends the run, however close it lands to the first
     // point or to a neighbouring vertex. Dense parallel runs and tight corners
     // used to trip the old CLOSE_TOL=12 rule and the line closed itself. Ending
     // is now only an explicit order: Enter, the finish button on the floating
     // bar, the right-click "จบเส้น" command, or a double-click.
     addDraftPoint(snapped, e);
+    return;
+  }
+  if (state.tool === "guide") {
+    // US-63: pen taps place chain points at the tapped position, in order.
+    if (!insidePage(pt)) return;
+    if (state.draft && state.draft.type === "guide" && !guideChainActive()) return;
+    if (guideChainActive()) { appendGuideChainPoint(pt, e); return; }
+    startGuideChainAt(pt);
     return;
   }
   if (state.tool === "hub") {
@@ -6964,7 +7878,7 @@ function bindCanvas() {
   canvas.style.touchAction = "none";
 
   // ให้กล่องเครื่องมือ/แถบลอยไม่โดน canvas แย่งการแตะ
-  ["wireTouchFloatingBar", "penModeHud"].forEach(id => {
+  ["wireTouchFloatingBar", "guideChainFloatingBar", "penModeHud"].forEach(id => {
     const el = $(id);
     if (el) el.style.pointerEvents = "auto";
   });
@@ -7079,8 +7993,11 @@ function bindCanvas() {
     const snapped = snapPoint(pt, e);
     if (state.tool === "guide") {
       // US-57: one press-drag from A to B, like a highlighter stroke.
+      // US-63: a click/tap without drag starts a multi-point chain instead.
       if (!insidePage(pt)) return;
-      beginGuideDraft(pt, e);
+      const rawGuide = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+      if (guideChainActive()) { appendGuideChainPoint(rawGuide, e); return; }
+      beginGuideDraft(rawGuide, e);
       return;
     }
     if (state.tool === "select") {
@@ -7141,6 +8058,19 @@ function bindCanvas() {
       return;
     }
     if (state.tool === "wire" || state.tool === "rack") {
+      // US-64: destination markers win over guide capture while armed. A click
+      // changes only this draft's target; it never completes the wire or moves
+      // a guide point. This runs before the click-click / drag completion path.
+      if (state.tool === "wire" && state.draft && state.draft.type === "wire" &&
+          Array.isArray(state.draft.points) && state.draft.points.length >= 1) {
+        const markerHit = guideTargetMarkerAt(pt, e.pointerType);
+        if (markerHit) {
+          state.mouse = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+          setWireTargetPick(markerHit.index);
+          canvas.style.cursor = "";
+          return;
+        }
+      }
       // US-58: while a wire run is already open, a press whose point touches a
       // visible guide zone (click-click mode) completes the run at once.
       if (state.tool === "wire" && state.draft && state.draft.type === "wire" &&
@@ -7227,6 +8157,14 @@ function bindCanvas() {
     const raw = eventPoint(e);
     const pt = snapPoint(raw, e);
     state.mouse = pt;
+    // US-63: an open click chain uses the raw pointer (no automatic horizontal
+    // snap); Shift still locks the rubber-band leg to 0°/90° inside the helper.
+    if (guideChainActive()) {
+      state.mouse = raw;
+      state.draft.shiftKey = !!e.shiftKey;
+      drawOverlay();
+      return;
+    }
     // US-57: the guide highlighter stroke follows the raw pointer (snapping
     // near-horizontal to 0° and Shift to 0°/90° inside updateGuideDraft).
     if (state.draft && state.draft.type === "guide" && state.guideDrag && state.guideDrag.pointerId === e.pointerId) {
@@ -7429,12 +8367,49 @@ function bindCanvas() {
   canvas.addEventListener("pointerout", (e) => {
     if (isPenPointer(e)) { state.penContact = false; state.penContactAt = Date.now(); notePenRelease(); }
   });
-  canvas.addEventListener("pointerleave", () => {
-    if (!state.drag) { state.mouse = null; drawOverlay(); }
+  // US-64: moving the mouse from the sheet onto the floating wire bar or the
+  // chain finish bar is still interacting with the draft. Keep the last armed
+  // preview/last pointer position alive there so the quick-pick prev/next
+  // buttons work with a mouse; clear it as soon as the pointer leaves the bar
+  // somewhere else (or leaves the canvas to anything that is not these bars).
+  const isFloatingBarTarget = (target) => !!(target && target.closest &&
+    (target.closest("#wireTouchFloatingBar") || target.closest("#guideChainFloatingBar")));
+  canvas.addEventListener("pointerleave", (e) => {
+    if (state.drag) return;
+    if (isFloatingBarTarget(e.relatedTarget)) return;
+    state.mouse = null; drawOverlay();
+  });
+  ["wireTouchFloatingBar", "guideChainFloatingBar"].forEach(id => {
+    $(id)?.addEventListener("pointerleave", (e) => {
+      if (state.drag || (state.wireDrag && state.wireDrag.moved)) return;
+      const toCanvas = !!(e.relatedTarget && (e.relatedTarget.id === "overlayRenderCanvas" ||
+        (e.relatedTarget.closest && e.relatedTarget.closest("#canvasWorkspace"))));
+      if (!toCanvas) { state.mouse = null; drawOverlay(); }
+    });
+  });
+  // US-64: a mouse hovering over the floating wire bar's non-button area while
+  // a click-click wire is open may be pointing at a guide that sits underneath.
+  // Resolve that page point; if a guide would arm there, the projection flip
+  // moves the bar (with its quick-pick strip) to the other side so the guide is
+  // reachable. Buttons/inputs are excluded so quick-pick controls never run away.
+  $("wireTouchFloatingBar")?.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
+    if (!(state.tool === "wire" && state.draft && state.draft.type === "wire" && Array.isArray(state.draft.points) && state.draft.points.length >= 1)) return;
+    if (state.wireDrag && state.wireDrag.moved) return;
+    const q = $("wireTargetQuickPickBar");
+    if (!q || q.classList.contains("hidden")) return;
+    if (e.target && e.target.closest && e.target.closest("button,select,input,textarea,label,a")) return;
+    const raw = eventPoint(e);
+    const prev = state.draft.points[state.draft.points.length - 1];
+    const res = resolveWireAt(raw, prev);
+    if (res.armed && res.armed.proj) positionWireFloatingBarForProjection(res.armed.proj);
   });
   canvas.addEventListener("dblclick", (e) => {
     e.preventDefault();
-    if (state.draft) finishDraft();
+    // US-63: double-clicking the last chain point finishes the guide without
+    // adding a duplicate point; one lone point is ignored (no item/undo).
+    if (guideChainActive()) { finishGuideChainDraft(); return; }
+    if (state.draft && state.draft.type !== "guide") finishDraft();
     // Double-click a text or stamp opens the inline editor right where the
     // words sit, instead of asking for the value in a separate dialog.
     if (state.tool !== "select") return;
@@ -7516,6 +8491,20 @@ function bindKeyboard() {
       if (lower === "y") { e.preventDefault(); redo(); }
       return;
     }
+    // US-64: while an armed wire run is on a guide, Tab / Shift+Tab cycles the
+    // draft's destination and keeps keyboard focus from leaving the canvas UI.
+    if (key === "Tab" && state.draft && state.draft.type === "wire") {
+      const armedNow = currentGuideArmed();
+      if (armedNow) { e.preventDefault(); cycleGuideTargetPick(e.shiftKey ? -1 : 1); return; }
+    }
+    // US-63: Backspace removes only the latest placed chain point; once the
+    // chain is empty the canvas is back to its idle state (no item/undo).
+    if (key === "Backspace" && guideChainActive()) {
+      e.preventDefault();
+      if (state.ctxMenuOpen) closeContextMenu();
+      removeLastGuideChainPoint();
+      return;
+    }
     if (key === "1") setTool("select");
     if (key === "2") setTool("count");
     if (key === "3") setTool("wire");
@@ -7563,6 +8552,9 @@ function bindKeyboard() {
       // US-57/58: Esc cancels a guide draft, a wire drag stroke and any armed
       // guide capture without creating or consuming anything.
       state.guideDrag = null;
+      state.wireTargetPick = null;
+      state.mouse = null;
+      syncGuideChainUI();
       clearWireTransientState();
       // cancel a shape that is still being dragged
       if (state.annotDrag) { state.annotDrag = null; state.annotDraft = null; }
@@ -7576,7 +8568,10 @@ function bindKeyboard() {
       if (state.tool !== "select") setTool("select");
       drawOverlay();
     }
-    if (key === "Enter" && state.draft && state.draft.type !== "guide") { e.preventDefault(); finishDraft(); }
+    if (key === "Enter") {
+      if (guideChainActive()) { e.preventDefault(); finishGuideChainDraft(); }
+      else if (state.draft && state.draft.type !== "guide") { e.preventDefault(); finishDraft(); }
+    }
     // The three old tag shortcuts keep working: E is the count label, W covers
     // the wire and rack labels together, R is the rack label alone.
     if (lower === "e") toggleLayerGroup(["tagCount"]);
@@ -7619,7 +8614,15 @@ function bindKeyboard() {
     if (key === "PageUp") { e.preventDefault(); setPage(pageNumber() - 1); }
     if (key === "PageDown") { e.preventDefault(); setPage(pageNumber() + 1); }
     // ปากกา/คีย์บอร์ด: ถอยจุดล่าสุด, ปัดจอด้วย Space, ซูมหยาบ
-    if (key === " " && !e.repeat) { e.preventDefault(); state.spaceKey = true; const c = $("overlayRenderCanvas"); if (c) c.style.cursor = "grab"; }
+    if (key === " ") {
+      // US-62: a focused button/link must receive Space for its native
+      // activation (e.g. the warning's dismiss button). Swallow the pan
+      // shortcut there instead of preventing the button's default click.
+      const active = document.activeElement;
+      const activeTag = active?.tagName;
+      if (activeTag === "BUTTON" || activeTag === "A" || active?.getAttribute?.("role") === "button") return;
+      if (!e.repeat) { e.preventDefault(); state.spaceKey = true; const c = $("overlayRenderCanvas"); if (c) c.style.cursor = "grab"; }
+    }
     if (key === "Backspace" && state.draft?.points?.length && state.draft.type !== "guide") { e.preventDefault(); state.draft.points.pop(); state.wireArmed = null; drawOverlay(); }
     if (key === "n") {
       const p = state.mouse;
@@ -7860,7 +8863,13 @@ function updateInspector() {
   // hub it points at changes (metres, direction, deleted) without the wire
   // itself being touched. Put the live chip markup in the comparison key.
   const hubChips = item.type === "wire" ? hubChipHtmlForWire(item) : "";
-  const sig = JSON.stringify(item) + (hubChips ? `|hub:${hubChips}` : "");
+  // US-60/US-64: the guide inspector's remove-bend button targets the bend last
+  // grabbed on the canvas; include that choice in the rebuild key so clicking a
+  // different bend updates the button before it is pressed.
+  const guideBendKey = item.type === "guide"
+    ? `|gb:${state.guideBendSel && state.guideBendSel.guideId === item.id ? state.guideBendSel.index : ""}`
+    : "";
+  const sig = JSON.stringify(item) + (hubChips ? `|hub:${hubChips}` : "") + guideBendKey;
   if (box.__sig === sig) return;
   box.__sig = sig;
   const details = $("selectedItemDetails");
@@ -7887,22 +8896,33 @@ function updateInspector() {
       const gN = item.points.length;
       const gBends = Math.max(0, gN - 2);
       const gStraight = gN === 2;
-      const gTarget = guideAutoTarget(item);
+      const gIdx = guideTargetIndex(item);
+      const gTarget = gIdx === 0 ? "A" : "B";
       const bendIdx = selectedGuideBendIndex(item);
       // UI spec US-60/US-61: straight guides keep the old angle and show
       // "จุดหัก 0 จุด · 1 ช่วง"; bent guides show total length + bend/leg counts
-      // with no combined angle. The auto-follow destination group sits right
+      // with no combined angle. The auto-follow destination field sits right
       // under the name and above the length, then the bend hint and buttons.
       const meta = gStraight
         ? `ความยาว ${gLen} m · จุดหัก 0 จุด · 1 ช่วง · มุม ${escapeHtml(formatGuideAngle(guideAngleDeg(item.points)))}`
         : `ความยาว ${gLen} m · จุดหัก ${gBends} จุด · ${gN - 1} ช่วง`;
-      details.innerHTML = `<div class="font-bold text-amber-200">เส้นนำสาย</div>
-        <div class="guide-target-block" data-guide-target-active="${gTarget}">
-          <div class="guide-target-label" id="guideTargetLabel">ปลายทางอัตโนมัติ</div>
+      // US-64: 2-point guides keep the exact s60 'ไป A/ไป B' segmented pair.
+      // From 3 points up, every waypoint (A, จุดหัก 1..k, B) is a native select
+      // option; changing it is one undo step and never moves guide coordinates.
+      const targetControl = gN === 2
+        ? `<div class="guide-target-label" id="guideTargetLabel">ปลายทางอัตโนมัติ</div>
           <div class="guide-target-group" role="group" aria-labelledby="guideTargetLabel">
             <button type="button" id="btnGuideTargetA" class="guide-target-btn${gTarget === "A" ? " is-active" : ""}" data-guide-target="A" aria-pressed="${gTarget === "A"}" title="ไป A (ต้นเส้น)">ไป A (ต้นเส้น)</button>
             <button type="button" id="btnGuideTargetB" class="guide-target-btn${gTarget === "B" ? " is-active" : ""}" data-guide-target="B" aria-pressed="${gTarget === "B"}" title="ไป B (ปลายเส้น)">ไป B (ปลายเส้น)</button>
-          </div>
+          </div>`
+        : `<label class="guide-target-label" id="guideTargetLabel" for="selectGuideTarget">จุดหมาย</label>
+          <select id="selectGuideTarget" class="guide-target-select" title="เลือกปลายทางบนเส้นนำสาย" aria-describedby="guideTargetSummary">
+            ${Array.from({ length: gN }, (_, i) => `<option value="${i}"${i === gIdx ? " selected" : ""}>${escapeHtml(guideTargetLabelAt(gN, i, true))}</option>`).join("")}
+          </select>
+          <div class="guide-target-summary" id="guideTargetSummary">สายจะเดินตามเส้นไปจุดหมาย: ${escapeHtml(guideTargetLabelAt(gN, gIdx, true))}</div>`;
+      details.innerHTML = `<div class="font-bold text-amber-200">เส้นนำสาย</div>
+        <div class="guide-target-block" data-guide-target-active="${gTarget}" data-guide-target-index="${gIdx}">
+          ${targetControl}
         </div>
         <div data-guide-length="${gLen}" data-guide-bends="${gBends}" data-guide-segments="${gN - 1}"${gStraight ? ` data-guide-angle="${escapeHtml(formatGuideAngle(guideAngleDeg(item.points)))}"` : ""}>${meta}</div>
         ${gBends > 0 ? `<button type="button" id="btnRemoveGuideBend" class="guide-remove-bend-btn" data-guide-bend-index="${bendIdx}" title="เอาจุดหักลำดับที่ ${bendIdx} ออก">เอาจุดหักออก</button>` : ""}
@@ -9101,6 +10121,7 @@ async function importProjectFile(file) {
       syncTagPlateUI();
     }
     state.pdfDocs.clear();
+    clearPdfResourceDiagnostics();
     state.selectedId = null;
     state.history.undo = []; state.history.redo = [];
     persistProject();
@@ -10524,8 +11545,9 @@ function bootShell() {
       const label = btn.querySelector("span")?.textContent?.trim() || "";
       const tip = `${label}${btn.title && /คีย์ลัด:/.test(btn.title) ? " (" + (btn.title.match(/คีย์ลัด:\s*([^)\s]+)/) || ["", ""])[1] + ")" : ""}`;
       if (label) btn.dataset.tip = tip;
-      // US-57: the guide tool's hover card carries its one-line hint too.
-      if (btn.dataset.tool === "guide") btn.dataset.tip = "เส้นนำสาย (G) — ลากจาก A ไป B";
+      // US-57/63: the guide tool's hover card explains both straight drag and
+      // the click-by-click chain that ends with Enter or 'จบเส้นนำสาย'.
+      if (btn.dataset.tool === "guide") btn.dataset.tip = "เส้นนำสาย (G) — ลาก A ไป B เพื่อได้เส้นตรง หรือคลิกทีละจุดเพื่อหักเลี้ยว แล้วกด Enter หรือ ‘จบเส้นนำสาย’";
       // aria-label keeps the name for screen readers after the span is hidden.
       if (label) btn.setAttribute("aria-label", label);
       rail.appendChild(btn);
@@ -11334,6 +12356,14 @@ function bindUI() {
     const rbtn = ev.target.closest("#btnRemoveGuideBend");
     if (rbtn && item && item.type === "guide") { removeGuideBend(item, Number(rbtn.dataset.guideBendIndex)); }
   });
+  // US-64: native select chooses any waypoint destination (one undo step,
+  // coordinates untouched). Existing 2-point guides still use their buttons.
+  $("selectedItemDetails")?.addEventListener("change", (ev) => {
+    const sel = ev.target.closest && ev.target.closest("#selectGuideTarget");
+    if (!sel) return;
+    const item = selectedItem();
+    if (item && item.type === "guide") setGuideTargetIndex(item, Number(sel.value));
+  });
   // US-61 UI spec: Left/Right arrows move focus between the two destination
   // buttons; Enter/Space keep their native button activation.
   $("selectedItemDetails")?.addEventListener("keydown", (ev) => {
@@ -11674,6 +12704,20 @@ function bindUI() {
   });
   $("btnWireCancelAll")?.addEventListener("click", () => { state.draft = null; state.guideDrag = null; state.wireArmed = null; setWireArmedUI(false); hideWireTouchBar(); drawOverlay(); });
   $("btnWireFinishHorizontal")?.addEventListener("click", finishDraft);
+  // US-63: floating chain bar's finish button and US-64 quick-pick arrows.
+  $("btnFinishGuideChain")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    const btn = $("btnFinishGuideChain");
+    if (finishGuideChainDraft() && document.activeElement === btn) btn.blur();
+  });
+  $("btnGuideTargetPrevious")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    cycleGuideTargetPick(-1);
+  });
+  $("btnGuideTargetNext")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    cycleGuideTargetPick(1);
+  });
   // The label says "จบราบ + ดิ่งขึ้น". It used to switch the tool and silently
   // drop the horizontal run it was meant to keep, so both this button and the
   // context menu go through one helper that finishes first.
@@ -11793,6 +12837,7 @@ function createNewProject() {
   state.project.areas = { buildings: [], floors: [], zones: [] };
   state.project.activeArea = { building: "", floor: "", zone: "" };
   state.pdfDocs.clear();
+  clearPdfResourceDiagnostics();
   state.selectedId = null;
   state.history.undo = []; state.history.redo = [];
   state.fittedFor = null;
@@ -11870,9 +12915,7 @@ function drawCalibration(ctx) {
 
 async function boot() {
   window.__hiroishoBooted = false;
-  if (window.pdfjsLib?.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-  }
+  configurePdfJs();
   loadMasterDb();
   loadCurrentProject();
   migrateSavedProjects();
@@ -11889,6 +12932,7 @@ async function boot() {
     if (document.hidden && $("chkGDriveAutoSave")?.checked && driveReady()) saveToDrive(true);
   });
   bindUI();
+  bindPdfResourceWarningUI();
   bindCanvas();
   bindKeyboard();
   bindPenHud();
@@ -11931,7 +12975,13 @@ async function boot() {
     drive: { saveToDrive, listDriveProjects, buildProjectExport, fetchAllDriveFiles },
     // PDF pipeline, exposed so the render output can be inspected and compared
     // against a reference raster without opening a real drawing by hand.
-    pdf: { getPdfDoc, pdfBytes, renderPdfPage, capturePageBitmap, openPdfDocWithPassword, addPdfFiles },
+    pdf: { getPdfDoc, pdfBytes, renderPdfPage, capturePageBitmap, openPdfDocWithPassword, addPdfFiles,
+           fontAssetErrors: () => (state.pdfFontDiagnostics || []).map(d => ({ ...d })),
+           clearFontAssetErrors: clearPdfResourceDiagnostics,
+           dismissFontAssetWarning: dismissPdfResourceWarning,
+           fontAssetWarningVisible: () => !!$("pdfResourceWarning") && !$("pdfResourceWarning").classList.contains("hidden"),
+           workerSrc: () => window.pdfjsLib?.GlobalWorkerOptions?.workerSrc || null,
+           assetPaths: () => ({ version: window.pdfjsLib?.version || null, vendorBase: PDFJS_VENDOR_BASE, workerSrc: PDFJS_WORKER_URL, cMapUrl: PDFJS_CMAP_URL, standardFontDataUrl: PDFJS_STANDARD_FONTS_URL }) },
     // PDF review comments, exposed so their extraction can be checked on a
     // reviewed drawing without clicking through the sheet.
     comments: { loadPageComments, commentsFor, drawComments, extractPageText },
@@ -11973,6 +13023,38 @@ async function boot() {
              autoTarget: guideAutoTarget, setTarget: setGuideTarget, removeBend: removeGuideBend,
              selectedBendIndex: selectedGuideBendIndex, armedPath: guideArmedPath,
              badgeText: guideBadgeText, midHandleBase: guideMidHandleBase,
+             targetIndex: guideTargetIndex, targetLabel: guideTargetLabel, setTargetIndex: setGuideTargetIndex,
+             retargetArmed: retargetGuideArmed, markerAt: guideTargetMarkerAt,
+             targetPick: {
+               get: () => state.wireTargetPick ? { ...state.wireTargetPick } : null,
+               set: setWireTargetPick, cycle: cycleGuideTargetPick,
+               clear: () => {
+                 state.wireTargetPick = null;
+                 const cur = state.wireArmed || currentGuideArmed();
+                 if (cur) {
+                   const g = state.project.items.find(i => i.id === cur.guideId && i.type === "guide");
+                   if (state.wireArmed && g) state.wireArmed = retargetGuideArmed(state.wireArmed, guideTargetIndex(g));
+                   syncWireTargetQuickPickUI(state.wireArmed || cur);
+                 }
+                 drawOverlay();
+               }
+             },
+             chain: {
+               active: guideChainActive,
+               points: () => (guideChainActive() ? state.draft.points.map(p => ({ x: p.x, y: p.y })) : []),
+               preview: () => { const p = guideChainPreviewPoint(state.draft); return p ? { ...p } : null; },
+               append: appendGuideChainPoint, finish: finishGuideChainDraft,
+               removeLast: removeLastGuideChainPoint, cancel: cancelGuideChainDraft,
+               start: startGuideChainAt,
+               lengthPx: () => (state.draft && state.draft.type === "guide" ? guideDraftLengthPx(state.draft) : 0),
+               badgeText: () => {
+                 if (!guideChainActive()) return "";
+                 const d = state.draft, pv = guideChainPreviewPoint(d);
+                 const pts = pv ? [...d.points, pv] : d.points.slice();
+                 const total = pts.length >= 2 ? polyMeters(pts) : 0;
+                 return `รวม ${total.toFixed(2)} m · ${d.points.length} จุด`;
+               }
+             },
              get armed() { return state.wireArmed; }, get drag() { return state.guideDrag; },
              get bendSel() { return state.guideBendSel; }, T: GUIDE_T }, 
     undo, redo, pushUndo, applySnapshot, snapshotItems, persistProject,
