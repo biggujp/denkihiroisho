@@ -552,21 +552,97 @@ body.app-shell {
   background: var(--ws-accent) !important;
   color: #fff !important;
 }
-/* Under 1280px the rarely used controls fold behind "เพิ่มเติม ▾" so the
-   shelf keeps exactly one row. */
-@media (max-width: 1279px) {
-  #toolShelf #shelfUtility {
-    display: flex;
-    position: absolute;
-    left: 8px;
-    top: calc(var(--ws-appbar-h) + var(--ws-shelf-h) + 4px);
-    z-index: 40;
-    padding: 6px;
-    border: 1px solid var(--ws-border);
-    border-radius: var(--ws-radius);
-    background: var(--ws-panel-bg);
-    box-shadow: 0 8px 22px rgba(15, 23, 42, .16);
-  }
+/* US-66: Ortho is a real toggle with an explicit on/off label and pressed
+   state. The two-id selectors beat the legacy shelf/mobile-sheet accent
+   rules, so amber means Ortho on and nothing else. */
+#toolShelf #btnOrthoLock,
+#mobileToolsSheet #btnOrthoLock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 112px;
+  padding: 0 10px;
+  border: 1px solid #64748B !important;
+  border-radius: 8px;
+  background: #FFFFFF !important;
+  color: #1F2937 !important;
+  box-shadow: none !important;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#toolShelf #btnOrthoLock:hover,
+#mobileToolsSheet #btnOrthoLock:hover { background: #EEF3F8 !important; }
+#toolShelf #btnOrthoLock svg,
+#toolShelf #btnOrthoLock i,
+#mobileToolsSheet #btnOrthoLock svg,
+#mobileToolsSheet #btnOrthoLock i {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: #B45309 !important;
+}
+#toolShelf #btnOrthoLock[aria-pressed="true"],
+#mobileToolsSheet #btnOrthoLock[aria-pressed="true"] {
+  background: #F59E0B !important;
+  color: #0F172A !important;
+  border-color: #92400E !important;
+  box-shadow: inset 0 -2px 0 #92400E !important;
+}
+#toolShelf #btnOrthoLock[aria-pressed="true"]:hover,
+#mobileToolsSheet #btnOrthoLock[aria-pressed="true"]:hover { background: #FBBF24 !important; }
+#toolShelf #btnOrthoLock[aria-pressed="true"] svg,
+#toolShelf #btnOrthoLock[aria-pressed="true"] i,
+#mobileToolsSheet #btnOrthoLock[aria-pressed="true"] svg,
+#mobileToolsSheet #btnOrthoLock[aria-pressed="true"] i { color: #0F172A !important; }
+#toolShelf #btnOrthoLock span,
+#mobileToolsSheet #btnOrthoLock span { display: inline !important; }
+#toolShelf #btnOrthoLock:focus-visible,
+#mobileToolsSheet #btnOrthoLock:focus-visible {
+  outline: 2px solid #2563EB !important;
+  outline-offset: 2px;
+}
+/* The help text is screen-reader-only on desktop/tablet; the mobile tools
+   sheet turns it into a visible paragraph under the Ortho button. */
+#toolShelf #orthoHelpText {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+#orthoLiveText {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+/* US-66 desktop/tablet 640–1279: instead of an absolutely positioned panel
+   that sat under the rail, input mode, palm guard and Ortho become flex items
+   in the existing shelf row, after the annotation tools. */
+@media (min-width: 640px) and (max-width: 1279px) {
+  #toolShelf { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  #toolShelf::-webkit-scrollbar { height: 0; }
+  #toolShelf #shelfUtility { display: contents; }
+  #toolShelf #shelfAnnotTools,
+  #toolShelf .shelf-sep { order: 0; }
+  #toolShelf #inputModeGroup { order: 2; }
+  #toolShelf #btnPalmRejection { order: 3; }
+  #toolShelf #btnOrthoLock { order: 4; }
 }
 
 /* ---- Left rail ---------------------------------------------------- */
@@ -1175,12 +1251,39 @@ body.rail-collapsed #railHandle { display: flex; }
 .mobile-only { display: none; }
 
 @media (max-width: 639px) {
-  /* The left rail becomes a bottom dock; the shelf folds to one button. */
+  /* The left rail becomes a bottom dock; the shelf folds to one button plus
+     the US-66 Ortho chip on its left. */
   #leftRail, .rail-handle { display: none !important; }
   #toolShelf #shelfAnnotTools,
-  #toolShelf #shelfUtility,
   #toolShelf .shelf-sep { display: none !important; }
   #toolShelf { height: 40px; min-height: 40px; justify-content: flex-end; }
+  #toolShelf #shelfUtility {
+    display: flex !important;
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    z-index: auto !important;
+    align-items: center;
+    gap: 0 !important;
+    flex: none;
+    margin: 0 8px 0 0;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  #toolShelf #shelfUtility > :not(#btnOrthoLock) { display: none !important; }
+  #toolShelf #btnOrthoLock {
+    height: 44px;
+    min-width: 96px;
+    padding: 0 10px;
+    margin-block: -2px;
+    gap: 5px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+  }
   #toolShelf .mobile-only { display: inline-flex; }
   .mobile-dock {
     display: block;
@@ -1245,7 +1348,7 @@ body.rail-collapsed #railHandle { display: flex; }
   .mobile-sheet-close:hover { background: var(--ws-hover-bg); }
   .mobile-sheet-body {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
     padding: 8px;
     overflow-y: auto;
@@ -1253,6 +1356,99 @@ body.rail-collapsed #railHandle { display: flex; }
   .mobile-sheet-body .sheet-group {
     display: contents;
   }
+  /* US-66: every shelf utility control is a real grid item in the phone
+     sheet, ordered Ortho -> help -> input mode -> palm -> annotation tools. */
+  #mobileToolsSheet #shelfUtility,
+  #mobileToolsSheet #shelfAnnotTools { display: contents !important; }
+  #mobileToolsSheet #mobileToolsBody > *,
+  #mobileToolsSheet #shelfUtility > *,
+  #mobileToolsSheet #shelfAnnotTools > * { min-width: 0; max-width: 100%; }
+  #mobileToolsSheet #btnOrthoLock {
+    grid-column: 1 / -1;
+    order: 1;
+    flex-direction: row;
+    gap: 8px;
+    min-height: 48px;
+    height: 48px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  #mobileToolsSheet #orthoHelpText {
+    grid-column: 1 / -1;
+    order: 2;
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    clip: auto !important;
+    overflow: visible !important;
+    white-space: normal !important;
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: #F8FAFC;
+    border: 1px solid #D7DEE6;
+    color: #475569;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+  }
+  #mobileToolsSheet #inputModeGroup {
+    grid-column: 1 / -1;
+    order: 3;
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    width: max-content;
+    max-width: 100%;
+    background: #F8FAFC !important;
+    border: 1px solid #D7DEE6 !important;
+    border-radius: 8px;
+    padding: 4px !important;
+    box-sizing: border-box;
+  }
+  #mobileToolsSheet #inputModeGroup .input-mode-btn {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 44px;
+    padding: 0 10px !important;
+    border: 1px solid #D7DEE6 !important;
+    border-radius: 6px;
+    background: #FFFFFF !important;
+    color: #1F2937 !important;
+    box-shadow: none !important;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  #mobileToolsSheet #inputModeGroup .input-mode-btn[class*="bg-sky-500"] {
+    background: #F59E0B !important;
+    color: #0F172A !important;
+    border-color: #92400E !important;
+    box-shadow: inset 0 -2px 0 #92400E !important;
+  }
+  #mobileToolsSheet #btnPalmRejection {
+    grid-column: 1 / -1;
+    order: 4;
+    flex-direction: row;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  #mobileToolsSheet #btnPalmRejection span { display: inline !important; }
+  #mobileToolsSheet #shelfAnnotTools button { order: 5; }
   .mobile-sheet-body button {
     display: inline-flex;
     flex-direction: column;

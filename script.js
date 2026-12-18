@@ -353,6 +353,10 @@ const state = {
   blockedPointers: new Set(),
   pinch: null,
   mouse: null,
+  // US-66: raw pointer + tiny input snapshot (pointerType/shiftKey) for the
+  // shared snap/Ortho resolver; never persisted.
+  mouseRaw: null,
+  mouseMeta: null,
   history: { undo: [], redo: [] },
   rooms: { id: null, isHost: false, unsub: null, members: {}, heartbeat: null, sentAt: 0 },
   firebase: { app: null, auth: null, db: null, unsubscribeMaster: null },
@@ -3913,7 +3917,8 @@ function tagFont(size) {
 // cover the plan it was moved to reveal.
 function labelBox(ctx, cx, cy, text, opts) {
   if (!text) return 0;
-  const forceHalo = Boolean(opts && opts.halo);
+  const opt = opts && typeof opts === "object" ? opts : {};
+  const forceHalo = Boolean(opt.halo);
   const size = tagSizePx();
   ctx.save();
   // Japanese font first, so half-width katakana (e.g. ﾄﾞ) keeps its dakuten attached.
@@ -3944,7 +3949,7 @@ function labelBox(ctx, cx, cy, text, opts) {
     ctx.strokeStyle = "rgba(255,255,255,0.82)";
     ctx.strokeText(text, cx, cy);
   }
-  ctx.fillStyle = "#ef4444";
+  ctx.fillStyle = opt.fill || "#ef4444";
   ctx.fillText(text, cx, cy);
   ctx.restore();
   return w;
@@ -4357,7 +4362,7 @@ function drawPolyLine(ctx, points, color, item) {
 }
 function drawPolyTag(ctx, item) {
   if (!tagVisible(item)) return;
-  const tag = polyTagAnchor(item);
+  const tag = polyTagAnchor(item, ctx);
   drawMovableTag(ctx, item, tag);
 }
 /* ---- US-51 hub panel controls ----------------------------------- */
@@ -4451,10 +4456,38 @@ function tagIsShifted(item) {
   const o = tagOffsetOf(item);
   return Math.abs(o.dx) > 0.01 || Math.abs(o.dy) > 0.01;
 }
+// US-65 + FIX-1: a wire the user moved under the old midpoint anchor stays
+// exactly where it was saved. An untouched old file has a non-zero legacy
+// offset without a marker; once the user drags such a tag we record the
+// optional marker anchor:'mid' so it remains legacy even when the offset is
+// dragged back to {0,0} (no jump to the start-point anchor). Offsets carrying
+// anchor:'start' always use the new start-point anchor; everything without a
+// marker and with a zero offset is an unshifted old tag and uses the new default.
+function wireTagUsesLegacyMid(item) {
+  if (!(item && item.type === "wire" && Array.isArray(item.points) && item.points.length >= 2)) return false;
+  const anchor = item.tagOffset && item.tagOffset.anchor;
+  if (anchor === "mid") return true;
+  if (anchor === "start") return false;
+  return tagIsShifted(item);
+}
+// US-65 + FIX-1: tag text colour. Every wire label (default, moved or legacy
+// shifted) uses #DC2626 for >=4.5:1 contrast on the white sheet / plate; rack,
+// count, riser and hub keep the original red. Font, halo, plate, leader colour
+// and layer behaviour are unchanged.
+function tagTextColor(item) {
+  if (item && item.type === "wire") return "#DC2626";
+  return "#ef4444";
+}
 // The point the leader line points back to: the centre of the line or marker
-// the tag belongs to, never the tag itself.
+// the tag belongs to, never the tag itself. US-65: new/moved wire tags point
+// back to P0 (the start of the run); legacy shifted wire tags keep the old
+// midpoint leader so old projects stay pixel-identical.
 function tagAnchorBase(item) {
   if (!item) return null;
+  if (item.type === "wire" && Array.isArray(item.points) && item.points.length >= 2) {
+    if (wireTagUsesLegacyMid(item)) return polyMidBase(item.points);
+    return { x: item.points[0].x * state.baseW, y: item.points[0].y * state.baseH };
+  }
   if (item.points && item.points.length) return polyMidBase(item.points);
   if (Number.isFinite(item.x) && Number.isFinite(item.y)) {
     return { x: item.x * state.baseW, y: item.y * state.baseH };
@@ -4497,7 +4530,7 @@ function drawMovableTag(ctx, item, anchor) {
   const cy = anchor.cy + off.dy;
   const shifted = Math.abs(off.dx) > TAG_LEADER_MIN_PX || Math.abs(off.dy) > TAG_LEADER_MIN_PX;
   if (shifted) drawLeaderLine(ctx, item, { cx, cy });
-  labelBox(ctx, cx, cy, anchor.text, shifted ? { halo: true } : undefined);
+  labelBox(ctx, cx, cy, anchor.text, { halo: shifted, fill: tagTextColor(item) });
 }
 // The tag as the pointer sees it: anchor plus shift.
 function tagHitAnchor(item) {
@@ -4721,10 +4754,12 @@ function updateGuideDraft(pt, e) {
     d.mode = "drag";
   }
   if (d.mode === "drag") {
-    const b = guideSnapPoint(a, raw, !!e?.shiftKey);
+    // US-66: Ortho on = Shift-equivalent 0°/90° lock for new guide legs.
+    const b = guideSnapPoint(a, raw, !!state.ortho || !!e?.shiftKey);
     d.points = [{ x: a.x, y: a.y }, { x: clamp(b.x, 0, 1), y: clamp(b.y, 0, 1) }];
   }
   gd.shiftKey = !!e?.shiftKey;
+  gd.lastRaw = { x: raw.x, y: raw.y };
 }
 // US-63: total CSS-pixel length of every placed leg (chain) or the single
 // A→B leg (drag). The minimum-length gate is measured on the committed points.
@@ -4744,7 +4779,9 @@ function guideChainPreviewPoint(d) {
   if (!insidePage(state.mouse)) return null;
   const last = d.points[d.points.length - 1];
   const raw = { x: clamp(state.mouse.x, 0, 1), y: clamp(state.mouse.y, 0, 1) };
-  const snapped = d.shiftKey ? guideSnapPoint(last, raw, true) : raw;
+  // US-66: Ortho on locks every open chain leg like Shift; with Ortho off the
+  // s63 behaviour is untouched (free rubber-band, Shift locks temporarily).
+  const snapped = (state.ortho || d.shiftKey) ? guideSnapPoint(last, raw, true) : raw;
   return { x: clamp(snapped.x, 0, 1), y: clamp(snapped.y, 0, 1) };
 }
 // A pen tap in the guide tool starts the same chain directly (no drag gesture).
@@ -4765,7 +4802,7 @@ function appendGuideChainPoint(norm, e) {
   const d = state.draft;
   const last = d.points[d.points.length - 1];
   let p = { x: clamp(norm.x, 0, 1), y: clamp(norm.y, 0, 1) };
-  if (e?.shiftKey && last) {
+  if ((state.ortho || e?.shiftKey) && last) {
     const snapped = guideSnapPoint(last, p, true);
     p = { x: clamp(snapped.x, 0, 1), y: clamp(snapped.y, 0, 1) };
   }
@@ -4837,6 +4874,7 @@ function finishGuideChainDraft() {
 }
 // Floating 'จบเส้นนำสาย' bar is shown only while a click/tap chain is open.
 function syncGuideChainUI() {
+  syncGuideChainHint();
   const bar = $("guideChainFloatingBar");
   const on = guideChainActive();
   const btn = $("btnFinishGuideChain");
@@ -5476,14 +5514,48 @@ function findGuideCapture(cursor, prev) {
   if (best && pick && pick.guideId !== best.guideId) state.wireTargetPick = null;
   return best;
 }
+// US-66: lock a free candidate to the dominant axis from the previous point.
+// Distances are measured in base/page pixels so zoom, pan and viewport never
+// change which axis wins. Equality always picks horizontal (0°).
+function orthoLockPoint(prev, cand) {
+  if (!prev || !cand) return cand;
+  const W = state.baseW || 1, H = state.baseH || 1;
+  const dx = (cand.x - prev.x) * W, dy = (cand.y - prev.y) * H;
+  if (dx === 0 && dy === 0) return { x: prev.x, y: prev.y };
+  if (Math.abs(dx) >= Math.abs(dy)) return { x: cand.x, y: prev.y };
+  return { x: prev.x, y: cand.y };
+}
+// Shared free-point resolver for wire/rack drafts. Priority high→low:
+// Hub snap -> pen vertex magnet -> Ortho (or Shift when held on its own) ->
+// cursor. Guide armed capture is checked before this by resolveWireAt.
+function resolveFreePoint(cursor, prev, e) {
+  const hub = snapToHub(cursor);
+  if (hub) return { pt: { x: hub.x, y: hub.y }, armed: null, hub };
+  let p = cursor;
+  if (e && typeof e === "object") {
+    const magnet = snapPoint(cursor, e);
+    // A higher-priority pen/vertex magnet wins outright; Ortho must not drag
+    // the endpoint back onto the axis (AC US-66 priority list).
+    if (magnet && magnet !== cursor) return { pt: { x: magnet.x, y: magnet.y }, armed: null, hub: null, magnet: true };
+  }
+  const lock = !!state.ortho || !!(e && e.shiftKey);
+  if (lock && prev) p = orthoLockPoint(prev, p);
+  return { pt: { x: p.x, y: p.y }, armed: null, hub: null };
+}
 // One resolved cursor point: armed guide projection wins over every other
-// snap; otherwise only the US-51 hub landing applies (as before).
-function resolveWireAt(cursor, prev) {
-  const cap = findGuideCapture(cursor, prev);
-  if (cap) return { pt: { x: cap.proj.x, y: cap.proj.y }, armed: cap };
-  const hs = snapToHub(cursor);
-  if (hs) return { pt: { x: hs.x, y: hs.y }, armed: null };
-  return { pt: { x: cursor.x, y: cursor.y }, armed: null };
+// snap; then Hub; then pen magnet; then Ortho; then the free cursor.
+// `e` may be the original pointer event or a {pointerType, shiftKey} snapshot.
+function resolveWireAt(cursor, prev, e) {
+  if (prev) {
+    const cap = findGuideCapture(cursor, prev);
+    if (cap) return { pt: { x: cap.proj.x, y: cap.proj.y }, armed: cap, hub: null };
+  }
+  return resolveFreePoint(cursor, prev, e);
+}
+// Racks share the free-point resolver (Hub/magnet/Ortho/cursor) but never
+// capture a guide: only wires arm and auto-follow guide lines.
+function resolveRackAt(cursor, prev, e) {
+  return resolveFreePoint(cursor, prev, e);
 }
 function wirePreviewState() {
   const d = state.draft;
@@ -5493,7 +5565,8 @@ function wirePreviewState() {
   }
   if (d.points.length >= 1 && state.mouse) {
     const prev = d.points[d.points.length - 1];
-    const res = resolveWireAt(state.mouse, prev);
+    const raw = state.mouseRaw || state.mouse;
+    const res = resolveWireAt(raw, prev, state.mouseMeta || null);
     return { pts: [...d.points.map(p => ({ x: p.x, y: p.y })), { x: res.pt.x, y: res.pt.y }], armed: res.armed || null, dragging: false };
   }
   return { pts: d.points.map(p => ({ x: p.x, y: p.y })), armed: null, dragging: false };
@@ -5662,21 +5735,22 @@ function clearWireTransientState() {
   hideWireTargetQuickPickUI();
   setWireArmedUI(false);
 }
-// Move the provisional last point of the wire draft for a drag stroke. The
-// first press on an empty sheet appended only the start; the first movement
-// appends the moving end, later moves replace it.
-function moveWireDrag(wd, d, snapped) {
-  if (!wd || !d || d.type !== "wire") return;
+// Move the provisional last point of the wire/rack draft for a drag stroke.
+// The first press on an empty sheet appended only the start; the first
+// movement appends the moving end, later moves replace it. US-66: the endpoint
+// goes through the same resolver as the click preview, so preview = commit.
+function moveWireDrag(wd, d, raw, e) {
+  if (!wd || !d || (d.type !== "wire" && d.type !== "rack")) return;
   if (wd.pendingAppend) {
-    d.points.push({ x: snapped.x, y: snapped.y });
+    d.points.push({ x: raw.x, y: raw.y });
     wd.pendingAppend = false;
   }
   const idx = d.points.length - 1;
   const prev = d.points[idx - 1];
   if (!prev) return;
-  const res = resolveWireAt(snapped, prev);
+  const res = d.type === "rack" ? resolveRackAt(raw, prev, e) : resolveWireAt(raw, prev, e);
   d.points[idx] = { x: res.pt.x, y: res.pt.y };
-  state.wireArmed = res.armed || null;
+  state.wireArmed = d.type === "wire" ? (res.armed || null) : null;
 }
 // Armed click or drag release: build [previous..., projection, farEnd] as one
 // normal wire (real metres, usual Tag, one undo step) and end the draft now.
@@ -5712,20 +5786,19 @@ function finishWireDragInteraction(e, cancelled) {
     return true;
   }
   const d = state.draft;
-  if (!d || d.type !== "wire") {
+  if (!d || (d.type !== "wire" && d.type !== "rack")) {
     state.wireDrag = null; state.wireArmed = null; setWireArmedUI(false);
     return true;
   }
   // Resolve the final point one last time from the release coordinates.
-  let snapped;
+  let raw;
   try {
-    const raw = eventPoint(e);
-    snapped = snapPoint(raw, e);
+    raw = eventPoint(e);
   } catch (_) {
-    snapped = d.points[d.points.length - 1];
+    raw = state.mouseRaw || state.mouse || d.points[d.points.length - 1];
   }
   state.wireDrag = null;
-  moveWireDrag(wd, d, snapped);
+  moveWireDrag(wd, d, raw, e);
   if (state.wireArmed) completeGuideWire(state.wireArmed, d.points.slice(0, -1));
   else finishDraft();
   return true;
@@ -5744,9 +5817,13 @@ function drawDraft(ctx) {
     armed = pv ? pv.armed : null;
   } else {
     pts = [...d.points];
-    if (state.mouse) {
-      const hubSnap = snapToHub(state.mouse);
-      pts.push(hubSnap ? { x: hubSnap.x, y: hubSnap.y } : state.mouse);
+    // US-66: rack previews use the same resolver as rack commits. During a
+    // drag stroke the last draft point already is the resolved provisional end.
+    if (!(state.wireDrag && state.wireDrag.moved) && state.mouse) {
+      const prev = d.points[d.points.length - 1];
+      const raw = state.mouseRaw || state.mouse;
+      const res = resolveRackAt(raw, prev, state.mouseMeta || null);
+      pts.push(res.pt);
     }
   }
   if (pts.length < 2) {
@@ -6256,7 +6333,65 @@ function riserTagAnchor(item) {
   const r = markerRadius(item);
   return { cx: item.x * state.baseW, cy: item.y * state.baseH - r - 3, text: wireMethodLabel(item) };
 }
-function polyTagAnchor(item) {
+// US-65: does segment a→b touch/intersect the axis-aligned rectangle r?
+// Liang-Barsky clipping with inclusive edges so a leg grazing the 2 px
+// clearance box counts as hitting it.
+function segIntersectsRect(a, b, r) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  let t0 = 0, t1 = 1;
+  const p = [-dx, dx, -dy, dy];
+  const q = [a.x - r.x0, r.x1 - a.x, a.y - r.y0, r.y1 - a.y];
+  for (let i = 0; i < 4; i++) {
+    if (Math.abs(p[i]) < 1e-12) {
+      if (q[i] < 0) return false;
+      continue;
+    }
+    const t = q[i] / p[i];
+    if (p[i] < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+  }
+  return t0 <= t1 + 1e-9;
+}
+// US-65: one anchor helper for wire tags, used by screen drawing, hit-test,
+// drag/leader and PDF/PNG export. Default is right-above points[0] with an
+// 8 px horizontal gap and a 12 px baseline lift; if the padded text box would
+// cut the first leg it flips to left-above, then clamps inside the 4 px page
+// margin. Legacy shifted wires keep the old midpoint-6 anchor; their offset is
+// added by drawMovableTag/tagHitAnchor exactly as before.
+function wireTagAnchor(item, ctx) {
+  const text = wireMethodLabel(item);
+  if (wireTagUsesLegacyMid(item)) {
+    const mid = polyMidBase(item.points);
+    return { cx: mid.x, cy: mid.y - 6, text };
+  }
+  const W = state.baseW || 1, H = state.baseH || 1;
+  const p0 = item.points[0];
+  const P0 = { x: p0.x * W, y: p0.y * H };
+  const mctx = ctx || hitCanvasCtx();
+  const m = tagMetrics(mctx, 0, 0, text);
+  const w = m.w, size = m.size;
+  let cx = P0.x + 8 + w / 2;
+  let cy = P0.y - 12;
+  if (item.points.length >= 2) {
+    const p1 = item.points[1];
+    const P1 = { x: p1.x * W, y: p1.y * H };
+    const box = { x0: cx - w / 2 - 2, x1: cx + w / 2 + 2, y0: cy - size - 2, y1: cy + 2 };
+    if (segIntersectsRect(P0, P1, box)) cx = P0.x - 8 - w / 2;
+  }
+  if (W < w + 8) cx = W / 2;
+  else cx = clamp(cx, 4 + w / 2, W - 4 - w / 2);
+  cy = clamp(cy, 4 + size, H - 4);
+  return { cx, cy, text };
+}
+function polyTagAnchor(item, ctx) {
+  if (item.type === "wire" && Array.isArray(item.points) && item.points.length >= 2) {
+    return wireTagAnchor(item, ctx);
+  }
   const mid = polyMidBase(item.points);
   return {
     cx: mid.x, cy: mid.y - 6,
@@ -6456,6 +6591,9 @@ function startDrag(hit, pt) {
     // label a second time continues from where it sits instead of snapping
     // back to the anchor.
     tagStart: part === "tag" ? tagOffsetOf(item) : null,
+    // FIX-1: freeze whether this tag started as a legacy midpoint tag so the
+    // anchor never flips mid-drag when a legacy offset passes through {0,0}.
+    tagLegacy: part === "tag" ? wireTagUsesLegacyMid(item) : false,
     moved: false
   };
   if (insertedBend) {
@@ -6471,6 +6609,7 @@ function updateDrag(pt) {
   if (!d) return;
   const item = state.project.items.find(i => i.id === d.itemId);
   if (!item) return;
+  d.lastPt = { x: pt.x, y: pt.y };
   const dx = pt.x - d.start.x;
   const dy = pt.y - d.start.y;
   if (Math.abs(dx) > 0.0005 || Math.abs(dy) > 0.0005) d.moved = true;
@@ -6479,10 +6618,18 @@ function updateDrag(pt) {
     // left untouched, so the wire stays on the drawing and the tag steps aside.
     const px = dx * state.baseW, py = dy * state.baseH;
     const start = d.tagStart || { dx: 0, dy: 0 };
-    item.tagOffset = {
+    // US-65 + FIX-1: a wire tag moved for the first time records that its
+    // offset is relative to the new points[0] anchor (optional field, no
+    // schema bump). A legacy midpoint wire keeps its midpoint-relative {dx,dy}
+    // and gets the optional marker anchor:'mid' from the first drag move on,
+    // so dragging it through {0,0} or reloading it never jumps; untouched old
+    // files are still not rewritten or migrated.
+    const next = {
       dx: Math.round((start.dx + px) * 10) / 10,
       dy: Math.round((start.dy + py) * 10) / 10
     };
+    if (item.type === "wire") next.anchor = d.tagLegacy ? "mid" : "start";
+    item.tagOffset = next;
     item.updatedAt = Date.now();
     state.drag.moved = true;
     drawOverlay();
@@ -6508,7 +6655,9 @@ function updateDrag(pt) {
       const anchorIdx = d.vertex === 0 ? 1 : d.vertex - 1;
       const anchor = (d.origin.points && d.origin.points[anchorIdx]) || item.points[anchorIdx];
       const cand = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
-      const snapped = d.shiftKey ? guideSnapPoint(anchor, cand, true) : cand;
+      // US-66: Ortho on makes a guide bend/end drag behave exactly like Shift
+      // held on that handle; Ortho off keeps the s63 free drag.
+      const snapped = (d.shiftKey || state.ortho) ? guideSnapPoint(anchor, cand, true) : cand;
       item.points[d.vertex] = { x: clamp(snapped.x, 0, 1), y: clamp(snapped.y, 0, 1) };
     } else {
       item.points[d.vertex] = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
@@ -6663,7 +6812,10 @@ function penMagnetEnabled() {
 /** ดูดจุดเข้าหาจุดเดิม/ปลายเส้น เมื่อปากกา (หรือ Shift) กำลังใช้งาน */
 function snapPoint(pt, e) {
   if (!penMagnetEnabled()) return pt;
-  const snapOn = isPenPointer(e) || !!e.shiftKey || state.inputMode === "pen";
+  // US-66 FIX-1: while Ortho is on, a held Shift on a mouse must not enable
+  // the pen vertex magnet, so Ortho+Shift behaves exactly like Ortho alone.
+  // A real pen pointer and pen input mode keep the magnet as before.
+  const snapOn = isPenPointer(e) || (!!e.shiftKey && !state.ortho) || state.inputMode === "pen";
   if (!snapOn) return pt;
   const tol = 12;
   let best = null, bestD = tol;
@@ -6802,28 +6954,39 @@ function bindPenHud() {
   window.__penZoomBoost = Number(localStorage.getItem("hiroisho_pen_zoom")) || 1.6;
   syncPenHudState();
 }
+// US-66: the existing wire/rack floating bar title carries the Ortho state
+// while a draft is open; the off copy is byte-identical to s63.
+function syncWireFloatingModeTitle() {
+  const title = $("wireFloatingModeTitle");
+  if (!title) return;
+  const d = state.draft;
+  const type = d && (d.type === "wire" || d.type === "rack") ? d.type : (state.tool === "rack" ? "rack" : "wire");
+  const base = type === "rack" ? "ถอดราง CR/RW" : "เดินสายแนวราบ";
+  title.textContent = state.ortho ? `${base} · Ortho เปิด` : base;
+}
 function addDraftPoint(pt, e) {
   // US-58: returns the index of the point it appended, or -1 when the press
   // was ignored (outside the page or a duplicate press). The wire tool uses
   // this to decide whether the press can become a drag stroke.
   if (!insidePage(pt)) return -1;
-  // US-51: while a flat run is being drawn, a point landing inside a hub's
-  // snap radius is pulled onto the hub centre and records which hub it hit,
-  // so the run is tied to that hub's vertical metres.
-  const hubSnap = snapToHub(pt);
-  if (hubSnap) pt = { x: hubSnap.x, y: hubSnap.y };
   const type = state.tool === "rack" ? "rack" : "wire";
   if (!state.draft) state.draft = { type, points: [] };
-  if (hubSnap) {
-    state.draft.hubIds = state.draft.hubIds || [];
-    if (!state.draft.hubIds.includes(hubSnap.hub.id)) state.draft.hubIds.push(hubSnap.hub.id);
-  }
   const last = state.draft.points[state.draft.points.length - 1];
-  if (last && Math.hypot((last.x - pt.x) * state.baseW, (last.y - pt.y) * state.baseH) < 2) return -1;
-  state.draft.points.push({ x: pt.x, y: pt.y });
+  // US-66: one shared resolver for preview and click commit. The first point
+  // has no previous point, so Ortho leaves it free (Hub/pen magnet still apply).
+  const res = type === "rack" ? resolveRackAt(pt, last, e) : resolveWireAt(pt, last, e);
+  const next = { x: res.pt.x, y: res.pt.y };
+  // US-51: a point landing inside a hub's snap radius is pulled onto the hub
+  // centre and records which hub it hit, so the run is tied to its vertical
+  // metres. The resolver returns that hub after the high-priority guide check.
+  if (res.hub) {
+    state.draft.hubIds = state.draft.hubIds || [];
+    if (!state.draft.hubIds.includes(res.hub.hub.id)) state.draft.hubIds.push(res.hub.hub.id);
+  }
+  if (last && Math.hypot((last.x - next.x) * state.baseW, (last.y - next.y) * state.baseH) < 2) return -1;
+  state.draft.points.push(next);
   showWireTouchBar();
-  const title = $("wireFloatingModeTitle");
-  if (title) title.textContent = type === "rack" ? "ถอดราง CR/RW" : "เดินสายแนวราบ";
+  syncWireFloatingModeTitle();
   drawOverlay();
   return state.draft.points.length - 1;
 }
@@ -8065,18 +8228,22 @@ function bindCanvas() {
           Array.isArray(state.draft.points) && state.draft.points.length >= 1) {
         const markerHit = guideTargetMarkerAt(pt, e.pointerType);
         if (markerHit) {
-          state.mouse = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+          const mpt = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
+          state.mouse = mpt;
+          state.mouseRaw = mpt;
+          state.mouseMeta = { pointerType: e.pointerType || "mouse", shiftKey: !!e.shiftKey };
           setWireTargetPick(markerHit.index);
           canvas.style.cursor = "";
           return;
         }
       }
-      // US-58: while a wire run is already open, a press whose point touches a
-      // visible guide zone (click-click mode) completes the run at once.
+      // US-58 + US-66: while a wire run is already open, a press whose RAW
+      // point touches a visible guide zone (click-click mode) completes the
+      // run at once. Guide capture has priority over Hub/magnet/Ortho.
       if (state.tool === "wire" && state.draft && state.draft.type === "wire" &&
-          Array.isArray(state.draft.points) && state.draft.points.length >= 1 && insidePage(snapped)) {
+          Array.isArray(state.draft.points) && state.draft.points.length >= 1 && insidePage(pt)) {
         const prevPt = state.draft.points[state.draft.points.length - 1];
-        const res = resolveWireAt(snapped, prevPt);
+        const res = resolveWireAt(pt, prevPt, e);
         if (res.armed) {
           completeGuideWire(res.armed, state.draft.points.slice());
           canvas.style.cursor = "";
@@ -8084,13 +8251,16 @@ function bindCanvas() {
         }
       }
       // US-40: same rule on the mouse path, so the two input methods cannot
-      // disagree about when a run ends.
-      const appended = addDraftPoint(snapped, e);
-      // US-58: every press on the wire tool may become a drag stroke. Until
-      // the pointer travels 4 CSS px it is still an ordinary click, so the
-      // click-click flow is untouched; after that the last point follows the
-      // pointer and releasing commits the run (auto-complete if armed).
-      if (state.tool === "wire" && appended >= 0 && state.draft && state.draft.type === "wire") {
+      // disagree about when a run ends. US-66: addDraftPoint uses the same
+      // resolver as the live preview (Hub -> magnet -> Ortho -> cursor).
+      const appended = addDraftPoint(pt, e);
+      // US-58 + US-66: every press on wire/rack may become a drag stroke.
+      // Until the pointer travels 8 CSS px it is still an ordinary click, so
+      // the click-click flow is untouched; after that the last point follows
+      // the pointer/resolver and releasing commits the run (auto-complete if
+      // a wire is armed on a guide).
+      if ((state.tool === "wire" || state.tool === "rack") && appended >= 0 && state.draft &&
+          (state.draft.type === "wire" || state.draft.type === "rack")) {
         state.wireArmed = null;
         state.wireDrag = {
           pointerId: e.pointerId,
@@ -8157,6 +8327,10 @@ function bindCanvas() {
     const raw = eventPoint(e);
     const pt = snapPoint(raw, e);
     state.mouse = pt;
+    // US-66: keep the raw pointer + tiny input snapshot for the shared
+    // guide/hub/magnet/Ortho resolver used by previews and commits.
+    state.mouseRaw = raw;
+    state.mouseMeta = { pointerType: e.pointerType || "mouse", shiftKey: !!e.shiftKey };
     // US-63: an open click chain uses the raw pointer (no automatic horizontal
     // snap); Shift still locks the rubber-band leg to 0°/90° inside the helper.
     if (guideChainActive()) {
@@ -8212,15 +8386,18 @@ function bindCanvas() {
     if (state.riserDrag && state.riserDrag.pointerId === e.pointerId) {
       if (updateRiserDrag(e)) return;
     }
-    // US-58: a drag stroke in the wire tool owns the pointer while it moves.
-    if (state.wireDrag && state.wireDrag.pointerId === e.pointerId && state.draft && state.draft.type === "wire") {
+    // US-58 + US-66: a drag stroke in wire/rack owns the pointer while it
+    // moves. The raw pointer goes through the same shared resolver as the
+    // click preview, so Hub/magnet/Ortho/guide all agree at release.
+    if (state.wireDrag && state.wireDrag.pointerId === e.pointerId && state.draft &&
+        (state.draft.type === "wire" || state.draft.type === "rack")) {
       // 8 CSS px, the same slop as a one-finger pan: a jittery click/tap stays
       // a click-click point, while a deliberate drag becomes a stroke at once.
       const wdist = Math.hypot(e.clientX - state.wireDrag.downX, e.clientY - state.wireDrag.downY);
       if (!state.wireDrag.moved && wdist >= Pen.PAN_THRESHOLD) state.wireDrag.moved = true;
       if (state.wireDrag.moved) {
         state.wireDrag.shiftKey = !!e.shiftKey;
-        moveWireDrag(state.wireDrag, state.draft, snapPoint(raw, e));
+        moveWireDrag(state.wireDrag, state.draft, raw, e);
         drawOverlay();
         return;
       }
@@ -8483,8 +8660,12 @@ function bindKeyboard() {
   document.addEventListener("keydown", (e) => {
     const key = String(e.key || "");
     if (!key) return;
-    const tag = document.activeElement?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable) return;
+    const active = document.activeElement;
+    const tag = active?.tagName;
+    const tgt = e.target;
+    const ce = tgt && tgt.closest ? tgt.closest("[contenteditable]") : null;
+    const editingTarget = !!(ce && ce.getAttribute("contenteditable") !== "false");
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable || editingTarget) return;
     const lower = key.toLowerCase();
     if (e.ctrlKey || e.metaKey) {
       if (lower === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
@@ -8581,7 +8762,7 @@ function bindKeyboard() {
       const allOn = LAYER_KEYS.every(k => layerOn(k));
       setLayers(LAYER_KEYS.reduce((acc, k) => (acc[k] = !allOn, acc), {}));
     }
-    if (lower === "o") toggleOrtho();
+    if (lower === "o" && !e.altKey) toggleOrtho();
     // US-45 arrow keys: pan like a PDF viewer (40px, Shift = 400px), except
     // Shift+Arrow with an annotation selected in the select tool keeps the
     // original nudge (1px, Shift already accounted for by that branch).
@@ -8650,14 +8831,69 @@ function closeAiBar() {
   $("aiRegionBanner")?.classList.add("hidden");
   drawOverlay();
 }
-function toggleOrtho() {
-  state.ortho = !state.ortho;
+// US-66: copy and live-region strings are binding from 02_ui_specs.json.
+const ORTHO_COPY = Object.freeze({
+  off: "Ortho: ปิด",
+  on: "Ortho: เปิด",
+  titleOff: "Ortho: ปิด — เปิดเพื่อล็อกช่วงเส้นใหม่ของสาย/ราง/เส้นนำเป็น 0°/90° (คีย์ลัด: O หรือกด Shift ค้างเมื่อ Ortho ปิด)",
+  titleOn: "Ortho: เปิด — ล็อกช่วงเส้นใหม่ของสาย/ราง/เส้นนำเป็น 0°/90° ตามแกนเด่น (คีย์ลัด: O เพื่อปิด)",
+  liveOn: "Ortho: เปิด — ล็อกช่วงเส้นใหม่ 0°/90°",
+  liveOff: "Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ",
+  guideHintOn: "คลิกเพื่อเพิ่มจุด · Ortho: ล็อกแนวตรง 0°/90° · Backspace: ลบจุดล่าสุด · Esc: ยกเลิก",
+  guideHintOff: "คลิกเพื่อเพิ่มจุด · Shift: ล็อกแนวตรง · Backspace: ลบจุดล่าสุด · Esc: ยกเลิก"
+});
+function syncOrthoUI() {
+  const on = !!state.ortho;
   const b = $("btnOrthoLock");
   if (b) {
-    b.className = `px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap ${state.ortho ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-300 border border-slate-700"}`;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.title = on ? ORTHO_COPY.titleOn : ORTHO_COPY.titleOff;
     const span = b.querySelector("span:last-child");
-    if (span) span.textContent = `Ortho: ${state.ortho ? "เปิด" : "ปิด"}`;
+    if (span) span.textContent = on ? ORTHO_COPY.on : ORTHO_COPY.off;
   }
+  const live = $("orthoLiveText");
+  if (live) live.textContent = on ? ORTHO_COPY.liveOn : ORTHO_COPY.liveOff;
+}
+function syncGuideChainHint() {
+  const hint = $("guideChainHint");
+  if (!hint) return;
+  const text = state.ortho ? ORTHO_COPY.guideHintOn : ORTHO_COPY.guideHintOff;
+  if (hint.textContent !== text) hint.textContent = text;
+}
+// Toggling Ortho mid-gesture must take effect on the still-uncommitted leg of
+// the active wire/rack drag, guide A→B drag or guide bend/end drag. Committed
+// points are left untouched. The click-click preview is repainted from the
+// resolver by drawOverlay() itself.
+function refreshOrthoDraft() {
+  if (state.draft && (state.draft.type === "wire" || state.draft.type === "rack") &&
+      state.wireDrag && state.wireDrag.moved) {
+    const raw = state.mouseRaw || state.mouse;
+    if (raw) {
+      const meta = state.mouseMeta || { pointerType: "mouse", shiftKey: !!state.wireDrag.shiftKey };
+      moveWireDrag(state.wireDrag, state.draft, raw, meta);
+    }
+  }
+  if (state.draft && state.draft.type === "guide" && state.guideDrag && state.draft.mode === "drag" &&
+      state.guideDrag.lastRaw) {
+    updateGuideDraft(state.guideDrag.lastRaw, { shiftKey: !!state.guideDrag.shiftKey });
+  }
+  if (state.drag && state.drag.lastPt) {
+    const item = state.project.items.find(i => i.id === state.drag.itemId);
+    if (item && item.type === "guide" && state.drag.part === "vertex") updateDrag(state.drag.lastPt);
+  }
+}
+function toggleOrtho() {
+  state.ortho = !state.ortho;
+  syncOrthoUI();
+  if (state.draft && (state.draft.type === "wire" || state.draft.type === "rack")) {
+    syncWireFloatingModeTitle();
+  }
+  if (guideChainActive()) syncGuideChainUI();
+  else syncGuideChainHint();
+  refreshOrthoDraft();
+  // Repaint so click-click previews, badges and the guide rubber band reflect
+  // the new lock immediately without waiting for the next pointer move.
+  drawOverlay();
 }
 // Toggling a group of layers together: if every one of them is on, this turns
 // them all off; otherwise it turns them all on. That matches how a group
@@ -11638,7 +11874,9 @@ function moveShelfBack() {
   if (!shelf) return;
   const sep = shelf.querySelector(".shelf-sep");
   if (annot && annot.parentElement !== shelf) shelf.insertBefore(annot, sep || null);
-  if (util && util.parentElement !== shelf) shelf.appendChild(util);
+  // US-66: keep the Ortho chip to the LEFT of 'เครื่องมือวาด' after the sheet
+  // closes instead of appending it to the right.
+  if (util && util.parentElement !== shelf) shelf.insertBefore(util, $("btnMobileTools") || null);
   if (body) body.dataset.filled = "0";
 }
 function setMobileSheetOpen(open) {
@@ -12012,7 +12250,13 @@ function bindUI() {
     drawOverlay();
     showToast(`ลบหมายเหตุในหน้านี้ ${ids.size} รายการ`, "success");
   });
-  $("btnOrthoLock")?.addEventListener("click", toggleOrtho);
+  $("btnOrthoLock")?.addEventListener("click", () => {
+    toggleOrtho();
+    // US-66: tapping Ortho inside the phone tools sheet applies the toggle and
+    // returns to the canvas; the shelf chip shows the new pressed state.
+    const sheet = $("mobileToolsSheet");
+    if (window.innerWidth < 640 && sheet && !sheet.classList.contains("hidden")) setMobileSheetOpen(false);
+  });
   $("btnPalmRejection")?.addEventListener("click", togglePalm);
   document.querySelectorAll(".input-mode-btn").forEach(b => {
     b.addEventListener("click", () => {
@@ -12937,6 +13181,7 @@ async function boot() {
   bindKeyboard();
   bindPenHud();
   syncPalmButton();
+  syncOrthoUI();
   initLayerPanel();
   syncLayerPanel();
   syncInputModeUI();
@@ -13001,7 +13246,13 @@ async function boot() {
     layers: { layerOn, tagLayerKey, shapeLayerKey, shapeVisible, tagVisible, setLayers, syncLayerPanel, LAYER_KEYS, LAYER_GROUPS },
     // Tag geometry, exposed because tags now take the click before the lines
     // drawn under them and that ordering has to be checked on a real layout.
-    tags: { tagAnchorFor, pointInTag, polyTagAnchor, countTagAnchor, tagMetrics, labelBox },
+    tags: { tagAnchorFor, pointInTag, polyTagAnchor, countTagAnchor, tagMetrics, labelBox,
+            wireTagAnchor, tagAnchorBase, tagHitAnchor, tagTextColor, wireTagUsesLegacyMid, segIntersectsRect, polyMidBase },
+    // US-66: Ortho helpers exposed so alignment/priority/toggle can be checked
+    // directly as well as through real pointer input.
+    ortho: { lock: orthoLockPoint, resolveFree: resolveFreePoint, resolveWire: resolveWireAt,
+             resolveRack: resolveRackAt, toggle: toggleOrtho, sync: syncOrthoUI,
+             refresh: refreshOrthoDraft, copy: ORTHO_COPY, guideSnap: guideSnapPoint },
     // US-51: Smart Riser Hub, exposed for acceptance runs.
     // US-53: drawn-run spec editor, exposed for acceptance runs.
     afterChange: afterChange, updateInspector: updateInspector,
