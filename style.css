@@ -2456,3 +2456,26 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
     bottom: 16px !important;
   }
 }
+
+/* US-67: on touch-sized screens the riser block keeps its desktop geometry
+ * and widths but every control gets a >=44 CSS px touch target, and the
+ * distance box has room for 999.9 without clipping. Desktop (>639px, fine
+ * pointer) is untouched. */
+@media (max-width: 639px), (pointer: coarse) {
+  #verticalRiserControls #quickVerticalPresetInput {
+    min-height: 44px;
+    height: 44px;
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 13px;
+  }
+  #verticalRiserControls #btnRiserDirUp,
+  #verticalRiserControls #btnRiserDirDown,
+  #verticalRiserControls #btnRiserCancel,
+  #verticalRiserControls #btnRiserCommit {
+    min-height: 44px;
+  }
+  #verticalRiserControls #riserLengthHint {
+    line-height: 1.45;
+  }
+}

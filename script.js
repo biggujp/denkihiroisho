@@ -257,6 +257,10 @@ const state = {
   // used to live only in the buttons, so placeRiser() always fell back to ↑
   // and the length box was never reachable.
   riserDir: "↑",
+  // US-67: last vertical distance (0.1–999 m), restored from localStorage at
+  // boot / whenever the riser tool is entered; 3.0 only when nothing valid is
+  // stored. It is a browser preference, never part of a project or export.
+  riserMeters: 3,
   favoriteColors: readJSON("hiroisho_fav_colors", ["#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
   // Visibility is one object with seven independent layers. Older builds kept
   // three shared flags, so the old values seed the new keys once; after that
@@ -3955,13 +3959,18 @@ function labelBox(ctx, cx, cy, text, opts) {
   return w;
 }
 function wireMethodLabel(item) {
+  // US-69: wiring method / conduit method / riser direction lead, length trails.
+  // Separator is the half-width ideographic comma U+FF64, one ASCII space sits
+  // before the length, and there is no trailing "m" (rack/hub/count keep their
+  // own helpers; itemLabel/inspector/takeoff never call this function).
+  const dir = item.type === "riser" ? (item.dir === "↓" ? "↓" : "↑") : "";
   const method = item.wiringMethod || "ｺ";
-  let tag = `${formatMeters(item.meters)}${method}`;
+  let head = dir + method;
   if (method === "ｶ" || method === "PF") {
-    if (item.sharedConduit) tag += "、(同一配管)";
-    else if (item.conduitMethod) tag += `、${item.conduitMethod}`;
+    if (item.sharedConduit) head += "､(同一配管)";
+    else if (item.conduitMethod) head += `､${item.conduitMethod}`;
   }
-  return tag;
+  return `${head} ${formatMeters(item.meters)}`;
 }
 function rackFittingCode(name) {
   const s = String(name || "");
@@ -4074,22 +4083,32 @@ function drawMarkerItem(ctx, item, showSelection) {
     const color = item.color || "#ef4444";
     const rr = markerRadius(item);
     const rot = ((Number(item.rotation) || 0) * Math.PI) / 180;
+    // US-70: hollow circle — stroke only, never fill the disc (old 35% tint is
+    // gone) so the plan symbols underneath stay visible at every state and in
+    // every export path. Radius, stroke colour/width stay s64a.
     ctx.beginPath();
     ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
-    ctx.fillStyle = hexA(color, 0.35);
     ctx.strokeStyle = color;
     ctx.lineWidth = 2.5;
-    ctx.fill(); ctx.stroke();
+    ctx.stroke();
     // The arrow turns with the marker, so a vertical run can point along the
-    // conduit instead of always straight up.
+    // conduit instead of always straight up. R2: a thin white glyph outline
+    // keeps it readable over dark plan areas; it is an outline of the arrow
+    // only, not a fill of the circle.
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(rot);
-    ctx.fillStyle = "#000000";
     ctx.font = "700 11px Inter, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(item.dir === "↓" ? "↓" : "↑", 0, 0);
+    const arrow = item.dir === "↓" ? "↓" : "↑";
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.strokeText(arrow, 0, 0);
+    ctx.fillStyle = "#000000";
+    ctx.fillText(arrow, 0, 0);
     ctx.restore();
     ctx.textAlign = "left";
     if (selected) {
@@ -4475,7 +4494,11 @@ function wireTagUsesLegacyMid(item) {
 // count, riser and hub keep the original red. Font, halo, plate, leader colour
 // and layer behaviour are unchanged.
 function tagTextColor(item) {
-  if (item && item.type === "wire") return "#DC2626";
+  // US-65 + US-69 R1: wire and riser tag text both use #DC2626 (4.83:1 white,
+  // 4.62:1 on #F8FAFC). Only the tag glyphs change: the riser circle stroke
+  // still uses item.color || "#ef4444" in drawMarkerItem (US-70). rack, count
+  // and hub keep the original red.
+  if (item && (item.type === "wire" || item.type === "riser")) return "#DC2626";
   return "#ef4444";
 }
 // The point the leader line points back to: the centre of the line or marker
@@ -5456,7 +5479,7 @@ function cycleGuideTargetPick(dir) {
   const next = ((curIdx + (dir < 0 ? -1 : 1)) % n + n) % n;
   return setWireTargetPick(next);
 }
-function findGuideCapture(cursor, prev) {
+function findGuideCapture(cursor, prev, pointerType) {
   const guides = guideVisibleForCapture();
   if (!guides.length || !state.baseW || !state.baseH) return null;
   const W = state.baseW, H = state.baseH;
@@ -5466,6 +5489,11 @@ function findGuideCapture(cursor, prev) {
   state.project.items.forEach((it, i) => order.set(it.id, i));
   const draftIsWire = !!(state.draft && state.draft.type === "wire");
   const pick = draftIsWire ? state.wireTargetPick : null;
+  // US-68: a press/tap inside any waypoint's marker hit box (28x28 CSS px for
+  // mouse/pen, 44x44 for touch) enters the guide at that waypoint's exact
+  // projection and finishes toward the stored destination. It never retargets.
+  const ptype = pointerType || state.lastPointerType || "mouse";
+  const markerRadiusPx = ptype === "touch" ? 22 : 14;
   let best = null;
   for (const g of guides) {
     const pts = g.points.map(p => ({ x: p.x * W, y: p.y * H }));
@@ -5478,36 +5506,55 @@ function findGuideCapture(cursor, prev) {
       const pi = Number(pick.targetIndex);
       if (Number.isInteger(pi) && pi >= 0 && pi < n) targetIndex = pi;
     }
+    const idx = order.has(g.id) ? order.get(g.id) : -1;
+    let lineCand = null;
+    let minPerpPx = Infinity;
     for (let i = 0; i < n - 1; i++) {
       const A = pts[i], B = pts[i + 1];
       const dx = B.x - A.x, dy = B.y - A.y;
       const len2 = dx * dx + dy * dy;
       if (len2 < 1e-9) continue;
       const rawT = ((cx - A.x) * dx + (cy - A.y) * dy) / len2;
+      const perpPx = Math.abs((cx - A.x) * dy - (cy - A.y) * dx) / Math.sqrt(len2) * zoom;
+      if (perpPx < minPerpPx) minPerpPx = perpPx;
       // Inside a bent guide the nearest point must lie on the leg; only past
       // the two outer ends may the leg's infinite extension capture.
       if (rawT < 0 && i !== 0) continue;
       if (rawT > 1 && i !== n - 2) continue;
-      const perpPx = Math.abs((cx - A.x) * dy - (cy - A.y) * dx) / Math.sqrt(len2) * zoom;
       if (perpPx > GUIDE_T.capturePx + 1e-6) continue;
+      if (lineCand && !(perpPx < lineCand.perpPx - 1e-6 || (Math.abs(perpPx - lineCand.perpPx) <= 1e-6 && i > lineCand.segment))) continue;
       const t = clamp(rawT, 0, 1);
-      const projBase = { x: A.x + t * dx, y: A.y + t * dy };
-      const idx = order.has(g.id) ? order.get(g.id) : -1;
-      if (best && !(perpPx < best.perpPx - 1e-6 || (Math.abs(perpPx - best.perpPx) <= 1e-6 && idx > best.order))) continue;
-      const projNorm = { x: projBase.x / W, y: projBase.y / H };
-      const leg = guidePathTowardTarget(g, i, projNorm, targetIndex);
-      best = {
-        guideId: g.id, order: idx, perpPx,
-        proj: projNorm,
-        farEnd: leg.farEnd,
-        path: leg.path,
-        target: targetIndex === 0 ? "A" : (targetIndex === n - 1 ? "B" : targetIndex),
-        targetIndex,
-        targetLabel: guideTargetLabelAt(n, targetIndex, false),
-        segment: i,
-        extra: leg.path.length > 0
-      };
+      lineCand = { projBase: { x: A.x + t * dx, y: A.y + t * dy }, perpPx, segment: i };
     }
+    // Marker hit at any waypoint (including non-target and interior bends):
+    // projection snaps to the waypoint itself so the committed path carries no
+    // duplicate point and no extra segment past it.
+    let wpCand = null;
+    for (let i = 0; i < n; i++) {
+      const dPx = Math.hypot(cx - pts[i].x, cy - pts[i].y) * zoom;
+      if (dPx <= markerRadiusPx + 1e-6 && (!wpCand || dPx < wpCand.dPx - 1e-6)) {
+        wpCand = { projBase: { x: pts[i].x, y: pts[i].y }, perpPx: Math.min(minPerpPx, dPx), segment: i };
+      }
+    }
+    const cand = wpCand || lineCand;
+    if (!cand) continue;
+    // Across guides the closest centerline wins; equal distance prefers the
+    // guide created last (same rule as s64).
+    const rankPx = cand.perpPx;
+    if (best && !(rankPx < best.perpPx - 1e-6 || (Math.abs(rankPx - best.perpPx) <= 1e-6 && idx > best.order))) continue;
+    const projNorm = { x: cand.projBase.x / W, y: cand.projBase.y / H };
+    const leg = guidePathTowardTarget(g, cand.segment, projNorm, targetIndex);
+    best = {
+      guideId: g.id, order: idx, perpPx: rankPx,
+      proj: projNorm,
+      farEnd: leg.farEnd,
+      path: leg.path,
+      target: targetIndex === 0 ? "A" : (targetIndex === n - 1 ? "B" : targetIndex),
+      targetIndex,
+      targetLabel: guideTargetLabelAt(n, targetIndex, false),
+      segment: cand.segment,
+      extra: leg.path.length > 0
+    };
   }
   // Reaching a different guide starts that guide's own destination: forget an
   // override that belonged to the previous guide (returning later starts fresh).
@@ -5547,7 +5594,8 @@ function resolveFreePoint(cursor, prev, e) {
 // `e` may be the original pointer event or a {pointerType, shiftKey} snapshot.
 function resolveWireAt(cursor, prev, e) {
   if (prev) {
-    const cap = findGuideCapture(cursor, prev);
+    const ptype = e && typeof e === "object" ? e.pointerType : null;
+    const cap = findGuideCapture(cursor, prev, ptype);
     if (cap) return { pt: { x: cap.proj.x, y: cap.proj.y }, armed: cap, hub: null };
   }
   return resolveFreePoint(cursor, prev, e);
@@ -6259,6 +6307,7 @@ function placeRiser(pt) {
     ? typed
     : (Number(state.riserMeters) || 3), 0.1, 999);
   state.riserMeters = meters;
+  saveRiserMemo(meters);
   state.riserDir = state.riserDir === "↓" ? "↓" : "↑";
   pushUndo();
   state.project.items.push({
@@ -6329,9 +6378,23 @@ function countTagAnchor(item) {
   const text = (item.qty || 1) > 1 ? `×${item.qty}` : "";
   return { cx: item.x * state.baseW, cy: item.y * state.baseH - r - 3, text };
 }
-function riserTagAnchor(item) {
+function riserTagAnchor(item, ctx) {
+  // US-69: the longer "method + length" label sits above the circle as before,
+  // clamped inside the same 4 px page margin wire tags use so a riser near an
+  // edge cannot push its text off the sheet. tagOffset is applied later by
+  // drawMovableTag/tagHitAnchor exactly like every other tag.
+  const W = state.baseW || 1, H = state.baseH || 1;
   const r = markerRadius(item);
-  return { cx: item.x * state.baseW, cy: item.y * state.baseH - r - 3, text: wireMethodLabel(item) };
+  const text = wireMethodLabel(item);
+  const mctx = ctx || hitCanvasCtx();
+  const m = tagMetrics(mctx, 0, 0, text);
+  const w = m.w, size = m.size;
+  let cx = item.x * W;
+  let cy = item.y * H - r - 3;
+  if (W < w + 8) cx = W / 2;
+  else cx = clamp(cx, 4 + w / 2, W - 4 - w / 2);
+  cy = clamp(cy, 4 + size, H - 4);
+  return { cx, cy, text };
 }
 // US-65: does segment a→b touch/intersect the axis-aligned rectangle r?
 // Liang-Barsky clipping with inclusive edges so a leg grazing the 2 px
@@ -7214,6 +7277,7 @@ function syncRiserUI() {
 /** ตั้งระยะแนวดิ่งแล้วอัปเดตแผง (ใช้ทั้งช่องเลขและ debug) */
 function setRiserMeters(m) {
   state.riserMeters = clamp(Number(m) || 3, 0.1, 999);
+  saveRiserMemo(state.riserMeters);
   const input = $("quickVerticalPresetInput");
   if (input && document.activeElement !== input) input.value = String(state.riserMeters);
   syncRiserUI();
@@ -7228,6 +7292,43 @@ function setRiserMeters(m) {
 const RISER_DRAG_PX_PER_M = 100;
 // The documented starting values for a vertical step (see the panel label).
 const RISER_DEFAULT_METERS = 3;
+// US-67: remember the last vertical distance the user actually set. Stored as
+// a plain number string in localStorage under this key. Valid range is
+// 0.1–999 inclusive (R3: anything above 999, even 999.9, is out of range and
+// falls back to 3.0 silently). A memory copy keeps the in-page session usable
+// if storage itself is blocked.
+const RISER_MEMO_KEY = "hiroisho_riser_meters";
+let riserMemoCache = null;
+function parseRiserMemoValue(raw) {
+  if (raw == null) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0.1 || n > 999) return null;
+  return n;
+}
+function loadRiserMemo() {
+  try {
+    const raw = window.localStorage.getItem(RISER_MEMO_KEY);
+    const v = parseRiserMemoValue(raw);
+    if (v != null) { riserMemoCache = v; return v; }
+    return RISER_DEFAULT_METERS;
+  } catch (_) {
+    return riserMemoCache != null ? riserMemoCache : RISER_DEFAULT_METERS;
+  }
+}
+function saveRiserMemo(m) {
+  const n = Number(m);
+  if (!Number.isFinite(n) || n < 0.1 || n > 999) return false;
+  riserMemoCache = n;
+  try { window.localStorage.setItem(RISER_MEMO_KEY, String(n)); } catch (_) {}
+  return true;
+}
+// Apply the remembered distance to the live panel state (boot / enter riser).
+function applyRiserMemo() {
+  state.riserMeters = loadRiserMemo();
+  return state.riserMeters;
+}
 function beginRiserPlace(pt, e) {
   placeRiser(pt);
   const item = state.project.items[state.project.items.length - 1];
@@ -7254,6 +7355,7 @@ function updateRiserDrag(e) {
   const next = clamp(d.baseMeters + dy / RISER_DRAG_PX_PER_M, 0.1, 999);
   item.meters = Math.round(next * 10) / 10;
   state.riserMeters = item.meters;
+  saveRiserMemo(item.meters);
   const input = $("quickVerticalPresetInput");
   if (input) input.value = String(item.meters);
   syncRiserUI();
@@ -7263,7 +7365,10 @@ function updateRiserDrag(e) {
 function endRiserDrag() {
   const d = state.riserDrag;
   state.riserDrag = null;
-  if (d?.moved) afterChange();
+  if (d?.moved) {
+    saveRiserMemo(state.riserMeters);
+    afterChange();
+  }
   return d;
 }
 
@@ -7290,20 +7395,23 @@ function hideWireTouchBar() {
 }
 
 /** ตั้งทิศแนวดิ่งแล้วอัปเดตหน้าตาแผงทันที */
-/** US-34: ค่าเริ่มต้นของแนวดิ่ง (↑ / 3 m) ใช้เมื่อออกจากโหมด riser */
+/** US-34 + US-67: leaving riser mode resets direction to ↑ and shows the
+ * remembered vertical distance again, not a hard-coded 3.0 m. */
 function resetRiserDefaults() {
   state.riserDir = "↑";
-  state.riserMeters = RISER_DEFAULT_METERS;
+  state.riserMeters = loadRiserMemo();
   const input = $("quickVerticalPresetInput");
-  if (input) input.value = String(RISER_DEFAULT_METERS);
+  const shown = state.riserMeters ?? RISER_DEFAULT_METERS;
+  if (input) input.value = String(shown);
   const hint = $("riserLengthHint");
-  if (hint) hint.textContent = `ระยะ ${formatMeters(RISER_DEFAULT_METERS)}m ดิ่งขึ้น`;
+  if (hint) hint.textContent = `ระยะ ${formatMeters(shown)}m ดิ่งขึ้น`;
   if (typeof syncRiserUI === "function") syncRiserUI();
 }
 
 function setRiserDir(dir) {
   state.riserDir = dir === "↓" ? "↓" : "↑";
-  state.riserMeters = clamp(Number($("quickVerticalPresetInput")?.value) || state.riserMeters || 3, 0.1, 999);
+  const typed = parseRiserMemoValue($("quickVerticalPresetInput")?.value);
+  state.riserMeters = clamp(typed != null ? typed : (Number($("quickVerticalPresetInput")?.value) || state.riserMeters || 3), 0.1, 999);
   syncRiserUI();
   drawOverlay();
 }
@@ -7320,6 +7428,7 @@ function finishThenRiser(dir) {
   else { state.draft = null; drawOverlay(); }
   state.riserDir = dir === "↓" ? "↓" : "↑";
   state.riserMeters = clamp(Number($("quickVerticalPresetInput")?.value) || 3, 0.1, 999);
+  saveRiserMemo(state.riserMeters);
   if (end) placeRiser({ x: end.x, y: end.y });
   setTool("riser");
   // setTool hides the floating bar; the vertical panel is the follow-up UI.
@@ -7397,6 +7506,9 @@ function setTool(tool) {
   // its last number. Reset both to the documented defaults (↑ / 3 m) so the
   // next riser starts clean.
   if (prevTool === "riser" && tool !== "riser") resetRiserDefaults();
+  // US-67: entering the riser tool always shows the last remembered distance
+  // (0.1–999 m); leaving keeps it too instead of forcing 3.0 m again.
+  if (tool === "riser") applyRiserMemo();
   document.querySelectorAll(".tool-btn").forEach(b => {
     const active = b.dataset.tool === tool;
     b.className = `tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${active ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`;
@@ -7965,10 +8077,14 @@ function handlePenTap(pt, e) {
     return;
   }
   if (state.tool === "wire" || state.tool === "rack") {
-    // US-64: a tap on a destination marker changes only the draft's target.
-    if (state.tool === "wire" && state.draft && state.draft.type === "wire") {
-      const markerHit = guideTargetMarkerAt(pt, e?.pointerType || "pen");
-      if (markerHit) { setWireTargetPick(markerHit.index); return; }
+    // US-68: with an open wire draft, a pen tap anywhere on a visible guide
+    // (including any waypoint marker) enters at the projection and completes
+    // toward the guide's stored destination — it never retargets.
+    if (state.tool === "wire" && state.draft && state.draft.type === "wire" &&
+        Array.isArray(state.draft.points) && state.draft.points.length >= 1 && insidePage(pt)) {
+      const prevPt = state.draft.points[state.draft.points.length - 1];
+      const res = resolveWireAt(pt, prevPt, e);
+      if (res.armed) { completeGuideWire(res.armed, state.draft.points.slice()); return; }
     }
     // US-40: a pen tap NEVER ends the run, however close it lands to the first
     // point or to a neighbouring vertex. Dense parallel runs and tight corners
@@ -8221,25 +8337,11 @@ function bindCanvas() {
       return;
     }
     if (state.tool === "wire" || state.tool === "rack") {
-      // US-64: destination markers win over guide capture while armed. A click
-      // changes only this draft's target; it never completes the wire or moves
-      // a guide point. This runs before the click-click / drag completion path.
-      if (state.tool === "wire" && state.draft && state.draft.type === "wire" &&
-          Array.isArray(state.draft.points) && state.draft.points.length >= 1) {
-        const markerHit = guideTargetMarkerAt(pt, e.pointerType);
-        if (markerHit) {
-          const mpt = { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) };
-          state.mouse = mpt;
-          state.mouseRaw = mpt;
-          state.mouseMeta = { pointerType: e.pointerType || "mouse", shiftKey: !!e.shiftKey };
-          setWireTargetPick(markerHit.index);
-          canvas.style.cursor = "";
-          return;
-        }
-      }
-      // US-58 + US-66: while a wire run is already open, a press whose RAW
-      // point touches a visible guide zone (click-click mode) completes the
-      // run at once. Guide capture has priority over Hub/magnet/Ortho.
+      // US-58 + US-66 + US-68: while a wire run is already open, a press on a
+      // visible guide — line zone or any waypoint marker — enters the guide at
+      // the projection and completes the run toward the stored destination at
+      // once. Marker hits no longer retarget the draft; changing the target
+      // stays on prev/next, Tab/Shift+Tab and the inspector.
       if (state.tool === "wire" && state.draft && state.draft.type === "wire" &&
           Array.isArray(state.draft.points) && state.draft.points.length >= 1 && insidePage(pt)) {
         const prevPt = state.draft.points[state.draft.points.length - 1];
@@ -9526,6 +9628,7 @@ function bindItemSpecEditor() {
     rm.dataset.specBound = "1";
     const commitMeters = () => {
       const v = clamp(Number(rm.value) || 0, 0.1, 999);
+      saveRiserMemo(v);
       applySpecChange((item) => { item.meters = v; }, "riserMeters", `ระยะแนวดิ่ง: ${formatMeters(v)} m`);
     };
     rm.addEventListener("change", commitMeters);
@@ -12969,10 +13072,21 @@ function bindUI() {
   $("btnWireSwitchToRiserDown")?.addEventListener("click", () => finishThenRiser("↓"));
   $("btnRiserDirUp")?.addEventListener("click", () => setRiserDir("↑"));
   $("btnRiserDirDown")?.addEventListener("click", () => setRiserDir("↓"));
-  $("quickVerticalPresetInput")?.addEventListener("input", () => {
-    state.riserMeters = clamp(Number($("quickVerticalPresetInput").value) || 3, 0.1, 999);
+  // US-67: typing a valid 0.1–999 m value updates state immediately and saves
+  // it as the remembered distance. Empty / non-numeric / out-of-range input
+  // keeps the old clamp behaviour for the live field but never overwrites the
+  // last valid remembered value.
+  const onQuickRiserInput = () => {
+    const el = $("quickVerticalPresetInput");
+    if (!el) return;
+    const raw = el.value;
+    const typedValid = parseRiserMemoValue(raw);
+    state.riserMeters = clamp(Number(raw) || 3, 0.1, 999);
+    if (typedValid != null) saveRiserMemo(typedValid);
     syncRiserUI();
-  });
+  };
+  $("quickVerticalPresetInput")?.addEventListener("input", onQuickRiserInput);
+  $("quickVerticalPresetInput")?.addEventListener("change", onQuickRiserInput);
   // US-38: wire thickness slider (new wires only, remembered across projects).
   $("inputWireWidthMm")?.addEventListener("input", (e) => setWireWidthMm(e.target.value));
   syncWireWidthUI();
@@ -12985,6 +13099,7 @@ function bindUI() {
     // US-34: the length box is the source of truth here, so a typed value
     // commits the same way a placed point does.
     state.riserMeters = clamp(Number($("quickVerticalPresetInput")?.value) || 3, 0.1, 999);
+    saveRiserMemo(state.riserMeters);
     if (state.draft?.points?.length) finishDraft();
     else if (state.mouse) placeRiser(state.mouse);
     else if (state.selectedId) {
@@ -13199,6 +13314,7 @@ async function boot() {
   // US-30 shell: move the tools into rail/shelf, restore tray state.
   bootShell();
   bindShellUI();
+  applyRiserMemo();
   setTool(state.tool);
 
   window.__hiroishoBooted = true;
@@ -13207,6 +13323,9 @@ async function boot() {
   // it possible to ask "what did the renderer actually draw?".
   window.__hiroishoDebug = {
     state,
+    // US-69: read-only text helper exposed for unit probes. Returns the exact
+    // wire/riser tag label string with no UI, data or formatting side effects.
+    wireMethodLabel,
     viewRegion,
     renderViewNow,
     applyTransformNow,
@@ -13320,7 +13439,8 @@ async function boot() {
     // acceptance runs so each rule can be measured without hand-clicking.
     riser: { get dir() { return state.riserDir; }, set dir(v) { setRiserDir(v); },
              get meters() { return state.riserMeters; }, set meters(v) { setRiserMeters(v); },
-             sync: syncRiserUI, place: placeRiser, finishThenRiser },
+             sync: syncRiserUI, place: placeRiser, finishThenRiser,
+             memo: { KEY: RISER_MEMO_KEY, load: loadRiserMemo, save: saveRiserMemo, apply: applyRiserMemo, parse: parseRiserMemoValue } },
     wireWidth: { get mm() { return state.wireWidthMm; }, set mm(v) { setWireWidthMm(v); },
                  pt: wireWidthPt, sync: syncWireWidthUI, LS_KEY: WIRE_WIDTH_LS_KEY },
     catalog: { sort: sortCatalog, categories: sortedCatalogCategories, compare: compareCatalogEntry,
@@ -13363,6 +13483,9 @@ async function boot() {
       };
     }
   };
+  // US-69: also expose the read-only label helper directly on window so unit
+  // probes can call window.wireMethodLabel(item) without touching app state.
+  window.wireMethodLabel = wireMethodLabel;
   if (window.lucide?.createIcons) window.lucide.createIcons();
 
   // default systems on fresh project modal
