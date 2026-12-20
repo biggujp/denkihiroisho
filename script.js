@@ -4081,7 +4081,6 @@ function drawMarkerItem(ctx, item, showSelection) {
     const p = toBase(item.x, item.y);
     const color = item.color || "#ef4444";
     const rr = markerRadius(item);
-    const rot = ((Number(item.rotation) || 0) * Math.PI) / 180;
     // US-70: hollow circle — stroke only, never fill the disc (old 35% tint is
     // gone) so the plan symbols underneath stay visible at every state and in
     // every export path. Radius, stroke colour/width stay s64a.
@@ -4090,26 +4089,6 @@ function drawMarkerItem(ctx, item, showSelection) {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2.5;
     ctx.stroke();
-    // The arrow turns with the marker, so a vertical run can point along the
-    // conduit instead of always straight up. R2: a thin white glyph outline
-    // keeps it readable over dark plan areas; it is an outline of the arrow
-    // only, not a fill of the circle.
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.rotate(rot);
-    ctx.font = "700 11px Inter, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const arrow = item.dir === "↓" ? "↓" : "↑";
-    ctx.lineJoin = "round";
-    ctx.miterLimit = 2;
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = "#FFFFFF";
-    ctx.strokeText(arrow, 0, 0);
-    ctx.fillStyle = "#000000";
-    ctx.fillText(arrow, 0, 0);
-    ctx.restore();
-    ctx.textAlign = "left";
     if (selected) {
       ctx.strokeStyle = "#facc15";
       ctx.setLineDash([3, 3]);
@@ -7347,10 +7326,10 @@ function updateRiserDrag(e) {
   if (!d) return false;
   const item = state.project.items.find(i => i.id === d.itemId);
   if (!item) { state.riserDrag = null; return false; }
-  const dy = d.startY - e.clientY;
+  const dy = e.clientY - d.startY;
   if (Math.abs(dy) < 3 && !d.moved) return true;
   d.moved = true;
-  // Dragging up means longer, which is what the ↑ hint suggests.
+  // Free movement in any direction.
   const next = clamp(d.baseMeters + dy / RISER_DRAG_PX_PER_M, 0.1, 999);
   item.meters = Math.round(next * 10) / 10;
   state.riserMeters = item.meters;
