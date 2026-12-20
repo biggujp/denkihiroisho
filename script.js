@@ -6369,6 +6369,9 @@ function riserTagAnchor(item, ctx) {
   const w = m.w, size = m.size;
   let cx = item.x * W;
   let cy = item.y * H + r + 3;
+  // Move tag based on direction: down-left for down, up-right for up
+  if (item.dir === "↓") { cx -= 4; cy += 4; }
+  else if (item.dir === "↑") { cx += 4; cy -= 4; }
   if (W < w + 8) cx = W / 2;
   else cx = clamp(cx, 4 + w / 2, W - 4 - w / 2);
   cy = clamp(cy, 4 + size, H - 4);
