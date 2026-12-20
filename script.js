@@ -3720,7 +3720,6 @@ function drawRiserHub(ctx, hub, reg, list) {
   ctx.font = `700 ${Math.max(7, r * 1.5).toFixed(1)}px "Noto Sans JP", "M PLUS 1p", Inter, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(hub.dir === "↓" ? "↓" : "↑", p.x, p.y + 0.5);
   // Connected wires show as a short tick on the ring, not as extra circles.
   if (n > 0) {
     ctx.beginPath();
@@ -6390,7 +6389,7 @@ function riserTagAnchor(item, ctx) {
   const m = tagMetrics(mctx, 0, 0, text);
   const w = m.w, size = m.size;
   let cx = item.x * W;
-  let cy = item.y * H - r - 3;
+  let cy = item.y * H + r + 3;
   if (W < w + 8) cx = W / 2;
   else cx = clamp(cx, 4 + w / 2, W - 4 - w / 2);
   cy = clamp(cy, 4 + size, H - 4);
