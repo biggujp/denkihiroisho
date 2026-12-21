@@ -11832,8 +11832,13 @@ const SHEETS_HEADERS = {
   deletions: ["f", "k", "at"]
 };
 const SHEETS_PUSH_DEBOUNCE_MS = 900;
+// Two-way auto sync: edits push after the short debounce above; remote changes
+// are pulled on this interval while the Sheet is configured and the tab is
+// visible, idle and online. Both directions share masterSyncChain.
+const SHEETS_AUTO_PULL_INTERVAL_MS = 120000;
 const APPS_SCRIPT_TIMEOUT_MS = 20000;
 let masterPushTimer = null;
+let masterAutoPullTimer = null;
 let masterSyncChain = Promise.resolve();
 
 function sanitizeSheetId(raw) {
@@ -12160,6 +12165,11 @@ function applyRemoteMasterDb(remote) {
   return state.masterDb;
 }
 async function doPullMasterDb(opts = {}) {
+  // The auto pull may have waited in masterSyncChain behind a push or another
+  // pull. Re-check the skip conditions at the moment it runs so a background
+  // pull never replaces lists while the user is typing, and never jumps ahead
+  // of a pending (debounced) push.
+  if (opts.reason === "auto" && !canAutoPullMasterDb()) return false;
   if (!state.sheets.spreadsheetId) {
     if (!opts.silent) setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Google Sheet ID — ข้อมูลยังอยู่ในเครื่อง");
     return false;
@@ -12204,6 +12214,19 @@ function pullMasterDb(opts = {}) {
   const p = masterSyncChain.then(() => doPullMasterDb(opts), () => doPullMasterDb(opts));
   masterSyncChain = p.catch(() => false);
   return p;
+}
+function canAutoPullMasterDb() {
+  return sheetsReady() && !document.hidden && navigator.onLine !== false &&
+    !masterPushTimer && !isEditingMasterDbInput();
+}
+function autoPullMasterDb() {
+  // A skipped tick is simply retried on the next interval; nothing is lost.
+  if (!canAutoPullMasterDb()) return Promise.resolve(false);
+  return pullMasterDb({ reason: "auto", silent: true });
+}
+function startMasterDbAutoPull() {
+  if (masterAutoPullTimer) return;
+  masterAutoPullTimer = setInterval(() => { autoPullMasterDb().catch(() => {}); }, SHEETS_AUTO_PULL_INTERVAL_MS);
 }
 async function testSheetsConnection() {
   if (!state.sheets.spreadsheetId) { showToast("กรุณากรอก Google Sheet ID ก่อน", "warn"); return false; }
@@ -14683,6 +14706,7 @@ async function boot() {
   // Pull on boot only when an OAuth token is already available. Opening the app
   // never forces a Google login; localStorage remains fully usable offline.
   if (sheetsReady()) pullMasterDb({ reason: "boot", silent: true }).catch(() => {});
+  startMasterDbAutoPull();
   refreshProjectUI();
   setRackMode(state.rackMode);
   updateConduitVisibility();
@@ -14775,6 +14799,8 @@ async function boot() {
               rows: renderDbLists, rebuild: refreshMasterDbUI, list: (f) => [...(state.masterDb[f]||[])],
               sheets: { tabs: SHEETS_TABS, listFields: SHEETS_LIST_FIELDS, headers: SHEETS_HEADERS,
                         push: pushMasterDb, pull: pullMasterDb, schedule: scheduleMasterDbPush,
+                        autoPull: autoPullMasterDb, autoPullIntervalMs: SHEETS_AUTO_PULL_INTERVAL_MS,
+                        autoPullRunning: () => !!masterAutoPullTimer, canAutoPull: canAutoPullMasterDb,
                         test: testSheetsConnection, saveConfig: saveSheetsConfigFromUI,
                         config: () => ({ ...state.sheets }), status: () => state.sheets.statusText,
                         setConfig: (webAppUrl, spreadsheetId) => {
