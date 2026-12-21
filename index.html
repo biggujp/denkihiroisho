@@ -42,13 +42,13 @@
   <header id="appBar" class="min-h-12 bg-white border-b border-gray-800 px-2 py-1.5 flex flex-wrap items-center justify-between gap-1 shrink-0 z-30">
     <!-- Left: Sidebar Toggle, Logo & Project/System -->
     <div class="flex flex-wrap items-center gap-1.5 min-w-0 max-xl:order-1">
-      <div class="flex items-center gap-1.5 shrink-0 pr-1 mr-0.5 border-r border-gray-800" title="Hiroisho Pro — ระบบถอดแบบและนับจำนวนอุปกรณ์ไฟฟ้า PDF">
-        <svg class="w-7 h-7 drop-shadow-[0_2px_6px_rgba(245,158,11,0.35)]" viewBox="0 0 40 40" aria-hidden="true" onclick="event.stopPropagation(); $("btnOpenProjects")?.click();"><use href="#hiroLogo"></use></svg>
-        <div class="hidden lg:flex flex-col leading-none">
+      <button type="button" id="btnBrandHome" class="flex items-center gap-1.5 shrink-0 p-1 pr-1.5 mr-0.5 border-r border-gray-800 rounded-lg cursor-pointer select-none transition-colors hover:bg-amber-500/10 active:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70" title="กลับหน้าสร้างโครงการใหม่ / เปิดโครงการที่เซฟไว้" aria-label="กลับหน้าสร้างโครงการใหม่ และเปิดรายการโครงการที่เซฟไว้">
+        <svg class="w-7 h-7 shrink-0 drop-shadow-[0_2px_6px_rgba(245,158,11,0.35)]" viewBox="0 0 40 40" aria-hidden="true"><use href="#hiroLogo"></use></svg>
+        <span class="hidden lg:flex flex-col leading-none text-left">
           <span class="text-[12.5px] font-extrabold tracking-tight text-white">Hiroisho <span class="text-amber-400">Pro</span></span>
           <span class="text-[8.5px] font-semibold tracking-[0.14em] text-gray-500">拾い書 · PDF TAKEOFF</span>
-        </div>
-      </div>
+        </span>
+      </button>
       <button id="btnToggleLeftSidebar" class="p-1.5 rounded-lg bg-gray-100 hover:bg-gray-100 border border-gray-700 text-gray-700 shrink-0" title="พับ/เปิดแถบเครื่องมือซ้าย">
         <i data-lucide="panel-left" class="w-4 h-4"></i>
       </button>
@@ -2118,6 +2118,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261218s69"></script>
+  <script type="module" src="script.js?v=20261218s71"></script>
 </body>
 </html>

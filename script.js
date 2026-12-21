@@ -12179,7 +12179,16 @@ function bindUI() {
   $("btnToggleLeftSidebar")?.addEventListener("click", () => { setLeftRailCollapsed(!leftRailCollapsed()); syncShellForWidth(); });
   // US-30: the tray collapses to a 40px icon rail instead of hiding.
   $("btnToggleRightSidebar")?.addEventListener("click", () => { toggleTray(); syncShellForWidth(); });
-  $("btnOpenProjects")?.addEventListener("click", () => { renderSavedProjects(); openModal("modalProjects"); });
+  const openProjectHub = () => {
+    renderSavedProjects();
+    openModal("modalProjects");
+    // Always land on the top of the hub (create form first, saved lists below).
+    const hubScroller = $("modalProjects")?.querySelector(".overflow-y-auto");
+    if (hubScroller) hubScroller.scrollTop = 0;
+  };
+  $("btnOpenProjects")?.addEventListener("click", openProjectHub);
+  // Brand lockup (icon + wordmark) is the "home" button: back to the project hub.
+  $("btnBrandHome")?.addEventListener("click", openProjectHub);
   $("btnManageSystems")?.addEventListener("click", () => { renderManageSystems(); openModal("modalManageSystems"); });
   $("selectActiveSystem")?.addEventListener("change", (e) => {
     state.project.activeSystem = e.target.value;
