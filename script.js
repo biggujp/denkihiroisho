@@ -4072,7 +4072,7 @@ function drawMarkerItem(ctx, item, showSelection) {
   // from the sheet.
   if (item.type === "wire" || item.type === "rack") {
     const color = item.color || "#B91C1C";
-    if (shapeVisible(item)) drawPolyLine(ctx, item.points, c, item);
+    if (shapeVisible(item)) drawPolyLine(ctx, item.points, color, item);
     drawPolyTag(ctx, item);
   }
   // The vertical point used to sit inside the wire-tag guard, so hiding wire
