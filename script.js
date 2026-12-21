@@ -53,7 +53,7 @@ function showToast(msg, type = "info", durationMs = 3800) {
     warn: "border-amber-500/60 text-amber-200",
     error: "border-rose-500/60 text-rose-200"
   };
-  el.className = `fixed top-14 right-4 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 border text-xs font-semibold text-white shadow-2xl ${colors[type] || colors.info}`;
+  el.className = `fixed top-14 right-4 z-[80] px-4 py-2.5 rounded-xl bg-gray-900 border text-xs font-semibold text-white shadow-2xl ${colors[type] || colors.info}`;
   el.textContent = msg;
   el.classList.remove("hidden");
   clearTimeout(toastTimer);
@@ -545,19 +545,19 @@ function renderMasterCatalogTable() {
   if (!body) return;
   sortCatalog();
   if (!state.masterDb.catalog.length) {
-    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-300">ยังไม่มีอุปกรณ์ในฐานข้อมูล</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-gray-300">ยังไม่มีอุปกรณ์ในฐานข้อมูล</td></tr>`;
     return;
   }
   body.innerHTML = state.masterDb.catalog.map(c => `
-    <tr class="hover:bg-slate-800/50">
+    <tr class="hover:bg-gray-800/50">
       <td class="py-1.5 px-2">${escapeHtml(c.category || "")}</td>
       <td class="py-1.5 px-2 text-white">${escapeHtml(c.name || "")}</td>
       <td class="py-1.5 px-2">${escapeHtml(c.spec1 || "")}</td>
       <td class="py-1.5 px-2">${escapeHtml(c.spec2 || "")}</td>
       <td class="py-1.5 px-2">${escapeHtml(c.spec3 || "")}</td>
       <td class="py-1.5 px-2 text-right whitespace-nowrap">
-        <button type="button" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300" data-cat-edit="${c.id}" title="แก้ไข">✏️</button>
-        <button type="button" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-rose-900/70 text-rose-300" data-cat-del="${c.id}" title="ลบ">🗑</button>
+        <button type="button" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-sky-300" data-cat-edit="${c.id}" title="แก้ไข">✏️</button>
+        <button type="button" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-rose-900/70 text-rose-300" data-cat-del="${c.id}" title="ลบ">🗑</button>
       </td>
     </tr>`).join("");
   body.querySelectorAll("[data-cat-edit]").forEach(btn => {
@@ -765,18 +765,18 @@ function askRetroApply(field, oldValue, newValue, usedBy) {
   const n = usedBy.length;
   return new Promise(resolve => {
     const host = document.createElement("div");
-    host.className = "fixed inset-0 z-[80] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4";
+    host.className = "fixed inset-0 z-[80] bg-gray-950/85 backdrop-blur-sm flex items-center justify-center p-4";
     host.innerHTML = `
-      <div class="bg-slate-900 border border-violet-500/60 rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-slate-200">
+      <div class="bg-gray-900 border border-violet-500/60 rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-gray-200">
         <h3 class="text-sm font-bold text-violet-300">ค่า "${escapeHtml(oldValue)}" ถูกใช้ใน ${n} เส้น</h3>
-        <p class="text-xs leading-relaxed text-slate-300">
+        <p class="text-xs leading-relaxed text-gray-300">
           ต้องการอัปเดตเส้นที่วาดไว้แล้วให้เป็น "<span class="text-violet-300 font-bold">${escapeHtml(newValue)}</span>" ด้วยหรือไม่<br>
-          <span class="text-slate-400">ระยะเมตร (実測長 / 立上り) จะไม่เปลี่ยน</span>
+          <span class="text-gray-400">ระยะเมตร (実測長 / 立上り) จะไม่เปลี่ยน</span>
         </p>
         <div class="flex flex-col gap-1.5 pt-1">
           <button type="button" data-act="all" class="px-3 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold">อัปเดตเส้นทั้งหมด (${n})</button>
-          <button type="button" data-act="list" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">แก้เฉพาะรายการ</button>
-          <button type="button" data-act="cancel" class="px-3 py-2 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-400 text-xs">ยกเลิก</button>
+          <button type="button" data-act="list" class="px-3 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium">แก้เฉพาะรายการ</button>
+          <button type="button" data-act="cancel" class="px-3 py-2 rounded-lg bg-gray-950 hover:bg-gray-800 text-gray-400 text-xs">ยกเลิก</button>
         </div>
       </div>`;
     document.body.appendChild(host);
@@ -792,17 +792,17 @@ function askDeleteInUse(field, value, usedBy) {
   const n = usedBy.length;
   return new Promise(resolve => {
     const host = document.createElement("div");
-    host.className = "fixed inset-0 z-[80] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4";
+    host.className = "fixed inset-0 z-[80] bg-gray-950/85 backdrop-blur-sm flex items-center justify-center p-4";
     host.innerHTML = `
-      <div class="bg-slate-900 border border-rose-500/60 rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-slate-200">
+      <div class="bg-gray-900 border border-rose-500/60 rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-gray-200">
         <h3 class="text-sm font-bold text-rose-300">ลบ "${escapeHtml(value)}" หรือไม่</h3>
-        <p class="text-xs leading-relaxed text-slate-300">
+        <p class="text-xs leading-relaxed text-gray-300">
           ค่านี้ยังถูกใช้ใน <span class="text-rose-300 font-bold">${n} เส้น</span>
           เส้นที่วาดไว้จะยังคงข้อความเดิมไว้ (ไม่ถูกลบ) และช่องเลือกในแผงเดินสายจะไม่ว่าง
         </p>
         <div class="flex flex-col gap-1.5 pt-1">
           <button type="button" data-act="del" class="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">ลบรายการออกจากฐานข้อมูล</button>
-          <button type="button" data-act="cancel" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">ยกเลิก</button>
+          <button type="button" data-act="cancel" class="px-3 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs">ยกเลิก</button>
         </div>
       </div>`;
     document.body.appendChild(host);
@@ -926,21 +926,21 @@ function rowHtml(field, value) {
   // Row height is fixed at 32px in both states so swapping into edit mode never
   // makes the list jump. Buttons are 28×28 so they are a real finger target.
   if (editing) {
-    return `<div class="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 border border-violet-500 min-h-[32px]" data-db-row data-db-field="${field}" data-db-value-row="${escapeHtml(value)}">
+    return `<div class="flex items-center gap-1 px-2 py-0.5 rounded bg-gray-800 border border-violet-500 min-h-[32px]" data-db-row data-db-field="${field}" data-db-value-row="${escapeHtml(value)}">
       <input type="text" data-inline-input value="${escapeHtml(value)}" data-inline-box
         style="height:30px;font-size:16px;line-height:1.15"
-        class="min-w-0 flex-1 px-1.5 rounded bg-slate-950 border border-slate-600 text-slate-100 font-gothic" />
+        class="min-w-0 flex-1 px-1.5 rounded bg-gray-950 border border-gray-600 text-gray-100 font-gothic" />
       <button type="button" data-inline-ok title="บันทึก (Enter)"
         class="shrink-0 w-7 h-7 flex items-center justify-center rounded bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold">✓</button>
       <button type="button" data-inline-cancel title="ยกเลิก (Esc)"
-        class="shrink-0 w-7 h-7 flex items-center justify-center rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-bold">✕</button>
+        class="shrink-0 w-7 h-7 flex items-center justify-center rounded bg-gray-700 hover:bg-gray-600 text-gray-200 text-sm font-bold">✕</button>
     </div>`;
   }
-  return `<div class="flex items-center justify-between gap-1 px-2 py-0.5 rounded bg-slate-900 border border-slate-800 min-h-[32px]" data-db-row data-db-field="${field}" data-db-value-row="${escapeHtml(value)}">
-    <span class="truncate text-slate-200">${escapeHtml(value)}</span>
+  return `<div class="flex items-center justify-between gap-1 px-2 py-0.5 rounded bg-gray-900 border border-gray-800 min-h-[32px]" data-db-row data-db-field="${field}" data-db-value-row="${escapeHtml(value)}">
+    <span class="truncate text-gray-200">${escapeHtml(value)}</span>
     <span class="flex items-center gap-1 shrink-0">
-      <button type="button" class="w-7 h-7 flex items-center justify-center rounded hover:bg-slate-700 text-sky-400 hover:text-sky-300 text-sm" data-db-edit="${field}" data-db-value="${escapeHtml(value)}" title="แก้ไขในแถว">✏️</button>
-      <button type="button" class="w-7 h-7 flex items-center justify-center rounded hover:bg-slate-700 text-rose-400 hover:text-rose-300 text-sm" data-db-del="${field}" data-db-value="${escapeHtml(value)}" title="ลบ">✕</button>
+      <button type="button" class="w-7 h-7 flex items-center justify-center rounded hover:bg-gray-700 text-sky-400 hover:text-sky-300 text-sm" data-db-edit="${field}" data-db-value="${escapeHtml(value)}" title="แก้ไขในแถว">✏️</button>
+      <button type="button" class="w-7 h-7 flex items-center justify-center rounded hover:bg-gray-700 text-rose-400 hover:text-rose-300 text-sm" data-db-del="${field}" data-db-value="${escapeHtml(value)}" title="ลบ">✕</button>
     </span>
   </div>`;
 }
@@ -971,7 +971,7 @@ function renderDbLists() {
     const values = state.masterDb[field] || [];
     el.innerHTML = values.length
       ? values.map(v => rowHtml(field, v)).join("")
-      : `<div class="text-[11px] text-slate-400 italic px-1">ยังไม่มีข้อมูล</div>`;
+      : `<div class="text-[11px] text-gray-400 italic px-1">ยังไม่มีข้อมูล</div>`;
     el.querySelectorAll("[data-db-edit]").forEach(btn => {
       btn.addEventListener("click", () => startInlineEdit(field, btn.dataset.dbValue));
     });
@@ -1243,11 +1243,11 @@ function renderAreaLists() {
     const el = $(id);
     if (!el) return;
     el.innerHTML = values.length
-      ? values.map(v => `<div class="flex items-center justify-between gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-800">
-          <span class="truncate text-slate-200">${escapeHtml(v)}</span>
+      ? values.map(v => `<div class="flex items-center justify-between gap-1 px-2 py-1 rounded bg-gray-900 border border-gray-800">
+          <span class="truncate text-gray-200">${escapeHtml(v)}</span>
           <button type="button" class="shrink-0 text-rose-400 hover:text-rose-300" data-area-del="${field}" data-area-value="${escapeHtml(v)}">✕</button>
         </div>`).join("")
-      : `<div class="text-[10px] text-slate-400 italic">${placeholder}</div>`;
+      : `<div class="text-[10px] text-gray-400 italic">${placeholder}</div>`;
     el.querySelectorAll("[data-area-del]").forEach(btn => {
       btn.addEventListener("click", () => removeAreaValue(field, btn.dataset.areaValue));
     });
@@ -1277,8 +1277,8 @@ function renderManageSystems() {
   const el = $("manageSystemsList");
   if (!el) return;
   el.innerHTML = state.project.systems.map(s => `
-    <div class="flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800">
-      <span class="text-xs text-slate-200">${escapeHtml(s)}</span>
+    <div class="flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg bg-gray-950 border border-gray-800">
+      <span class="text-xs text-gray-200">${escapeHtml(s)}</span>
       <button type="button" class="text-rose-400 hover:text-rose-300 text-xs" data-sys-del="${escapeHtml(s)}" ${state.project.systems.length <= 1 ? "disabled" : ""}>ลบ</button>
     </div>`).join("");
   el.querySelectorAll("[data-sys-del]").forEach(btn => {
@@ -1306,16 +1306,16 @@ function renderSavedProjects() {
   if (!body) return;
   const list = readJSON("hiroisho_saved_projects", []);
   if (!list.length) {
-    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">ยังไม่มีโครงการที่บันทึกไว้</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-gray-400">ยังไม่มีโครงการที่บันทึกไว้</td></tr>`;
     return;
   }
   body.innerHTML = list.map(p => `
-    <tr class="hover:bg-slate-800/40">
+    <tr class="hover:bg-gray-800/40">
       <td class="py-2 px-3 text-white font-semibold">${escapeHtml(p.name)}</td>
       <td class="py-2 px-3 text-center">${p.password ? "🔒" : "—"}</td>
-      <td class="py-2 px-3 text-slate-400">${escapeHtml((p.systems || []).join(", "))}</td>
+      <td class="py-2 px-3 text-gray-400">${escapeHtml((p.systems || []).join(", "))}</td>
       <td class="py-2 px-3 text-center font-mono">${p.pdfCount || 0}</td>
-      <td class="py-2 px-3 text-slate-400">${new Date(p.updatedAt || 0).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })}</td>
+      <td class="py-2 px-3 text-gray-400">${new Date(p.updatedAt || 0).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })}</td>
       <td class="py-2 px-3 text-right whitespace-nowrap">
         <button type="button" class="px-2 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1" data-proj-open="${p.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button>
         <button type="button" class="px-2 py-1 rounded bg-rose-600/70 hover:bg-rose-500 text-white inline-flex items-center gap-1" data-proj-del="${p.id}" title="ลบโครงการ"><i data-lucide="trash-2" class="w-3 h-3"></i>ลบ</button>
@@ -4373,8 +4373,8 @@ function syncHubPanel() {
   if (snapEl && document.activeElement !== snapEl) snapEl.value = String(hubSnapPx());
   const up = $("btnHubDirUp"), down = $("btnHubDirDown");
   const dir = state.hubDir === "↓" ? "↓" : "↑";
-  if (up) up.className = `flex-1 px-2 py-1 rounded-lg font-bold text-xs ${dir === "↑" ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700 text-slate-300"}`;
-  if (down) down.className = `flex-1 px-2 py-1 rounded-lg font-bold text-xs ${dir === "↓" ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700 text-slate-300"}`;
+  if (up) up.className = `flex-1 px-2 py-1 rounded-lg font-bold text-xs ${dir === "↑" ? "bg-violet-600 text-white" : "bg-gray-800 hover:bg-gray-700 text-gray-300"}`;
+  if (down) down.className = `flex-1 px-2 py-1 rounded-lg font-bold text-xs ${dir === "↓" ? "bg-violet-600 text-white" : "bg-gray-800 hover:bg-gray-700 text-gray-300"}`;
   const hubs = hubPanelItems();
   let wires = 0;
   for (const h of hubs) wires += hubWireCount(h);
@@ -4383,13 +4383,13 @@ function syncHubPanel() {
   const list = $("hubList");
   if (list) {
     if (!hubs.length) {
-      list.innerHTML = `<div class="text-slate-500 italic px-1">ยังไม่มีฮับ — เลือกเครื่องมือฮับแล้วแตะบนแบบ</div>`;
+      list.innerHTML = `<div class="text-gray-500 italic px-1">ยังไม่มีฮับ — เลือกเครื่องมือฮับแล้วแตะบนแบบ</div>`;
     } else {
       list.innerHTML = hubs.map((h, i) => {
         const n = hubWireCount(h);
-        return `<div class="flex items-center justify-between gap-1 px-1.5 py-1 rounded bg-slate-900/80 border border-slate-800">
+        return `<div class="flex items-center justify-between gap-1 px-1.5 py-1 rounded bg-gray-900/80 border border-gray-800">
           <span class="text-violet-300 font-mono">#${i + 1} · ${formatMeters(hubMetersOf(h))}m ${h.dir === "↓" ? "↓" : "↑"}</span>
-          <span class="text-slate-400 font-gothic">${n > 1 ? `x${n}` : n === 1 ? "1 เส้น" : "ยังไม่มีสาย"}</span>
+          <span class="text-gray-400 font-gothic">${n > 1 ? `x${n}` : n === 1 ? "1 เส้น" : "ยังไม่มีสาย"}</span>
         </div>`;
       }).join("");
     }
@@ -6951,13 +6951,13 @@ function syncPenHudState() {
   const boost = $("btnPenZoomBoost");
   if (boost) {
     const z = window.__penZoomBoost || 1.6;
-    boost.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${z > 2 ? "bg-cyan-500 text-slate-950" : "bg-slate-800 text-slate-200"}`;
+    boost.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${z > 2 ? "bg-cyan-500 text-gray-950" : "bg-gray-800 text-gray-200"}`;
     boost.textContent = `ซูม x${z}`;
   }
   const mag = $("btnPenMagnet");
   if (mag) {
     const on = penMagnetEnabled();
-    mag.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${on ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-slate-200"}`;
+    mag.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${on ? "bg-emerald-500 text-gray-950" : "bg-gray-800 text-gray-200"}`;
     const chk = $("chkPenSnap");
     if (chk) chk.checked = on;
   }
@@ -7241,7 +7241,7 @@ function syncRiserUI() {
     if (!b) continue;
     b.className = `px-2 py-1.5 rounded-lg text-white text-[11px] font-bold flex items-center justify-center gap-1 ${active
       ? "bg-sky-600 ring-2 ring-sky-300/70"
-      : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`;
+      : "bg-gray-800 text-gray-300 hover:bg-gray-700"}`;
     b.setAttribute("aria-pressed", active ? "true" : "false");
   }
   const input = $("quickVerticalPresetInput");
@@ -7491,11 +7491,11 @@ function setTool(tool) {
   if (tool === "riser") applyRiserMemo();
   document.querySelectorAll(".tool-btn").forEach(b => {
     const active = b.dataset.tool === tool;
-    b.className = `tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${active ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`;
+    b.className = `tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${active ? "bg-amber-500 text-gray-950" : "text-gray-300 hover:bg-gray-800"}`;
   });
   document.querySelectorAll("[data-pen-tool]").forEach(b => {
     const active = b.dataset.penTool === tool;
-    b.className = `px-2 py-1 rounded-lg font-semibold ${active ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-200"}`;
+    b.className = `px-2 py-1 rounded-lg font-semibold ${active ? "bg-amber-500 text-gray-950" : "bg-gray-800 text-gray-200"}`;
   });
   $("panelCountSettings")?.classList.toggle("hidden", tool !== "count");
   $("panelHubSettings")?.classList.toggle("hidden", tool !== "hub");
@@ -7557,7 +7557,7 @@ function syncAnnotPanelToSelection() {
   const fields = $("annotSelectedFields");
   const styleFields = $("annotStyleFields");
   if (!sel) {
-    if (badge) { badge.textContent = "ยังไม่ได้เลือก — ค่านี้ใช้กับชิ้นใหม่"; badge.className = "text-[10px] text-slate-500"; }
+    if (badge) { badge.textContent = "ยังไม่ได้เลือก — ค่านี้ใช้กับชิ้นใหม่"; badge.className = "text-[10px] text-gray-500"; }
     if (fields) fields.classList.add("hidden");
     if (styleFields) styleFields.classList.remove("hidden");
     syncAnnotSettingsInputs();
@@ -7664,7 +7664,7 @@ function closeInlineEditor(keepStep) {
 function syncAnnotToolButtons() {
   document.querySelectorAll("[data-annot-tool]").forEach(b => {
     const active = b.dataset.annotTool === state.tool;
-    b.className = `px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${active ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`;
+    b.className = `px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${active ? "bg-amber-500 text-gray-950" : "text-gray-300 hover:bg-gray-800"}`;
   });
   const panel = $("panelAnnotSettings");
   if (panel) panel.classList.toggle("hidden", !isAnnotTool());
@@ -7698,7 +7698,7 @@ function renderAnnotList() {
     stamp: ["stamp", "ตราประทับ"]
   };
   if (!list.length) {
-    body.innerHTML = `<div class="text-slate-500 py-2 text-center">ยังไม่มีหมายเหตุในหน้านี้</div>`;
+    body.innerHTML = `<div class="text-gray-500 py-2 text-center">ยังไม่มีหมายเหตุในหน้านี้</div>`;
     return;
   }
   body.innerHTML = list.map(a => {
@@ -7707,10 +7707,10 @@ function renderAnnotList() {
       : a.type === "stamp" ? escapeHtml(STAMP_KINDS[a.stampKind]?.label || "ตรา")
       : `${Math.round((a.w || 0) * 100)}×${Math.round((a.h || 0) * 100)}%`;
     const sel = a.id === state.selectedAnnotId;
-    return `<div class="annot-row flex items-center gap-2 px-2 py-1 rounded cursor-pointer ${sel ? "bg-amber-500/20 text-amber-200" : "hover:bg-slate-800 text-slate-300"}" data-annot-row="${a.id}">
+    return `<div class="annot-row flex items-center gap-2 px-2 py-1 rounded cursor-pointer ${sel ? "bg-amber-500/20 text-amber-200" : "hover:bg-gray-800 text-gray-300"}" data-annot-row="${a.id}">
       <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(a.color || "#ef4444")}"></span>
       <span class="font-semibold shrink-0">${name}</span>
-      <span class="truncate text-slate-400 flex-1">${detail}</span>
+      <span class="truncate text-gray-400 flex-1">${detail}</span>
       <button class="px-1 text-rose-300 hover:text-rose-200 shrink-0" data-annot-del="${a.id}" title="ลบ">×</button>
     </div>`;
   }).join("");
@@ -9076,9 +9076,9 @@ function refreshPageItemsList() {
   if (typeof syncTrayBadges === "function") syncTrayBadges();
   if (!items.length) {
     // US-35: the tray background is themed, but these rows paint their own dark
-    // slate panel (bg-slate-900/70). Text therefore may NOT inherit the tray's
+    // slate panel (bg-gray-900/70). Text therefore may NOT inherit the tray's
     // dark --ws-text (#1f2937): that measured 2.21:1. Rows carry light text.
-    list.innerHTML = `<div class="text-center text-slate-500 py-6 text-[11px]">ยังไม่มีรายการถอดแบบในหน้านี้</div>`;
+    list.innerHTML = `<div class="text-center text-gray-500 py-6 text-[11px]">ยังไม่มีรายการถอดแบบในหน้านี้</div>`;
     updateCheckedUI();
     return;
   }
@@ -9092,18 +9092,18 @@ function refreshPageItemsList() {
         : item.type === "riser"
           ? `${item.side} · ${item.dir} ${formatMeters(item.meters)} m`
           : `${item.spec} ×${item.count} · ${formatMeters(item.meters)} m`;
-    // US-35: bg-slate-900/70 is not remapped by the tray's light theme, so it
+    // US-35: bg-gray-900/70 is not remapped by the tray's light theme, so it
     // stayed dark under dark text (2.21:1). --ws-panel-bg keeps the row on the
     // same surface the rest of the tray uses, where the text colour matches.
-    return `<div class="page-item-row rounded-lg border ${selected ? "border-amber-500/70 bg-amber-500/10" : "border-slate-800 bg-slate-900/70"} p-1.5 flex items-start gap-1.5 cursor-pointer" data-item-row="${item.id}">
-      <input type="checkbox" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-amber-500 focus:ring-0" data-item-check="${item.id}" ${state.checkedItemIds?.has(item.id) ? "checked" : ""} />
+    return `<div class="page-item-row rounded-lg border ${selected ? "border-amber-500/70 bg-amber-500/10" : "border-gray-800 bg-gray-900/70"} p-1.5 flex items-start gap-1.5 cursor-pointer" data-item-row="${item.id}">
+      <input type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-amber-500 focus:ring-0" data-item-check="${item.id}" ${state.checkedItemIds?.has(item.id) ? "checked" : ""} />
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1">
           <span>${icon[item.type] || ""}</span>
-          <span class="font-bold truncate ${selected ? "text-amber-100" : "text-slate-100"}">${escapeHtml(itemLabel(item))}</span>
+          <span class="font-bold truncate ${selected ? "text-amber-100" : "text-gray-100"}">${escapeHtml(itemLabel(item))}</span>
         </div>
-        <div class="text-[10px] text-slate-200 truncate">${escapeHtml(detail)}</div>
-        <div class="text-[9.5px] text-slate-300 truncate">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>
+        <div class="text-[10px] text-gray-200 truncate">${escapeHtml(detail)}</div>
+        <div class="text-[9.5px] text-gray-300 truncate">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>
       </div>
       <button type="button" class="shrink-0 text-rose-400 hover:text-rose-300 px-1" data-item-del="${item.id}" aria-label="ลบรายการนี้">✕</button>
     </div>`;
@@ -9195,16 +9195,16 @@ function updateInspector() {
     if (item.type === "count") {
       details.innerHTML = `<div class="font-bold text-amber-200">${escapeHtml(item.name)} ×${item.qty}</div>
         <div>${escapeHtml([item.category, item.spec1, item.spec2, item.spec3].filter(Boolean).join(" / "))}</div>
-        <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>`;
+        <div class="text-gray-400">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>`;
     } else if (item.type === "wire") {
       details.innerHTML = `<div class="font-bold text-sky-200">${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} ×${item.wireCount}</div>
         <div class="flex flex-wrap items-center gap-1"><span>${escapeHtml(item.side)} ${escapeHtml(item.circuit || "")} · ระยะ ${formatMeters(item.meters)} m</span>${hubChips}</div>
         <div>ท่อ: ${escapeHtml(item.conduitType || "-")} ×${item.conduitCount || 0} · ${escapeHtml(item.wiringMethod || "")}</div>
-        <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
+        <div class="text-gray-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
     } else if (item.type === "riser") {
       details.innerHTML = `<div class="font-bold text-sky-200">แนวดิ่ง ${item.dir} ${formatMeters(item.meters)} m</div>
         <div>${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} · ${escapeHtml(item.circuit || "")}</div>
-        <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
+        <div class="text-gray-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
     } else if (item.type === "guide") {
       // US-57/60/61: a guide is not a run. The inspector shows its name, total
       // length (plus angle only while straight, or segment/bend counts once
@@ -9250,7 +9250,7 @@ function updateInspector() {
       details.innerHTML = `<div class="font-bold text-orange-200">${escapeHtml(item.spec)} ×${item.count}</div>
         <div>${item.mode === "vertical" ? "แนวดิ่ง" : "แนวราบ"} · ${formatMeters(item.meters)} m</div>
         <div>ข้อต่อ: ${escapeHtml(item.fitting || "-")} ×${item.fittingQty || 0}</div>
-        <div class="text-slate-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
+        <div class="text-gray-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
     }
   }
   const countEditor = $("countMarkerEditor");
@@ -9440,18 +9440,18 @@ function renderSpecExtras(item) {
   if ($("specExtrasCount")) $("specExtrasCount").textContent = `${extras.length} เส้น`;
   list.innerHTML = extras.length
     ? extras.map((e, i) => `
-      <div class="rounded-lg bg-slate-950 border border-emerald-600/40 px-1.5 py-1 space-y-1" data-extra-card="${i}">
+      <div class="rounded-lg bg-gray-950 border border-emerald-600/40 px-1.5 py-1 space-y-1" data-extra-card="${i}">
         <div class="flex items-center justify-between">
           <span class="text-[9.5px] font-bold text-emerald-300">สายรอง #${i + 1}</span>
-          <button type="button" data-extra-remove="${i}" class="w-6 h-6 flex items-center justify-center rounded bg-slate-800 hover:bg-rose-600 text-rose-300 hover:text-white text-[11px] font-bold" title="ลบสายรองเส้นนี้">✕</button>
+          <button type="button" data-extra-remove="${i}" class="w-6 h-6 flex items-center justify-center rounded bg-gray-800 hover:bg-rose-600 text-rose-300 hover:text-white text-[11px] font-bold" title="ลบสายรองเส้นนี้">✕</button>
         </div>
         <div class="grid grid-cols-3 gap-1">
-          <select data-extra-field="wireType" data-extra-index="${i}" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white font-gothic">${specOptionsHtml(state.masterDb.wireTypes, e.wireType)}</select>
-          <select data-extra-field="wireSize" data-extra-index="${i}" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white font-gothic">${specOptionsHtml(state.masterDb.wireSizes, e.wireSize)}</select>
-          <input type="number" data-extra-field="wireCount" data-extra-index="${i}" min="1" max="99" step="1" value="${Math.max(1, Number(e.wireCount) || 1)}" class="min-w-0 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-white font-mono" />
+          <select data-extra-field="wireType" data-extra-index="${i}" class="min-w-0 bg-gray-900 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-gothic">${specOptionsHtml(state.masterDb.wireTypes, e.wireType)}</select>
+          <select data-extra-field="wireSize" data-extra-index="${i}" class="min-w-0 bg-gray-900 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-gothic">${specOptionsHtml(state.masterDb.wireSizes, e.wireSize)}</select>
+          <input type="number" data-extra-field="wireCount" data-extra-index="${i}" min="1" max="99" step="1" value="${Math.max(1, Number(e.wireCount) || 1)}" class="min-w-0 bg-gray-900 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-mono" />
         </div>
       </div>`).join("")
-    : `<div class="text-[9.5px] text-slate-500 italic">ยังไม่มีสายรอง — กด "＋ เพิ่มสายรอง" ถ้าลืมใส่สายร่วมท่อ</div>`;
+    : `<div class="text-[9.5px] text-gray-500 italic">ยังไม่มีสายรอง — กด "＋ เพิ่มสายรอง" ถ้าลืมใส่สายร่วมท่อ</div>`;
   // Set the selects to their stored values (options may lack them).
   list.querySelectorAll("[data-extra-field]").forEach(el => {
     const i = Number(el.dataset.extraIndex);
@@ -9907,17 +9907,17 @@ function hiroishoData() {
   };
 }
 function totalRow(cols, label) {
-  return `<tr class="bg-slate-950 font-bold text-amber-300"><td colspan="${cols - 1}" class="py-2 px-2 text-right">${label}</td><td class="py-2 px-2 text-right"></td></tr>`;
+  return `<tr class="bg-gray-950 font-bold text-amber-300"><td colspan="${cols - 1}" class="py-2 px-2 text-right">${label}</td><td class="py-2 px-2 text-right"></td></tr>`;
 }
 function renderHiroishoTable() {
   const data = hiroishoData();
   const countBody = $("hiroishoCountTableBody");
   if (countBody) {
     if (!data.counts.length) {
-      countBody.innerHTML = `<tr><td colspan="7" class="py-5 text-center text-slate-400">ยังไม่มีรายการนับอุปกรณ์</td></tr>`;
+      countBody.innerHTML = `<tr><td colspan="7" class="py-5 text-center text-gray-400">ยังไม่มีรายการนับอุปกรณ์</td></tr>`;
     } else {
       countBody.innerHTML = data.counts.map(r => `
-        <tr class="hover:bg-slate-800/40">
+        <tr class="hover:bg-gray-800/40">
           <td class="py-1.5 px-2">${escapeHtml(r.system)}</td>
           <td class="py-1.5 px-2">${escapeHtml(r.area)}</td>
           <td class="py-1.5 px-2">${escapeHtml(r.page)}</td>
@@ -9931,10 +9931,10 @@ function renderHiroishoTable() {
   const wireBody = $("hiroishoWireTableBody");
   if (wireBody) {
     if (!data.wires.length) {
-      wireBody.innerHTML = `<tr><td colspan="11" class="py-5 text-center text-slate-400">ยังไม่มีรายการเดินสาย/ท่อ</td></tr>`;
+      wireBody.innerHTML = `<tr><td colspan="11" class="py-5 text-center text-gray-400">ยังไม่มีรายการเดินสาย/ท่อ</td></tr>`;
     } else {
       wireBody.innerHTML = data.wires.map(r => `
-        <tr class="hover:bg-slate-800/40">
+        <tr class="hover:bg-gray-800/40">
           <td class="py-1.5 px-1.5">${escapeHtml(r.system)}</td>
           <td class="py-1.5 px-1.5">${escapeHtml(r.side)} ${escapeHtml(r.circuit || "")}</td>
           <td class="py-1.5 px-1.5">${escapeHtml(r.area)}</td>
@@ -9953,11 +9953,11 @@ function renderHiroishoTable() {
   const rackBody = $("hiroishoRackTableBody");
   if (rackBody) {
     if (!data.racks.length) {
-      rackBody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-slate-400">ยังไม่มีรายการราง CR/RW</td></tr>`;
+      rackBody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-gray-400">ยังไม่มีรายการราง CR/RW</td></tr>`;
     } else {
       rackBody.innerHTML = data.racks.map(r => {
         const fit = [...r.fittings.entries()].map(([k, v]) => `${k}x${v}`).join(", ");
-        return `<tr class="hover:bg-slate-800/40">
+        return `<tr class="hover:bg-gray-800/40">
           <td class="py-1.5 px-2">${escapeHtml(r.system)}</td>
           <td class="py-1.5 px-2">${escapeHtml(r.area)}</td>
           <td class="py-1.5 px-2">${escapeHtml(r.page)}</td>
@@ -10622,13 +10622,13 @@ async function listDriveProjects() {
     if (body) {
       body.innerHTML = state.drive.files.length
         ? state.drive.files.map(f => `
-          <tr class="hover:bg-slate-800/40">
+          <tr class="hover:bg-gray-800/40">
             <td class="py-2 px-3 text-white">${escapeHtml(f.name)}</td>
-            <td class="py-2 px-3 text-center text-slate-400">${f.size ? (Number(f.size) / 1024).toFixed(0) + " KB" : "—"}</td>
-            <td class="py-2 px-3 text-slate-400">${formatDriveDate(f.modifiedTime)}</td>
+            <td class="py-2 px-3 text-center text-gray-400">${f.size ? (Number(f.size) / 1024).toFixed(0) + " KB" : "—"}</td>
+            <td class="py-2 px-3 text-gray-400">${formatDriveDate(f.modifiedTime)}</td>
             <td class="py-2 px-3 text-right whitespace-nowrap"><button type="button" class="px-2 py-1 rounded bg-sky-600/80 hover:bg-sky-500 text-white inline-flex items-center gap-1" data-drive-open="${f.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button> <button type="button" class="px-2 py-1 rounded bg-rose-600/70 hover:bg-rose-500 text-white inline-flex items-center gap-1" data-drive-del="${f.id}" title="ลบไฟล์บน Drive"><i data-lucide="trash-2" class="w-3 h-3"></i>ลบ</button></td>
           </tr>`).join("")
-        : `<tr><td colspan="4" class="py-4 text-center text-slate-500">ไม่พบไฟล์โครงการในโฟลเดอร์นี้</td></tr>`;
+        : `<tr><td colspan="4" class="py-4 text-center text-gray-500">ไม่พบไฟล์โครงการในโฟลเดอร์นี้</td></tr>`;
       wireDriveTableActions(body);
       if (window.lucide?.createIcons) window.lucide.createIcons();
     }
@@ -11117,9 +11117,9 @@ function renderCollabUI() {
     const list = $("collabMembersList");
     if (list) {
       list.innerHTML = Object.values(state.rooms.members || {}).map(m => `
-        <div class="flex items-center justify-between px-2 py-1 rounded bg-slate-950 border border-slate-800">
-          <span class="text-slate-200">${escapeHtml(m.name || "ไม่ทราบชื่อ")}</span>
-          <span class="text-[10px] ${m.role === "host" ? "text-amber-300" : "text-slate-400"}">${m.role === "host" ? "Host" : "Member"}</span>
+        <div class="flex items-center justify-between px-2 py-1 rounded bg-gray-950 border border-gray-800">
+          <span class="text-gray-200">${escapeHtml(m.name || "ไม่ทราบชื่อ")}</span>
+          <span class="text-[10px] ${m.role === "host" ? "text-amber-300" : "text-gray-400"}">${m.role === "host" ? "Host" : "Member"}</span>
         </div>`).join("");
     }
     const badge = $("collabBadgeText");
@@ -11194,7 +11194,7 @@ function aiBubble(text, who = "ai") {
     ? "p-2 rounded-xl bg-sky-950/70 border border-sky-500/40 text-sky-100 text-[11px] whitespace-pre-wrap"
     : who === "error"
       ? "p-2 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-[11px] whitespace-pre-wrap"
-      : "p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-[11px] whitespace-pre-wrap";
+      : "p-2 rounded-xl bg-gray-900 border border-gray-800 text-gray-200 text-[11px] whitespace-pre-wrap";
   div.textContent = text;
   list.appendChild(div);
   list.scrollTop = list.scrollHeight;
@@ -11566,14 +11566,14 @@ function renderWirePresetBox() {
   const cfg = state.confirmedWirePreset;
   if (!cfg) {
     box.innerHTML = `ยังไม่ได้กดยืนยันชุดสาย — เลือกสเปคด้านบนแล้วกด "✔ ตั้งเป็นสายหลัก" (ค่าที่ตั้งไว้จะคงอยู่ให้ลากต่อเนื่องได้จนกว่าจะกดล้างค่า)`;
-    box.className = "text-[10px] font-gothic text-slate-400 italic";
+    box.className = "text-[10px] font-gothic text-gray-400 italic";
     list.innerHTML = "";
     return;
   }
   box.className = "text-[10px] font-gothic text-amber-200";
   box.innerHTML = `${escapeHtml(cfg.side)} ${escapeHtml(cfg.circuit || "")} · ${escapeHtml(cfg.wireType)} ${escapeHtml(cfg.wireSize)} ×${cfg.wireCount} · ท่อ ${escapeHtml(cfg.conduitType || "-")} ×${cfg.conduitCount}`;
   list.innerHTML = (cfg.extras || []).map((e, i) => `
-    <div class="flex items-center justify-between px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800">
+    <div class="flex items-center justify-between px-1.5 py-0.5 rounded bg-gray-950 border border-gray-800">
       <span>+ ${escapeHtml(e.wireType)} ${escapeHtml(e.wireSize)} ×${e.wireCount}</span>
       <button type="button" class="text-rose-400" data-extra-del="${i}">✕</button>
     </div>`).join("");
@@ -11604,14 +11604,14 @@ function setRackMode(mode) {
   state.rackMode = mode;
   localStorage.setItem("hiroisho_rack_mode", mode);
   const h = $("btnRackModeHoriz"), v = $("btnRackModeVert");
-  if (h) h.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${mode === "horizontal" ? "bg-orange-600 text-white" : "bg-slate-800 text-slate-300"}`;
-  if (v) v.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${mode === "vertical" ? "bg-orange-600 text-white" : "bg-slate-800 text-slate-300"}`;
+  if (h) h.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${mode === "horizontal" ? "bg-orange-600 text-white" : "bg-gray-800 text-gray-300"}`;
+  if (v) v.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${mode === "vertical" ? "bg-orange-600 text-white" : "bg-gray-800 text-gray-300"}`;
 }
 function renderFavorites() {
   const box = $("favoriteColorsContainer");
   if (!box) return;
   box.innerHTML = state.favoriteColors.map(c => `
-    <button type="button" class="w-6 h-6 rounded-full border-2 ${c === state.selectedColor ? "border-white scale-110" : "border-slate-600"}" style="background:${c}" data-color="${c}" title="${c}"></button>
+    <button type="button" class="w-6 h-6 rounded-full border-2 ${c === state.selectedColor ? "border-white scale-110" : "border-gray-600"}" style="background:${c}" data-color="${c}" title="${c}"></button>
   `).join("");
   box.querySelectorAll("[data-color]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -11631,7 +11631,7 @@ function addFavoriteColor(color) {
 function syncInputModeUI() {
   document.querySelectorAll(".input-mode-btn").forEach(b => {
     const active = b.dataset.inputmode === state.inputMode;
-    b.className = `input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold ${active ? "bg-sky-500 text-slate-950" : "text-slate-300 hover:bg-slate-700"}`;
+    b.className = `input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold ${active ? "bg-sky-500 text-gray-950" : "text-gray-300 hover:bg-gray-700"}`;
   });
 }
 function togglePalm() {
@@ -11730,7 +11730,7 @@ function setupHeaderMore() {
   for (const [icon, label, fn] of actions) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5";
+    b.className = "px-2 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 text-gray-200 text-xs font-semibold flex items-center gap-1.5";
     b.innerHTML = `<i data-lucide="${icon}" class="w-3.5 h-3.5 text-amber-300"></i><span>${escapeHtml(label)}</span>`;
     b.addEventListener("click", () => { $("headerMoreMenu")?.classList.add("hidden"); fn(); });
     slot.appendChild(b);
@@ -12826,7 +12826,7 @@ function bindUI() {
   });
   $("btnClearAiChat")?.addEventListener("click", () => {
     const list = $("aiChatMessagesList");
-    if (list) list.innerHTML = `<div class="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">เริ่มบทสนทนาใหม่</div>`;
+    if (list) list.innerHTML = `<div class="p-2 rounded-xl bg-gray-900 border border-gray-800 text-gray-300 text-[11px]">เริ่มบทสนทนาใหม่</div>`;
     state.ai.attachments = []; renderAiAttachments();
   });
   $("btnAiStartRegionCount")?.addEventListener("click", () => startAiRegion("count-region"));
@@ -13205,9 +13205,9 @@ function renderAiAttachments() {
   if (!bar) return;
   bar.classList.toggle("hidden", !state.ai.attachments.length);
   bar.innerHTML = state.ai.attachments.map((a, i) => `
-    <div class="relative w-12 h-12 rounded border border-slate-700 overflow-hidden">
+    <div class="relative w-12 h-12 rounded border border-gray-700 overflow-hidden">
       <img src="${a.dataUrl}" alt="" class="w-full h-full object-cover" />
-      <button type="button" class="absolute top-0 right-0 bg-slate-950/80 text-rose-300 text-[9px] px-1" data-att-del="${i}">✕</button>
+      <button type="button" class="absolute top-0 right-0 bg-gray-950/80 text-rose-300 text-[9px] px-1" data-att-del="${i}">✕</button>
     </div>`).join("");
   bar.querySelectorAll("[data-att-del]").forEach(btn => {
     btn.addEventListener("click", () => { state.ai.attachments.splice(Number(btn.dataset.attDel), 1); renderAiAttachments(); });
