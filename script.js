@@ -261,7 +261,7 @@ const state = {
   // boot / whenever the riser tool is entered; 3.0 only when nothing valid is
   // stored. It is a browser preference, never part of a project or export.
   riserMeters: 3,
-  favoriteColors: readJSON("hiroisho_fav_colors", ["#B91C1C", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
+  favoriteColors: readJSON("hiroisho_fav_colors", ["#B91C1C", "#0ea5e9", "#059669", "#B91C1C", "#a855f7", "#B91C1C"]),
   // Visibility is one object with seven independent layers. Older builds kept
   // three shared flags, so the old values seed the new keys once; after that
   // the layer panel is the only source of truth.
@@ -3371,7 +3371,7 @@ function drawComments(ctx, reg, opts = {}) {
     const r = 9;
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fillStyle = "#f59e0b";
+    ctx.fillStyle = "#B91C1C";
     ctx.fill();
     ctx.strokeStyle = "#7c2d12";
     ctx.lineWidth = 1.4;

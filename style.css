@@ -279,7 +279,7 @@ body {
  * filled, so no blob sits on top of the point being aimed at.
  * ---------------------------------------------------------------------- */
 #cadCrosshairOverlay {
-  --ch-color: #ef4444;
+  --ch-color: #B91C1C;
   --ch-arm: 14px;   /* length of each arm of the plus */
   --ch-thick: 2px;  /* stroke weight */
 }
