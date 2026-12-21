@@ -3091,32 +3091,6 @@ button[class~="bg-sky-600/90"],
 #modalConnectionSettings .conn-icon-btn:hover { background: #F3F4F6; color: #111827; }
 #modalConnectionSettings .conn-icon-btn:focus-visible { outline: 2px solid #5B21B6; outline-offset: 2px; }
 
-/* Link buttons inside the old DB / collab modals that jump to the new modal. */
-.conn-link-btn {
-  display: inline-flex !important;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid #6D28D9 !important;
-  background: #FFFFFF !important;
-  color: #4C1D95 !important;
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 1.25;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  touch-action: manipulation;
-  width: auto;
-  max-width: 100%;
-}
-.conn-link-btn:hover { background: #F5F3FF !important; border-color: #5B21B6 !important; color: #4C1D95 !important; }
-.conn-link-btn:focus-visible { outline: 2px solid #5B21B6; outline-offset: 2px; }
-
 /* The header copy folds into the ⋯ menu below 1100 px: keep it a 44 px row. */
 #headerMoreSlot #btnOpenConnectionSettings,
 #headerFoldedList #btnOpenConnectionSettings { min-height: 44px; }

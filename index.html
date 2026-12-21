@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261221s82" />
+  <link rel="stylesheet" href="style.css?v=20261222s83" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#FFFFFF" />
 </head>
@@ -1892,12 +1892,6 @@
           </button>
         </div>
       </div>
-      <div class="px-4 py-2 border-b border-gray-800 bg-white/60 text-[11px] text-gray-700 flex flex-wrap items-center justify-between gap-2">
-        <span class="text-gray-500 leading-snug">ตั้งค่า Google Sheet (Sheet ID / Web App URL) และ Firebase ย้ายไปอยู่ที่เมนู “ตั้งค่าการเชื่อมต่อ” แล้ว</span>
-        <button id="btnOpenConnectionFromWireDb" type="button" data-open-connection-settings="1" class="conn-link-btn" onclick="var m=this.closest('[id^=modal]'); if(m&&m.id!=='modalConnectionSettings')m.classList.add('hidden'); document.getElementById('modalConnectionSettings').classList.remove('hidden');">
-          <i data-lucide="settings-2" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i><span>ตั้งค่าการเชื่อมต่อ</span>
-        </button>
-      </div>
       <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 overflow-y-auto text-xs">
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="font-bold text-gray-700">ชนิดสาย (電線種別)</div>
@@ -2075,9 +2069,6 @@
       <div class="px-4 py-2.5 border-b border-gray-800 bg-white/60 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span class="text-gray-400 text-[11px]">รูปแบบ CSV: <code class="text-orange-300">ﾗｯｸ種別・幅,継手・ﾌｨｯﾃｨﾝｸﾞ</code></span>
         <div class="flex items-center gap-2 flex-wrap">
-          <button id="btnOpenConnectionFromRackDb" type="button" data-open-connection-settings="1" class="conn-link-btn" onclick="var m=this.closest('[id^=modal]'); if(m&&m.id!=='modalConnectionSettings')m.classList.add('hidden'); document.getElementById('modalConnectionSettings').classList.remove('hidden');">
-            <i data-lucide="settings-2" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i><span>ตั้งค่าการเชื่อมต่อ</span>
-          </button>
           <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
             <i data-lucide="upload" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Import CSV (ราง/ข้อต่อ)
             <input type="file" id="inputImportRackDbCsv" accept=".csv" class="hidden" />
@@ -2172,14 +2163,6 @@
             </div>
             <div id="collabMembersList" class="space-y-1.5 max-h-44 overflow-y-auto"></div>
           </div>
-        </div>
-
-        <div class="bg-white border border-gray-800 rounded-xl p-3 space-y-2">
-          <div class="text-[11px] font-semibold text-gray-600 flex items-center gap-1.5"><i data-lucide="settings-2" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i> ตั้งค่า / ทดสอบการเชื่อมต่อ Firebase Config</div>
-          <div class="text-[11px] text-gray-500 leading-snug">Firebase ใช้สำหรับแชร์ห้องทำงานร่วมกันเท่านั้น — ย้ายการตั้งค่า Firebase Config ไปไว้ที่เมนู “ตั้งค่าการเชื่อมต่อ” แล้ว</div>
-          <button id="btnOpenConnectionFromCollab" type="button" data-open-connection-settings="1" class="conn-link-btn w-full" onclick="var m=this.closest('[id^=modal]'); if(m&&m.id!=='modalConnectionSettings')m.classList.add('hidden'); document.getElementById('modalConnectionSettings').classList.remove('hidden');">
-            <i data-lucide="settings-2" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i><span>ตั้งค่าการเชื่อมต่อ (Firebase)</span>
-          </button>
         </div>
       </div>
     </div>
