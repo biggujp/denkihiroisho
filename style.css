@@ -427,7 +427,7 @@ body {
   --ws-shelf-h: 46px;
   --ws-rail-w: 52px;
   --ws-tray-w: 324px;
-  --ws-tray-collapsed-w: 48px;
+  --ws-tray-collapsed-w: 52px;
   --ws-tool-btn: 36px;
   --ws-radius: 8px;
 }
@@ -852,7 +852,7 @@ body.rail-collapsed #railHandle { display: flex; }
   color: var(--ws-text);
   overflow: hidden;
 }
-/* Collapsed: only the 48px icon rail is left, and the canvas gets the room. */
+/* Collapsed: only the 52px icon rail is left, and the canvas gets the room. */
 #rightSidebar.sidebar-right.is-collapsed {
   flex: none;
   width: var(--ws-tray-collapsed-w);
@@ -867,8 +867,8 @@ body.rail-collapsed #railHandle { display: flex; }
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  width: 48px;
-  min-width: 48px;
+  width: 52px;
+  min-width: 52px;
   padding: 6px 0;
   border-left: 1px solid var(--ws-border);
   background: var(--ws-panel-bg);
