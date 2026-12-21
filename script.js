@@ -10509,9 +10509,16 @@ async function waitForGoogle(timeout = 8000) {
   }
 }
 async function connectGoogleDrive() {
+  const btnText = $("gdriveConnectBtnText");
+  if (!state.drive.clientId) {
+    $("gdriveConfigPanel")?.classList.remove("hidden");
+    $("inputGDriveClientId")?.focus();
+    showToast("กรุณาตั้งค่า Client ID ของ Google Drive ก่อนเชื่อมต่อ", "warn");
+    return;
+  }
   try {
+    if (btnText) btnText.textContent = "กำลังเชื่อมต่อ...";
     await waitForGoogle();
-    if (!state.drive.clientId) throw new Error("ยังไม่ได้ตั้งค่า Client ID");
     const token = await new Promise((resolve, reject) => {
       const client = google.accounts.oauth2.initTokenClient({
         client_id: state.drive.clientId,
@@ -10537,6 +10544,8 @@ async function connectGoogleDrive() {
     const label = $("gdriveStatusLabel");
     if (label) label.textContent = "🔴 เชื่อมต่อไม่สำเร็จ: " + e.message;
     showToast("เชื่อมต่อ Drive ไม่สำเร็จ: " + e.message, "error");
+  } finally {
+    if (btnText) btnText.textContent = "เชื่อมต่อ Google Drive";
   }
 }
 function driveReady() {
@@ -13180,9 +13189,9 @@ function addSystemChip(name) {
   if (box.querySelector(`[data-chip="${CSS.escape(v)}"]`)) { showToast("มีระบบนี้แล้ว", "warn"); return; }
   box.querySelector(".italic")?.remove();
   const chip = document.createElement("span");
-  chip.className = "system-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold";
+  chip.className = "system-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 text-[11px] font-semibold";
   chip.dataset.chip = v;
-  chip.innerHTML = `${escapeHtml(v)} <button type="button" class="ml-1 text-emerald-400 hover:text-red-400">✕</button>`;
+  chip.innerHTML = `${escapeHtml(v)} <button type="button" class="ml-1 text-emerald-700 hover:text-red-700" aria-label="ลบระบบงาน ${escapeHtml(v)}">✕</button>`;
   chip.querySelector("button").addEventListener("click", () => chip.remove());
   box.appendChild(chip);
   $("newSystemNameInput").value = "";
