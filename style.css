@@ -836,7 +836,7 @@ body.rail-collapsed #railHandle { display: flex; }
 #canvasContextMenu #ctxMenuTitle { color: var(--ws-muted); border-color: var(--ws-border); }
 #canvasContextMenu .ctx-item { color: var(--ws-text); text-shadow: none; }
 #canvasContextMenu .ctx-item:hover { background: var(--ws-hover-bg); }
-#canvasContextMenu .ctx-item .ctx-key { color: #B45309; }
+#canvasContextMenu .ctx-item .ctx-key { color: #92400E; } /* 6.1:1 on the #ECEEF2 hover row (was #B45309, 4.32:1) */
 #canvasContextMenu .ctx-item.ctx-danger .ctx-key { color: var(--ws-danger); }
 #canvasContextMenu .border-slate-800 { border-color: var(--ws-border) !important; }
 
@@ -1056,7 +1056,9 @@ body.rail-collapsed #railHandle { display: flex; }
 }
 #rightSidebar button:not(.tray-head):not(.tray-rail-btn):not(.tray-head-btn):hover {
   background: var(--ws-hover-bg);
-  color: var(--ws-accent);
+  /* Darker accent on the light hover surface: #356DD0 measured 4.25:1 on
+     #ECEEF2, this shade is 5.5:1 while staying the same blue family. */
+  color: #2A5BB8;
 }
 #rightSidebar button:disabled { opacity: .4; pointer-events: none; }
 /* Tool labels keep their per-tool accent so the panel is still scannable. */
@@ -2855,4 +2857,71 @@ textarea::placeholder { color: #555B63 !important; opacity: 1 !important; }
   font-weight: 700;
   white-space: nowrap;
   overflow-wrap: normal;
+}
+
+/* ==================================================================== *
+ * US-72 — Full-app text contrast pass 2
+ * Yellow text on light surfaces, disabled context-menu commands, hover
+ * fills and floating HUD hints. Only text colours and the related surface
+ * colours are touched; font sizes, spacing, widths and breakpoints stay
+ * exactly as they were. Light-surface and dark-surface sets stay separate.
+ * ==================================================================== */
+
+/* 1) Riser floating bar (light surface): the hint box uses the
+   `text-amber-300/90` opacity utility (plus its two spans, which inherit it),
+   so the earlier `.text-amber-300` remap never matched.
+   Before: #FBD55C on #F4ECDF = 1.21:1. After: #78350F on #F4ECDF = 7.74:1. */
+#wireTouchFloatingBar #verticalRiserControls [class~="text-amber-300/90"],
+#wireTouchFloatingBar #verticalRiserControls .text-amber-300,
+#wireTouchFloatingBar #riserLengthHint,
+#wireTouchFloatingBar #verticalRiserControls #riserLengthHint {
+  color: #78350F !important;
+}
+
+/* 2) Right-click menu (light surface): a disabled command stays muted but
+   readable instead of #8A8D93 on #FFFFFF (3.33:1 -> 6.86:1). */
+#canvasContextMenu .ctx-item.is-disabled,
+#canvasContextMenu .ctx-item.is-disabled .ctx-key { color: #555B63 !important; }
+
+/* 3) Pen HUD navigation hint (light gray-100 pill): same blue accent family,
+   one step darker. 4.49:1 on #F3F4F6 -> 5.81:1. */
+#penModeHud #penHudNavLabel { color: #2A5BB8 !important; }
+
+/* 4) Sidebar "อัปโหลด" label for the page background image: white ink on a
+   darker blue fill. The light tray rule turns .text-white into dark ink, so
+   this label gets its own white on the blue chip (2.66:1 -> 5.93:1). */
+#rightSidebar label.bg-sky-600,
+#rightSidebar label.bg-sky-600:hover { background-color: #0369A1 !important; color: #FFFFFF !important; }
+#rightSidebar label.bg-sky-600 i { color: #FFFFFF !important; }
+
+/* 5) Coloured solid buttons outside the tray: light-surface hover fills must
+   also clear 4.5:1 for white text (purple-500 3.96, violet-500 4.23,
+   indigo-500 4.47, rose-500 3.67). The translucent emerald legend button was
+   4.13 at rest; the Drive button was white on translucent sky-600. */
+button.bg-purple-600:not(#rightSidebar button):hover,
+button.bg-violet-600:not(#rightSidebar button):hover {
+  background-color: #7E22CE !important;
+  color: #FFFFFF !important;
+}
+button.bg-indigo-600:not(#rightSidebar button):hover {
+  background-color: #4338CA !important;
+  color: #FFFFFF !important;
+}
+button.bg-rose-600:not(#rightSidebar button):hover {
+  background-color: #BE123C !important;
+  color: #FFFFFF !important;
+}
+button.bg-emerald-700:not(#rightSidebar button):hover {
+  background-color: #047857 !important;
+  color: #FFFFFF !important;
+}
+button[class~="bg-emerald-700/85"],
+#aiChatDrawer #btnAiStartRegionLegend {
+  background-color: #047857 !important;
+  color: #FFFFFF !important;
+}
+button[class~="bg-sky-600/90"],
+#appBar #btnSaveGoogleDriveHeader {
+  background-color: #0369A1 !important;
+  color: #FFFFFF !important;
 }
