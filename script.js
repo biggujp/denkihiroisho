@@ -3494,17 +3494,10 @@ function strokeWidthFor(item) {
   // penScale here is what used to let the marker slider fatten every line on
   // the sheet.
   //
-  // US-38: a horizontal wire may carry its own thickness (item.lineWidthPt),
-  // frozen when it was placed, so changing the setting later never restyles
-  // existing work. Racks and non-wire items keep their formulas.
-  //
-  // US-48: the wire default is the smallest size the slider offers (0.20 mm),
-  // not 2.5 pt. A wire saved before US-38 has no width of its own and also
-  // gets the 0.20 mm default; a wire that already stored a width keeps it, and
-  // that includes any wire saved while the default was the old 2.5 pt.
-  // Wires and racks share one adjustable pen thickness (default thin 0.20 mm).
-  // The item keeps its own lineWidthPt so each project/line stays stable when
-  // reopened; moving the slider updates every wire/rack in the open project.
+  // Wires and racks share one adjustable pen thickness (default thin
+  // 0.20 mm). An item keeps its own lineWidthPt so each project/line
+  // stays stable when reopened; moving the slider updates every
+  // wire/rack in the open project.
   if (item && (item.type === "wire" || item.type === "rack")) {
     const own = Number(item.lineWidthPt);
     if (Number.isFinite(own) && own > 0) return clamp(own, WIRE_WIDTH_MIN_MM * PT_PER_MM, 12);
@@ -3512,11 +3505,11 @@ function strokeWidthFor(item) {
   return wireWidthPt(state.wireWidthMm);
 }
 
-/* ---- US-38: horizontal wire thickness ------------------------------- *
- * 0.5 mm = 1.4173 pt stays the default. The value is remembered in
- * localStorage so it applies to new wires in every project, and each wire
- * stores its own width so an old line never changes under the user.
- * Vertical runs (risers) draw a marker, not a line, so they are unaffected.
+/* ---- Wire/rack line thickness (shared pen width) ------------------- *
+ * The value is remembered in localStorage and applies to new wires and
+ * racks, and moving the slider updates every wire/rack in the open
+ * project immediately. Vertical runs (risers) draw a marker, not a line,
+ * so they are unaffected.
  * ------------------------------------------------------------------ */
 const WIRE_WIDTH_LS_KEY = "hiroisho_wire_width_mm";
 // US-48: the default is the slider's smallest size, 0.20 mm (0.5669 pt), so a
@@ -4498,14 +4491,11 @@ function wireTagUsesLegacyMid(item) {
   if (anchor === "start") return false;
   return tagIsShifted(item);
 }
-// US-65 + FIX-1: tag text colour. Every wire label (default, moved or legacy
-// shifted) uses #DC2626 for >=4.5:1 contrast on the white sheet / plate; rack,
-// count, riser and hub keep the original red. Font, halo, plate, leader colour
-// and layer behaviour are unchanged.
+// US-65 + FIX-1: tag text colour. Every tag (wire, rack, count, riser,
+// hub, remark) uses the bright red-pen ink PEN_RED so lines, tags, rails
+// and up/down vertical points read as one uniform red pen. Font, halo,
+// plate, leader colour and layer behaviour are unchanged.
 function tagTextColor(item) {
-  // US-65 + US-69 R1: wire and riser tag text uses #B91C1C (red-800) for better contrast:
-  // 6.47:1 against white, 6.18:1 against #F8FAFC (WCAG AAA for normal text).
-  // Only the tag glyphs change: the riser circle stroke still uses item.color || "#B91C1C" in drawMarkerItem (US-70). rack, count and hub keep the original red.
   // Bright red-pen ink for every tag (wire, rack, riser, count, hub, remark).
   return PEN_RED;
 }
@@ -13131,7 +13121,8 @@ function bindUI() {
   };
   $("quickVerticalPresetInput")?.addEventListener("input", onQuickRiserInput);
   $("quickVerticalPresetInput")?.addEventListener("change", onQuickRiserInput);
-  // US-38: wire thickness slider (new wires only, remembered across projects).
+  // Global pen thickness slider: updates the setting and every wire/rack
+  // in the open project immediately.
   $("inputWireWidthMm")?.addEventListener("input", (e) => setWireWidthMm(e.target.value));
   $("btnResetLineWidth")?.addEventListener("click", () => setWireWidthMm(WIRE_WIDTH_DEFAULT_MM));
   syncWireWidthUI();
