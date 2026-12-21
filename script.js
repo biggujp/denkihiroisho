@@ -3574,6 +3574,32 @@ function syncWireWidthUI() {
     label.textContent = `${mm.toFixed(2)} mm · ${wireWidthPt(mm).toFixed(4)} pt`;
   }
 }
+// US-71: default shape for riser (vertical-point) markers. Changing it
+// updates every riser in the open project immediately (same behaviour as
+// the line width slider).
+function setRiserShape(shape) {
+  const next = normalizeRiserShape(shape);
+  if (state.riserShape === next) return;
+  state.riserShape = next;
+  try { localStorage.setItem("hiroisho_riser_shape", String(next)); } catch (_) {}
+  if (state.project && Array.isArray(state.project.items)) {
+    let touched = false;
+    for (const item of state.project.items) {
+      if (item && item.type === "riser") {
+        item.shape = next;
+        item.updatedAt = Date.now();
+        touched = true;
+      }
+    }
+    if (touched && typeof schedulePersist === "function") schedulePersist();
+  }
+  syncRiserShapeUI();
+  drawOverlayNow();
+}
+function syncRiserShapeUI() {
+  const sel = $("selectRiserMarkerShape");
+  if (sel) sel.value = normalizeRiserShape(state.riserShape);
+}
 const MARKER_MIN_PX = 1, MARKER_MAX_PX = 40;
 const TAG_MIN_PX = 4, TAG_MAX_PX = 48;
 // Wire endpoints used to follow the marker size at 30%, which made them three
@@ -3871,7 +3897,8 @@ function tagSizePx() {
   return clamp(Number(state.tagSize) || 10, TAG_MIN_PX, TAG_MAX_PX);
 }
 function shapePath(ctx, x, y, r, shape, rotation = 0) {
-  shape = normalizeCountShape(shape);
+  // US-71: accept count shapes and riser arrow shapes ("up"/"down").
+  shape = (COUNT_SHAPES.has(shape) || RISER_SHAPES.has(shape)) ? shape : "circle";
   ctx.beginPath();
   const rot = (rotation || 0) * Math.PI / 180;
   switch (shape) {
@@ -6360,6 +6387,7 @@ function placeRiser(pt) {
     page: pageNumber(),
     x: pt.x, y: pt.y,
     dir: state.riserDir || "↑",
+    shape: normalizeRiserShape(state.riserShape),
     meters,
     color: state.selectedColor,
     side: cfg.side,
@@ -12236,6 +12264,8 @@ function followToolInTray(tool) {
   if (empty) empty.classList.toggle("hidden", !!own);
   const lineWeight = $("panelLineWeight");
   if (lineWeight) lineWeight.classList.toggle("hidden", typeof isAnnotTool === "function" && isAnnotTool(tool));
+  const riserShapePanel = $("panelRiserShape");
+  if (riserShapePanel) riserShapePanel.classList.toggle("hidden", typeof isAnnotTool === "function" && isAnnotTool(tool));
   if (own && trayExpanded() && tool !== state.us30LastTool) ensureTraySectionOpen("tool");
   state.us30LastTool = tool;
 }
@@ -13253,7 +13283,9 @@ function bindUI() {
   // in the open project immediately.
   $("inputWireWidthMm")?.addEventListener("input", (e) => setWireWidthMm(e.target.value));
   $("btnResetLineWidth")?.addEventListener("click", () => setWireWidthMm(WIRE_WIDTH_DEFAULT_MM));
+  $("selectRiserMarkerShape")?.addEventListener("change", (e) => setRiserShape(e.target.value));
   syncWireWidthUI();
+  syncRiserShapeUI();
   $("btnRiserCancel")?.addEventListener("click", () => {
     state.draft = null;
     state.riserDrag = null;

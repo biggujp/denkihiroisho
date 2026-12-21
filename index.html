@@ -758,6 +758,20 @@
                 <button type="button" id="btnResetLineWidth" class="shrink-0 px-2 py-0.5 rounded bg-white hover:bg-gray-100 border border-gray-300 text-[10px] font-semibold text-gray-700" title="กลับค่าเริ่มต้นแบบบาง 0.20 mm">รีเซ็ตบาง</button>
               </div>
             </div>
+            <!-- Default shape for riser (vertical-point) markers. Hidden only for
+                 annotation tools, which have their own controls. -->
+            <div id="panelRiserShape" class="p-2 rounded-lg bg-gray-100/90 border border-sky-500/30 space-y-1">
+              <div>
+                <label for="selectRiserMarkerShape" class="text-[10px] font-bold text-sky-300">รูปทรงจุดขึ้นลงแนวดิ่ง</label>
+              </div>
+              <select id="selectRiserMarkerShape" class="w-full bg-gray-100 border border-gray-700 rounded px-1.5 py-1 text-xs text-sky-300 font-bold">
+                <option value="circle">● วงกลม</option>
+                <option value="rect">▬ สี่เหลี่ยมผืนผ้า</option>
+                <option value="square">■ สี่เหลี่ยมด้านเท่า</option>
+                <option value="up">▲ ลูกศรขึ้น</option>
+                <option value="down">▼ ลูกศรลง</option>
+              </select>
+            </div>
 <!-- Annotation tool settings: colour / thickness / text size -->
       <div id="panelAnnotSettings" class="hidden text-xs space-y-2">
         <div class="flex items-center justify-between">
