@@ -4472,11 +4472,10 @@ function wireTagUsesLegacyMid(item) {
 // count, riser and hub keep the original red. Font, halo, plate, leader colour
 // and layer behaviour are unchanged.
 function tagTextColor(item) {
-  // US-65 + US-69 R1: wire and riser tag text both use #DC2626 (4.83:1 white,
-  // 4.62:1 on #F8FAFC). Only the tag glyphs change: the riser circle stroke
-  // still uses item.color || "#ef4444" in drawMarkerItem (US-70). rack, count
-  // and hub keep the original red.
-  if (item && (item.type === "wire" || item.type === "riser")) return "#DC2626";
+  // US-65 + US-69 R1: wire and riser tag text uses #B91C1C (red-800) for better contrast:
+  // 6.47:1 against white, 6.18:1 against #F8FAFC (WCAG AAA for normal text).
+  // Only the tag glyphs change: the riser circle stroke still uses item.color || "#ef4444" in drawMarkerItem (US-70). rack, count and hub keep the original red.
+  if (item && (item.type === "wire" || item.type === "riser")) return "#B91C1C";
   return "#ef4444";
 }
 // The point the leader line points back to: the centre of the line or marker
@@ -6368,7 +6367,7 @@ function riserTagAnchor(item, ctx) {
   const m = tagMetrics(mctx, 0, 0, text);
   const w = m.w, size = m.size;
   let cx = item.x * W;
-  let cy = item.y * H + r + 3;
+  let cy = item.y * H + 2 * r + 6;  // below circle by 2*radius + 6px (safe gap)
   // Move tag based on direction: down-left for down, up-right for up
   if (item.dir === "↓") { cx -= 4; cy += 4; }
   else if (item.dir === "↑") { cx += 4; cy -= 4; }
