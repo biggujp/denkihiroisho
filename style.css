@@ -778,6 +778,14 @@ body.rail-collapsed #railHandle { display: flex; }
 }
 #penModeHud [data-pen-tool]:hover { background: var(--ws-accent-soft) !important; }
 #penModeHud .text-cyan-300 { color: var(--ws-accent) !important; }
+/* Pen HUD state feedback. The light palette above wins over Tailwind colour
+   classes, so the selected tool, zoom boost and magnet need explicit rules;
+   before this, zoom boost and magnet looked identical on every click. */
+#penModeHud [data-pen-tool][aria-pressed="true"],
+#penModeHud [data-pen-tool][aria-pressed="true"]:hover { background: #92400E !important; color: #fff !important; }
+#penModeHud #btnPenZoomBoost.is-on,
+#penModeHud #btnPenMagnet.is-on { background: #0369A1 !important; color: #fff !important; }
+#penModeHud #btnPenMagnet.is-off { background: var(--ws-panel-bg) !important; color: var(--ws-text) !important; border: 1px dashed var(--ws-border) !important; }
 
 #wireTouchFloatingBar {
   background: var(--ws-panel-bg);

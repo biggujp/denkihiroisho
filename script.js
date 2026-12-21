@@ -239,10 +239,18 @@ const COUNT_SHAPES = new Set(["circle", "square", "rect", "triangle", "hexagon",
 function normalizeCountShape(shape) {
   return COUNT_SHAPES.has(shape) ? shape : "circle";
 }
+// US-71: riser (vertical-point) shapes. The requested set is rect (▬ สี่เหลี่ยมผืนผ้า),
+// square (■ สี่เหลี่ยมด้านเท่า) and the two arrows (▲ ลูกศรขึ้น / ▼ ลูกศรลง).
+// "circle" stays the default so existing risers keep rendering as before.
+const RISER_SHAPES = new Set(["circle", "rect", "square", "up", "down"]);
+function normalizeRiserShape(shape) {
+  return RISER_SHAPES.has(shape) ? shape : "circle";
+}
 function normalizeCountItemShapes(items) {
   if (!Array.isArray(items)) return items;
   for (const item of items) {
     if (item?.type === "count") item.shape = normalizeCountShape(item.shape);
+    if (item?.type === "riser" && typeof item.shape === "string") item.shape = normalizeRiserShape(item.shape);
     if (item && typeof item.color === "string") item.color = normalizeLegacyPenColor(item.color);
   }
   return items;
@@ -299,6 +307,9 @@ const state = {
   annotEdit: null,
   annotInline: null,
   countShape: normalizeCountShape(localStorage.getItem("hiroisho_marker_shape")),
+  // US-71: default shape for riser (vertical-point) markers. Stored in
+  // localStorage like the count shape so the choice is remembered.
+  riserShape: normalizeRiserShape(localStorage.getItem("hiroisho_riser_shape")),
   // Pen sizes are the drawing-office way of saying "how heavy is this line".
   // A stored pixel size still wins, so an existing setup keeps its look.
   markerSize: Number(localStorage.getItem("hiroisho_marker_size")) || PEN_TO_PX[DEFAULT_PEN] || 9,
@@ -375,6 +386,10 @@ const state = {
   // must be ignored too, or the tool would run on a touch that was never
   // accepted and the palm would still place/erase something.
   blockedPointers: new Set(),
+  // Auto/mouse mode: the first finger of a press is held here until it lifts
+  // (a tap) or travels past the pan slop (a drag). A second finger cancels it
+  // so a pinch never places a stray point, erases, or drops an open draft.
+  pendingTouch: null,
   pinch: null,
   mouse: null,
   // US-66: raw pointer + tiny input snapshot (pointerType/shiftKey) for the
@@ -3908,6 +3923,21 @@ function shapePath(ctx, x, y, r, shape, rotation = 0) {
       }
       ctx.closePath(); break;
     }
+    // US-71: up/down arrows for riser (vertical-point) markers. Open paths:
+    // the shaft plus the arrowhead, no closePath (filling an arrow would
+    // paint a bogus polygon).
+    case "up":
+      ctx.moveTo(x, y + r * 0.6);
+      ctx.lineTo(x, y - r);
+      ctx.lineTo(x - r * 0.4, y - r + r * 0.4);
+      ctx.lineTo(x + r * 0.4, y - r + r * 0.4);
+      break;
+    case "down":
+      ctx.moveTo(x, y - r * 0.6);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r * 0.4, y + r - r * 0.4);
+      ctx.lineTo(x + r * 0.4, y + r - r * 0.4);
+      break;
     default:
       ctx.arc(x, y, r, 0, Math.PI * 2);
   }
@@ -4107,12 +4137,31 @@ function drawMarkerItem(ctx, item, showSelection) {
     const p = toBase(item.x, item.y);
     const color = penItemColor(item);
     const rr = markerRadius(item);
-    // US-70 follow-up: a plain filled circle (bright red pen dot), not a hollow
-    // ring. Screen overlay and every PDF export path share this painter.
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
-    ctx.fillStyle = color;
-    ctx.fill();
+    // US-70 follow-up: the default is a plain filled circle (bright red pen
+    // dot), not a hollow ring. Screen overlay and every PDF export path
+    // share this painter.
+    const shape = normalizeRiserShape(item.shape);
+    if (shape === "up" || shape === "down") {
+      // Arrows are open paths: stroke only (no fill).
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      shapePath(ctx, p.x, p.y, rr, shape, 0);
+      ctx.stroke();
+    } else if (shape !== "circle") {
+      // rect/square: count-style tinted frame + stroke.
+      ctx.beginPath();
+      ctx.fillStyle = hexA(color, 0.42);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      shapePath(ctx, p.x, p.y, rr, shape, 0);
+      ctx.fill(); ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
     if (selected) {
       ctx.strokeStyle = "#facc15";
       ctx.setLineDash([3, 3]);
@@ -6773,30 +6822,24 @@ function penNavActive() {
   return penModeActive() || state.inputMode === "mouse";
 }
 /**
- * In pen-lock mode a single-finger touch while the pen is down is a palm.
- * It used to be let through so a two-finger pinch could still zoom, but the
- * pointerdown had already placed a marker/riser/wire point by then, and the
- * pointerup check could only cancel the gesture, not undo the placement (an
- * eraser would already have deleted something real). Refuse it here instead;
- * in this mode the pen is the primary input, so losing that pinch is fine.
+ * A finger landing now is a resting palm, not the start of a pinch.
+ * Works in every input mode (auto is the default on iPad / Galaxy Tab /
+ * MatePad): while the pen nib is on the glass, hovering, or just lifted, the
+ * first finger that arrives is refused at pointerdown so it can never place a
+ * stray count, wipe an open wire draft or start a pen+finger "pinch".
+ * A second finger after an accepted finger is a real pinch and is let through.
  */
-function fingerBlockedInPenMode(e) {
-  if (state.inputMode !== "pen") return false;
-  if (e.pointerType !== "touch") return false;
-  // A second finger on the glass is a pinch, not a palm: let it through so
-  // zoom still works. The first finger is refused below and its pointerup is
-  // skipped, so a palm on its own can never place or erase anything.
-  if (state.pointers.size >= 1) return false;
-  // Only a real palm is refused. This used to refuse the first touch always,
-  // which also killed an intended one-finger pan right after the pen had been
-  // used (the pen-nib flag is already cleared by then, so there is no palm
-  // signal left). Criteria US-31 #2 requires that finger pan to work.
-  return isPalmSignal();
-}
-/** ปากกาอยู่บนจอ/เพิ่งออก = นิ้วที่เขามาตอนนี้คือฝ่ามือ */
-function isPalmSignal() {
-  if (state.penContact) return true;
-  return penWindowActive();
+function isPalmTouchAtDown(e) {
+  if (!isTouchPointer(e) || !state.palmRejection) return false;
+  let fingerOnGlass = false, penOnGlass = false;
+  for (const p of state.pointers.values()) {
+    if (p.type === "touch") fingerOnGlass = true;
+    else if (p.type === "pen") penOnGlass = true;
+  }
+  if (fingerOnGlass) return false;
+  // A pen nib on the glass is never part of a two-finger pinch.
+  if (penOnGlass) return true;
+  return isPalmContact(e);
 }
 /** ปุ่มข้างปากกา (ซูม) ไม่ใช่การเขียน: ไม่ควรเปิดหน้าต่างจับฝ่ามือ */
 function notePenNavOnly() {
@@ -6833,7 +6876,10 @@ function panGestureActive(e) {
   // US-58: the wire tool also draws on a primary pen/mouse drag now (drag
   // stroke); panning there stays on two fingers, Space-drag or the pen's
   // side button, exactly like the annotation and guide tools.
-  if ((isAnnotTool() || state.tool === "guide" || state.tool === "wire") && !penSecondaryButton(e) && (isPenPointer(e) || e.pointerType === "mouse")) return false;
+  // Rack drags now draw a rack stroke just like wire drags; before this the
+  // rack tool was missing from the list and every pen/mouse drag in rack mode
+  // panned the sheet instead of drawing.
+  if ((isAnnotTool() || state.tool === "guide" || state.tool === "wire" || state.tool === "rack") && !penSecondaryButton(e) && (isPenPointer(e) || e.pointerType === "mouse")) return false;
   return penNavActive() && (isPenPointer(e) || e.pointerType === "mouse");
 }
 // True when a pen press came from a button other than the nib (side/barrel key).
@@ -6972,13 +7018,22 @@ function syncPenHudState() {
   const boost = $("btnPenZoomBoost");
   if (boost) {
     const z = window.__penZoomBoost || 1.6;
-    boost.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${z > 2 ? "bg-cyan-500 text-gray-950" : "bg-gray-100 text-gray-700"}`;
+    const boostOn = z > 2;
+    // The light HUD palette overrides Tailwind colour classes, so the on/off
+    // state is carried by an explicit class + aria-pressed that stylesheet.css
+    // paints (before this, boost and magnet looked identical on every click).
+    boost.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${boostOn ? "is-on" : ""}`;
+    boost.setAttribute("aria-pressed", boostOn ? "true" : "false");
+    boost.title = `ปัดขึ้น-ลงเพื่อซูม (x${z}) · กดเพื่อสลับ ${boostOn ? "x1.6" : "x2.4"}`;
     boost.textContent = `ซูม x${z}`;
   }
   const mag = $("btnPenMagnet");
   if (mag) {
     const on = penMagnetEnabled();
-    mag.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${on ? "bg-emerald-500 text-gray-950" : "bg-gray-100 text-gray-700"}`;
+    mag.className = `px-2 py-1 rounded-lg font-semibold flex items-center gap-1 ${on ? "is-on" : "is-off"}`;
+    mag.setAttribute("aria-pressed", on ? "true" : "false");
+    mag.title = on ? "แม่เหล็ก: เปิด — ดูดจุดเข้าหาจุดเดิม/ปลายเส้น (กดเพื่อปิด)" : "แม่เหล็ก: ปิด — วางจุดอิสระ (กดเพื่อเปิด)";
+    mag.textContent = on ? "แม่เหล็ก: เปิด" : "แม่เหล็ก: ปิด";
     const chk = $("chkPenSnap");
     if (chk) chk.checked = on;
   }
@@ -7007,7 +7062,7 @@ function bindPenHud() {
     b.addEventListener("click", () => setTool(b.dataset.penTool));
   });
   $("btnPenUndoLast")?.addEventListener("click", penUndoLast);
-  $("btnPenZoomBoost")?.addEventListener("click", () => setPenZoomBoost(!((window.__penZoomBoost || 1.6) > 1)));
+  $("btnPenZoomBoost")?.addEventListener("click", () => setPenZoomBoost(!((window.__penZoomBoost || 1.6) > 2)));
   $("btnPenMagnet")?.addEventListener("click", () => {
     const el = $("chkPenSnap");
     const next = !penMagnetEnabled();
@@ -7350,7 +7405,10 @@ function updateRiserDrag(e) {
   const item = state.project.items.find(i => i.id === d.itemId);
   if (!item) { state.riserDrag = null; return false; }
   const dy = e.clientY - d.startY;
-  if (Math.abs(dy) < 3 && !d.moved) return true;
+  // A pen grab is held to the pan slop (8 px) so a hand jitter on a tap cannot
+  // nudge the length; the mouse gesture right after placing keeps its 3 px.
+  const slop = d.grab ? Pen.PAN_THRESHOLD : 3;
+  if (Math.abs(dy) < slop && !d.moved) return true;
   d.moved = true;
   // Free movement in any direction.
   const next = clamp(d.baseMeters + dy / RISER_DRAG_PX_PER_M, 0.1, 999);
@@ -7517,6 +7575,7 @@ function setTool(tool) {
   document.querySelectorAll("[data-pen-tool]").forEach(b => {
     const active = b.dataset.penTool === tool;
     b.className = `px-2 py-1 rounded-lg font-semibold ${active ? "bg-amber-500 text-gray-950" : "bg-gray-100 text-gray-700"}`;
+    b.setAttribute("aria-pressed", active ? "true" : "false");
   });
   $("panelCountSettings")?.classList.toggle("hidden", tool !== "count");
   $("panelHubSettings")?.classList.toggle("hidden", tool !== "hub");
@@ -8114,7 +8173,13 @@ function handlePenTap(pt, e) {
     drawOverlay();
     return;
   }
-  if (state.tool === "riser") { beginRiserPlace(snapped, e); return; }
+  if (state.tool === "riser") {
+    beginRiserPlace(snapped, e);
+    // A pen tap only places the point. beginRiserPlace armed a drag record for
+    // the mouse; with no pointerId it could never be closed, so drop it here.
+    if (state.riserDrag && !state.riserDrag.moved) state.riserDrag = null;
+    return;
+  }
   if (isAnnotTool()) {
     // A pen tap is a click, so text is placed right away and the shape tools
     // fall back to a small default size instead of a drag nobody performed.
@@ -8167,6 +8232,9 @@ function bindCanvas() {
   // workspace, and a right-click in the grey margin has to open the menu too.
   ws.addEventListener("contextmenu", e => {
     e.preventDefault();
+    // A long-press that opened this menu is not a tap: drop any held first
+    // finger so lifting it later cannot place a point.
+    state.pendingTouch = null;
     // Right-click does not always follow a pointermove, so park the plus on the
     // click position before the menu opens; otherwise the crosshair and the
     // menu appear at two different places.
@@ -8179,7 +8247,7 @@ function bindCanvas() {
     // one extra click costs.
     openContextMenu(e.clientX, e.clientY);
   });
-  canvas.addEventListener("pointerdown", async (e) => {
+  const onPointerDown = async (e, replay = false) => {
     if (!state.baseW) return;
 
     // ---- ติดตามปากกา: ใช้แยกฝ่ามือ/นิ้ว ----
@@ -8194,31 +8262,52 @@ function bindCanvas() {
     // แต่ pointerdown ไปวาง marker/riser/draft ไปแล้วก่อนถึงจุดนั้น — การย้อนลบทีหลัง
     // ทำไม่ได้ครบ (eraser ไปลบของจริงไปแล้ว) ฝ่ามือจึงต้องถูกกันที่ pointerdown เลย
     // และยอมทิ้งการซูมด้วย 2 นิ้วในโหมดนี้ (โหมดล็อกปากกาตั้งใจให้ปากกาเป็นตัวหลัก)
-    const palmInPen = isPalmContact(e) && state.pointers.size < 1 && fingerBlockedInPenMode(e);
+    const palmInPen = isPalmTouchAtDown(e);
     if (state.blockedPointers.has(e.pointerId)) { e.preventDefault(); return; }
     e.preventDefault();
     state.lastPointerType = e.pointerType || "mouse";
     safeCapture(canvas, e.pointerId);
     const pt = eventPoint(e);
-    // A palm in pen-lock mode still joins the pointer list, so a real second
-    // finger can pair with it for a pinch, but it is flagged as blocked: it
-    // must never reach a tool (that is what placed a second marker before)
-    // and its pointerup will be skipped below.
+    // A palm still joins the pointer list (flagged as blocked) so it leaves
+    // with its own pointerup, but it never reaches a tool and never becomes
+    // half of a pinch.
     if (palmInPen) state.blockedPointers.add(e.pointerId);
     if (state.calib) { handleCalibrationClick(pt); return; }
-    if (state.pointers.size === 1) {
-      const [other] = state.pointers.values();
-      state.pinch = { d: Math.hypot(e.clientX - other.x, e.clientY - other.y), zoom: state.zoom };
+    // A pinch only ever starts between two fingers. A pen on the glass plus a
+    // finger is never a pinch (the finger is a palm), so a resting palm cannot
+    // clear an open draft or zoom the sheet in the middle of a pen stroke.
+    const otherPts = [...state.pointers.values()];
+    const firstOther = otherPts.length === 1 ? otherPts[0] : null;
+    if (firstOther && isTouchPointer(e) && firstOther.type === "touch") {
+      state.pinch = { d: Math.hypot(e.clientX - firstOther.x, e.clientY - firstOther.y), zoom: state.zoom };
+    } else {
+      state.pinch = null;
     }
-    state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType || "mouse" });
     if (palmInPen) return;
-    if (state.pointers.size === 2) {
+    if (state.pointers.size === 2 && state.pinch) {
+      // Real two-finger pinch: the held first finger never reached a tool, so
+      // only the pan candidate is dropped. An open click-chain draft (wire or
+      // rack points already placed with the pen) must survive a pinch-zoom.
+      state.pendingTouch = null;
       state.drag = null;
-      state.draft = null;
       state.touchPan = null;
       state.pinchMoved = false;
       state.pointers.forEach(p => { p.pinched = true; });
       return;
+    }
+    // Pen grab-to-stretch: with a riser selected, a nib press on its dot
+    // stretches the length (what the mouse gets by pressing and dragging).
+    // A pen drag anywhere else still pans the sheet; the barrel button too.
+    if (state.tool === "riser" && isPenPointer(e) && !penSecondaryButton(e) && state.selectedId) {
+      const selR = state.project.items.find(it => it.id === state.selectedId);
+      if (selR && selR.type === "riser" && (selR.page ?? 1) === pageNumber() && selR.pdfId === state.project.activePdfId) {
+        const grabDist = Math.hypot((selR.x - pt.x) * state.baseW * state.zoom, (selR.y - pt.y) * state.baseH * state.zoom);
+        if (grabDist <= 22) {
+          state.riserDrag = { pointerId: e.pointerId, itemId: selR.id, startY: e.clientY, baseMeters: selR.meters, moved: false, grab: true };
+          return;
+        }
+      }
     }
     // ---- โหมดปากกา: ลากปากกา 1 จุด = เลื่อนภาพ ----
     //   ใช้ "แตะ=วางจุด, ลาก=เลื่อนภาพ": จุดจะถูกวางจริงตอน pointerup
@@ -8263,6 +8352,14 @@ function bindCanvas() {
         secondary: false, moved: false, touch: true
       };
       canvas.style.cursor = "crosshair";
+      return;
+    }
+    // Auto / mouse mode: a finger is a normal pointer (tap places, drag draws),
+    // but the tool must not fire on the first finger of a pinch. Hold the
+    // press until the finger lifts (a tap) or passes the pan slop (a drag);
+    // a second finger arriving first cancels it and becomes the pinch.
+    if (!replay && isTouchPointer(e) && state.inputMode !== "pen" && state.pointers.size === 1) {
+      state.pendingTouch = { event: e, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY };
       return;
     }
     if (state.ai.mode === "count-region" || state.ai.mode === "wire-region" || state.ai.mode === "legend-region") {
@@ -8402,14 +8499,28 @@ function bindCanvas() {
       beginAnnotDrag(norm, e.pressure);
       return;
     }
-  });
+  };
+  canvas.addEventListener("pointerdown", (e) => { onPointerDown(e, false); });
   canvas.addEventListener("pointermove", (e) => {
     // A side-button zoom is still a pen on the glass, but it is navigation, not
     // writing: it must not keep the palm window open (that refused the intended
     // one-finger pan for 700 ms after every zoom).
     const penNavOnly = state.penNavOnlyPointer === e.pointerId && penSecondaryButton(e);
     if (isPenPointer(e) && !penNavOnly) { state.penContact = true; state.penContactAt = Date.now(); notePenSeen(); }
-    if (state.pointers.has(e.pointerId)) state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (state.pointers.has(e.pointerId)) {
+      const prevPtr = state.pointers.get(e.pointerId);
+      state.pointers.set(e.pointerId, { ...prevPtr, x: e.clientX, y: e.clientY });
+    }
+    // First finger held in auto/mouse mode: it stays a tap until it travels
+    // past the pan slop. Then replay the original press at the contact point
+    // so the tool starts exactly where the finger landed, and let this move
+    // continue as the normal drag.
+    if (state.pendingTouch && state.pendingTouch.pointerId === e.pointerId) {
+      const pd = state.pendingTouch;
+      if (Math.hypot(e.clientX - pd.startX, e.clientY - pd.startY) < Pen.PAN_THRESHOLD) return;
+      state.pendingTouch = null;
+      onPointerDown(pd.event, true);
+    }
     if (state.pointers.size === 2 && state.pinch) {
       const pts = [...state.pointers.values()];
       const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -8426,6 +8537,9 @@ function bindCanvas() {
       applyTransform();
       return;
     }
+    // A refused palm (or the first finger held for a possible pinch) never
+    // drives the pick ring, drafts or drags.
+    if (state.blockedPointers.has(e.pointerId)) return;
     if (!state.baseW) return;
     const raw = eventPoint(e);
     const pt = snapPoint(raw, e);
@@ -8537,7 +8651,21 @@ function bindCanvas() {
   $("canvasContextMenu")?.querySelectorAll("[data-ctx]").forEach(btn => {
     btn.addEventListener("click", () => runContextCommand(btn));
   });
-  const endPointer = (e) => {
+  const endPointer = (e, replay = false) => {
+    // First finger held in auto/mouse mode lifted without ever becoming a
+    // drag: it is a real tap. Replay the press for the tool, then finish it
+    // with this same pointerup so the tap behaves exactly like a mouse click.
+    if (!replay && state.pendingTouch && state.pendingTouch.pointerId === e.pointerId) {
+      const pd = state.pendingTouch;
+      state.pendingTouch = null;
+      state.pointers.delete(e.pointerId);
+      if (state.pointers.size < 2) { state.pinch = null; state.pinchMoved = false; }
+      if (e.type === "pointerup") {
+        onPointerDown(pd.event, true);
+        endPointer(e, true);
+      }
+      return;
+    }
     // A touch that was refused at pointerdown must not run any tool logic now,
     // but it still has to leave the pointer list or the next pinch would pair
     // against a finger that is no longer on the glass.
