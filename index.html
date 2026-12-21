@@ -34,7 +34,7 @@
         <path d="M8 14h24M8 20h24M8 26h24M14 8v24M20 8v24M26 8v24" />
       </g>
       <path d="M22.8 7.5 12.5 22.2h5.8l-1.4 10.3 11.6-15.4h-5.9l.2-9.6z" fill="#fffbeb" />
-      <circle cx="30.6" cy="30.6" r="3.4" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="1.3" />
+      <circle cx="30.6" cy="30.6" r="3.4" fill="#059669" stroke="#e0f2fe" stroke-width="1.3" />
     </symbol>
   </svg>
 
@@ -45,7 +45,7 @@
       <button type="button" id="btnBrandHome" class="flex items-center gap-1.5 shrink-0 p-1 pr-1.5 mr-0.5 border-r border-gray-800 rounded-lg cursor-pointer select-none transition-colors hover:bg-amber-500/10 active:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70" title="กลับหน้าสร้างโครงการใหม่ / เปิดโครงการที่เซฟไว้" aria-label="กลับหน้าสร้างโครงการใหม่ และเปิดรายการโครงการที่เซฟไว้">
         <svg class="w-7 h-7 shrink-0 drop-shadow-[0_2px_6px_rgba(245,158,11,0.35)]" viewBox="0 0 40 40" aria-hidden="true"><use href="#hiroLogo"></use></svg>
         <span class="hidden lg:flex flex-col leading-none text-left">
-          <span class="text-[12.5px] font-extrabold tracking-tight text-white">Hiroisho <span class="text-amber-400">Pro</span></span>
+          <span class="text-[12.5px] font-extrabold tracking-tight text-gray-900">Hiroisho <span class="text-amber-700">Pro</span></span>
           <span class="text-[8.5px] font-semibold tracking-[0.14em] text-gray-500">拾い書 · PDF TAKEOFF</span>
         </span>
       </button>
@@ -126,7 +126,7 @@
         <i data-lucide="cloud-upload" class="w-3.5 h-3.5 shrink-0"></i>
         <span class="hidden 2xl:inline">เซฟ Drive</span>
       </button>
-      <button id="btnSaveProjectJson" data-more-item="1" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-700 border border-gray-700 text-amber-300 text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap" title="บันทึกโปรเจกต์ (.hiroisho.json)">
+      <button id="btnSaveProjectJson" data-more-item="1" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-amber-300 text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap" title="บันทึกโปรเจกต์ (.hiroisho.json)">
         <i data-lucide="save" class="w-3.5 h-3.5 shrink-0"></i>
         <span class="hidden lg:inline">บันทึก</span>
       </button>
@@ -205,8 +205,8 @@
       </button>
       <div id="inputModeGroup" class="flex items-center bg-gray-100 border border-gray-700 rounded-lg p-0.5" title="เลือกโหมดอินพุต: อัตโนมัติ / โหมดเมาส์ / โหมดปากกา (Apple Pencil, Huawei M-Pencil, S Pen)">
         <button type="button" data-inputmode="auto" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold bg-sky-500 text-gray-900" title="อัตโนมัติ: ใช้เมาส์/จอสัมผัสปกติ และสลับเป็นโหมดปากกาเองเมื่อตรวจพบสไตลัส"><i data-lucide="zap" class="w-3 h-3 inline-block align-[-2px] mr-0.5"></i>อัตโนมัติ</button>
-        <button type="button" data-inputmode="mouse" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold text-gray-600 hover:bg-gray-700" title="โหมดเมาส์: ลากด้วยเมาส์เพื่อเลื่อนภาพ (เหมาะกับคอม)"><i data-lucide="mouse" class="w-3 h-3 inline-block align-[-2px] mr-0.5"></i>เมาส์</button>
-        <button type="button" data-inputmode="pen" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold text-gray-600 hover:bg-gray-700" title="โหมดปากกา: แตะ=วางจุด · ลากปากกา 1 นิ้ว=เลื่อนภาพ · 2 นิ้ว=ซูม · เปิดกันฝ่ามืออัตโนมัติ"><i data-lucide="pen-tool" class="w-3 h-3 inline-block align-[-2px] mr-0.5"></i>ปากกา</button>
+        <button type="button" data-inputmode="mouse" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold text-gray-600 hover:bg-gray-200" title="โหมดเมาส์: ลากด้วยเมาส์เพื่อเลื่อนภาพ (เหมาะกับคอม)"><i data-lucide="mouse" class="w-3 h-3 inline-block align-[-2px] mr-0.5"></i>เมาส์</button>
+        <button type="button" data-inputmode="pen" class="input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold text-gray-600 hover:bg-gray-200" title="โหมดปากกา: แตะ=วางจุด · ลากปากกา 1 นิ้ว=เลื่อนภาพ · 2 นิ้ว=ซูม · เปิดกันฝ่ามืออัตโนมัติ"><i data-lucide="pen-tool" class="w-3 h-3 inline-block align-[-2px] mr-0.5"></i>ปากกา</button>
       </div>
       <button id="btnPalmRejection" class="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap bg-gray-100 text-gray-600 border border-gray-700" title="กันฝ่ามือ: นิ้ว/ฝ่ามือที่แตะจอระหว่างใช้ปากกาจะไม่ถูกนับ (คีย์ลัด: M)">
         <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i>
@@ -265,7 +265,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gray-100/80 border border-gray-700 flex items-center justify-center mx-auto text-amber-400">
           <i data-lucide="file-up" class="w-7 h-7"></i>
         </div>
-        <h3 class="text-sm font-bold text-white">ลากไฟล์ PDF มาวางที่นี่ หรือกดปุ่มเปิดไฟล์</h3>
+        <h3 class="text-sm font-bold text-gray-900">ลากไฟล์ PDF มาวางที่นี่ หรือกดปุ่มเปิดไฟล์</h3>
         <p class="text-xs text-gray-400">รองรับการเปิดหลายไฟล์พร้อมกัน, ซูม 2 นิ้ว, Apple Pencil / S Pen และ Export Non-Flatten PDF</p>
         <label class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold text-xs cursor-pointer shadow-lg">
           <i data-lucide="folder-open" class="w-4 h-4"></i> เลือกไฟล์แบบแปลน PDF
@@ -375,10 +375,10 @@
         <!-- Step 1: Horizontal Polyline Controls -->
         <div id="wireHorizontalControls" class="space-y-1.5">
           <div class="grid grid-cols-3 gap-1">
-            <button id="btnWireUndoPoint" type="button" class="px-2 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-700 text-gray-700 text-[11px] font-semibold flex items-center justify-center gap-1" title="คีย์ลัด: Backspace">
+            <button id="btnWireUndoPoint" type="button" class="px-2 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold flex items-center justify-center gap-1" title="คีย์ลัด: Backspace">
               <i data-lucide="undo-2" class="w-3.5 h-3.5"></i><span>ถอยจุด</span>
             </button>
-            <button id="btnWireCancelAll" type="button" class="px-2 py-1.5 rounded-xl bg-rose-900/60 hover:bg-rose-800 text-rose-200 text-[11px] font-semibold flex items-center justify-center gap-1" title="คีย์ลัด: Esc">
+            <button id="btnWireCancelAll" type="button" class="px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold flex items-center justify-center gap-1" title="คีย์ลัด: Esc">
               <i data-lucide="x" class="w-3.5 h-3.5"></i><span>ยกเลิก</span>
             </button>
             <button id="btnWireFinishHorizontal" type="button" class="px-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center justify-center gap-1" title="บันทึกเฉพาะแนวราบ (คีย์ลัด: Enter / คลิกขวา)">
@@ -413,7 +413,7 @@
             <span id="riserLengthHint">ระยะ 3.0m ดิ่งขึ้น</span> — ลากขึ้น/ลงหลังวางจุดเพื่อยืดระยะ หรือพิมพ์ตัวเลขด้านบน<span class="block"> · แอปจำระยะล่าสุดให้อัตโนมัติ (เริ่มต้น 3.0 m)</span>
           </div>
           <div class="grid grid-cols-2 gap-1.5">
-            <button id="btnRiserCancel" type="button" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-600 text-[11px] font-semibold">
+            <button id="btnRiserCancel" type="button" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 text-[11px] font-semibold">
               ยกเลิก
             </button>
             <button id="btnRiserCommit" type="button" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center justify-center gap-1">
@@ -428,11 +428,11 @@
         <button id="btnZoomOut" class="px-1.5 hover:text-amber-400 font-bold">−</button>
         <span id="zoomLevelText" class="font-mono text-gray-600">100%</span>
         <button id="btnZoomIn" class="px-1.5 hover:text-amber-400 font-bold">+</button>
-        <button id="btnZoomFit" class="px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-gray-600 text-[10px] inline-flex items-center gap-1"><i data-lucide="maximize" class="w-3 h-3"></i>พอดีจอ</button>
+        <button id="btnZoomFit" class="px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-600 text-[10px] inline-flex items-center gap-1"><i data-lucide="maximize" class="w-3 h-3"></i>พอดีจอ</button>
       </div>
 
       <!-- AI Region Selection Banner (Multi-Shape: Rect / Polygon / Lasso + Live Dimensions + Adjustable Region) -->
-      <div id="aiRegionBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-purple-950/95 backdrop-blur border border-purple-400/70 rounded-xl px-3.5 py-2 shadow-2xl flex flex-wrap items-center justify-center gap-2 text-xs pointer-events-auto max-w-[95vw]">
+      <div id="aiRegionBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-purple-50 backdrop-blur border border-purple-300 rounded-xl px-3.5 py-2 shadow-2xl flex flex-wrap items-center justify-center gap-2 text-xs pointer-events-auto max-w-[95vw]">
         <span class="text-purple-200 font-bold flex items-center gap-1.5"><i data-lucide="scan" class="w-3.5 h-3.5"></i><span id="aiRegionBannerText">เลือกพื้นที่โซน (ลากกรอบ / จิ้มหลายเหลี่ยม / วาดอิสระ)</span></span>
         <span id="aiRegionDimBadge" class="hidden px-2 py-0.5 rounded bg-gray-100/90 border border-purple-400/40 font-mono text-[11px] text-amber-300 font-bold">0.0m × 0.0m</span>
         <div id="aiBannerShapeSelector" class="flex items-center gap-1 bg-gray-100/90 border border-purple-500/40 rounded-lg p-0.5 text-[11px]">
@@ -441,9 +441,9 @@
           <button type="button" data-zoneshape="lasso" class="zone-shape-btn px-2 py-0.5 rounded text-gray-600 hover:bg-gray-100 font-semibold">✍️ วาดอิสระ</button>
         </div>
         <button id="btnConfirmPolyZone" type="button" class="hidden px-2.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1"><i data-lucide="check" class="w-3 h-3"></i> ยืนยันพื้นที่โซน</button>
-        <button id="btnUndoPolyPoint" type="button" class="hidden px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-amber-300 text-[11px] font-semibold">↩ ถอยจุด</button>
-        <button id="btnRedrawAiRegion" type="button" class="hidden px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-sky-300 text-[11px] font-semibold flex items-center gap-1"><i data-lucide="refresh-cw" class="w-3 h-3"></i> วาดใหม่</button>
-        <button id="btnCancelAiRegion" type="button" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-gray-700 text-[11px] font-semibold">ยกเลิก</button>
+        <button id="btnUndoPolyPoint" type="button" class="hidden px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-amber-300 text-[11px] font-semibold">↩ ถอยจุด</button>
+        <button id="btnRedrawAiRegion" type="button" class="hidden px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-sky-300 text-[11px] font-semibold flex items-center gap-1"><i data-lucide="refresh-cw" class="w-3 h-3"></i> วาดใหม่</button>
+        <button id="btnCancelAiRegion" type="button" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold">ยกเลิก</button>
       </div>
           <!-- ANNOTATION PALETTE (US-30): the per-page markup list, floating over the
            canvas. Same ids and handlers as before; opened by btnAnnotPanel. -->
@@ -451,7 +451,7 @@
         <div class="space-y-2">
                 <div class="flex items-center justify-between">
                   <span class="font-bold text-sky-400 flex items-center gap-1.5"><i data-lucide="list" class="w-4 h-4"></i> หมายเหตุในหน้านี้ <span id="annotListCount" class="text-gray-500 text-[10px]">(0)</span></span>
-                  <button id="btnCloseAnnotList" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-gray-600 text-[11px] font-semibold">ปิด</button>
+                  <button id="btnCloseAnnotList" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-600 text-[11px] font-semibold">ปิด</button>
                 </div>
                 <div id="annotListBody" class="space-y-1 max-h-56 overflow-auto text-[11px]"></div>
               </div>
@@ -520,14 +520,14 @@
                           + เพิ่มไฟล์
                           <input type="file" id="inputPdfFiles" accept="application/pdf" multiple class="hidden" />
                         </label>
-                        <label class="cursor-pointer px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 border border-gray-700 text-sky-300 font-semibold text-[11px]" title="อัปเดตแบบแก้ไข (Revision)">
+                        <label class="cursor-pointer px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 border border-gray-700 text-sky-300 font-semibold text-[11px]" title="อัปเดตแบบแก้ไข (Revision)">
                           Rev↑
                           <input type="file" id="inputRevisionPdf" accept="application/pdf" class="hidden" />
                         </label>
                       </div>
                     </div>
 
-                    <select id="selectActivePdf" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-white">
+                    <select id="selectActivePdf" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900">
                       <option value="">-- ยังไม่มีไฟล์ PDF --</option>
                     </select>
 
@@ -549,7 +549,7 @@
                           <option value="300">1:300</option>
                           <option value="custom">กำหนดเอง...</option>
                         </select>
-                        <button id="btnCalibrate2Pt" type="button" class="shrink-0 whitespace-nowrap px-1.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-700 border border-gray-700 text-amber-300 text-[11px] font-bold" title="วัดระยะอ้างอิง 2 จุด">
+                        <button id="btnCalibrate2Pt" type="button" class="shrink-0 whitespace-nowrap px-1.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-amber-300 text-[11px] font-bold" title="วัดระยะอ้างอิง 2 จุด">
                           <i data-lucide="ruler" class="w-3 h-3 inline-block align-[-2px] mr-0.5"></i>2จุด
                         </button>
                       </div>
@@ -572,13 +572,13 @@
                       <button id="btnOpenAreaSetup" class="text-[11px] text-emerald-400 hover:underline flex items-center gap-1"><i data-lucide="map-pin" class="w-3 h-3"></i> จัดการพื้นที่</button>
                     </div>
                     <div class="grid grid-cols-3 gap-1">
-                      <select id="selectSiteBuilding" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1.5 py-1 text-[11px] text-white" title="อาคาร/โซน (棟)">
+                      <select id="selectSiteBuilding" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1.5 py-1 text-[11px] text-gray-900" title="อาคาร/โซน (棟)">
                         <option value="">棟 (ว่าง)</option>
                       </select>
-                      <select id="selectSiteFloor" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1.5 py-1 text-[11px] text-white" title="ชั้น (階)">
+                      <select id="selectSiteFloor" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1.5 py-1 text-[11px] text-gray-900" title="ชั้น (階)">
                         <option value="">階 (ว่าง)</option>
                       </select>
-                      <select id="selectSiteZone" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1.5 py-1 text-[11px] text-white" title="แบ่งพื้นที่ (区分け)">
+                      <select id="selectSiteZone" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1.5 py-1 text-[11px] text-gray-900" title="แบ่งพื้นที่ (区分け)">
                         <option value="">区分け (ว่าง)</option>
                       </select>
                     </div>
@@ -586,7 +586,7 @@
                       <span id="pageFloorHintText" class="text-[10px] leading-snug text-gray-400">ชั้นของหน้านี้: -</span>
                       <span class="flex shrink-0 items-center gap-1">
                         <button id="btnUseSuggestedFloor" type="button" class="hidden px-1.5 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-bold" title="ใช้ชั้นที่เดาจากชื่อแบบ"></button>
-                        <button id="btnForgetPageFloor" type="button" class="hidden px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-gray-600 text-[10px]" title="ลืมชั้นที่จำไว้ของหน้านี้">ลืม</button>
+                        <button id="btnForgetPageFloor" type="button" class="hidden px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-600 text-[10px]" title="ลืมชั้นที่จำไว้ของหน้านี้">ลืม</button>
                       </span>
                     </div>
                   </div>
@@ -645,23 +645,23 @@
                       <div id="specWireGroup" class="hidden space-y-1">
                         <div class="grid grid-cols-2 gap-1">
                           <label class="block"><span class="block text-[9.5px] text-gray-400">区分</span>
-                            <select id="specSelSide" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white">
+                            <select id="specSelSide" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900">
                               <option value="一般">一般</option>
                               <option value="1次側">1次側</option>
                             </select></label>
                           <label class="block"><span class="block text-[9.5px] text-gray-400">ชื่อวงจร (回路)</span>
-                            <input type="text" id="specInputCircuit" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white" /></label>
+                            <input type="text" id="specInputCircuit" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900" /></label>
                         </div>
                         <div class="grid grid-cols-3 gap-1">
                           <label class="block"><span class="block text-[9.5px] text-gray-400">ชนิดสาย</span>
-                            <select id="specSelWireType" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-gothic"></select></label>
+                            <select id="specSelWireType" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-gothic"></select></label>
                           <label class="block"><span class="block text-[9.5px] text-gray-400">ขนาดสาย</span>
-                            <select id="specSelWireSize" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-gothic"></select></label>
+                            <select id="specSelWireSize" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-gothic"></select></label>
                           <label class="block"><span class="block text-[9.5px] text-gray-400">จำนวน</span>
-                            <input type="number" id="specInputWireCount" min="1" max="99" step="1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-mono" /></label>
+                            <input type="number" id="specInputWireCount" min="1" max="99" step="1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-mono" /></label>
                         </div>
                         <label class="block"><span class="block text-[9.5px] text-gray-400">วิธีเดินสาย (配線方法)</span>
-                          <select id="specSelWiringMethod" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-gothic">
+                          <select id="specSelWiringMethod" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-gothic">
                             <option value="ｺ">ｺ(ｺﾛｶﾞｼ)</option>
                             <option value="ﾄﾞ">ﾄﾞ(土中)</option>
                             <option value="ｶ">ｶ(配管内)</option>
@@ -673,23 +673,23 @@
                         <div id="specConduitGroup" class="space-y-1 rounded-lg bg-gray-100/70 border border-gray-800 px-1.5 py-1">
                           <div class="grid grid-cols-2 gap-1">
                             <label class="block"><span class="block text-[9.5px] text-gray-400">วิธีท่อ</span>
-                              <select id="specSelConduitMethod" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-gothic">
+                              <select id="specSelConduitMethod" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-gothic">
                                 <option value="ｲ">ｲ(隠蔽)</option>
                                 <option value="ﾛ">ﾛ(露出)</option>
                                 <option value="ﾛﾄ">ﾛﾄ(露出・塗装)</option>
                                 <option value="ﾄﾞ">ﾄﾞ(土中)</option>
                               </select></label>
                             <label class="block"><span class="block text-[9.5px] text-gray-400">จำนวนท่อ</span>
-                              <input type="number" id="specInputConduitCount" min="0" max="99" step="1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-mono" /></label>
+                              <input type="number" id="specInputConduitCount" min="0" max="99" step="1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-mono" /></label>
                           </div>
                           <label class="block"><span class="block text-[9.5px] text-gray-400">ชนิดท่อ (管種)</span>
-                            <select id="specSelConduitType" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-gothic"></select></label>
+                            <select id="specSelConduitType" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-gothic"></select></label>
                         </div>
                         <div id="specConduitBlocked" class="hidden text-[9.5px] text-amber-300 leading-snug">วิธีเดินสายนี้ไม่มีท่อ — ระบบจะบันทึกจำนวนท่อเป็น 0 และล้างชนิดท่อ</div>
                       </div>
                       <div id="specRiserMetersRow" class="hidden">
                         <label class="block"><span class="block text-[9.5px] text-gray-400">ระยะแนวดิ่ง (m) 0.1–999</span>
-                          <input type="number" id="specInputRiserMeters" min="0.1" max="999" step="0.1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-mono" /></label>
+                          <input type="number" id="specInputRiserMeters" min="0.1" max="999" step="0.1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-mono" /></label>
                       </div>
                       <div id="specExtrasGroup" class="hidden space-y-1">
                         <div class="flex items-center justify-between">
@@ -702,15 +702,15 @@
                       <div id="specRackGroup" class="hidden space-y-1">
                         <div class="grid grid-cols-2 gap-1">
                           <label class="block"><span class="block text-[9.5px] text-gray-400">ชนิดราง</span>
-                            <select id="specSelRackSpec" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-gothic"></select></label>
+                            <select id="specSelRackSpec" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-gothic"></select></label>
                           <label class="block"><span class="block text-[9.5px] text-gray-400">จำนวนราง</span>
-                            <input type="number" id="specInputRackCount" min="1" max="99" step="1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-mono" /></label>
+                            <input type="number" id="specInputRackCount" min="1" max="99" step="1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-mono" /></label>
                         </div>
                         <div class="grid grid-cols-2 gap-1">
                           <label class="block"><span class="block text-[9.5px] text-gray-400">ข้อต่อ</span>
-                            <select id="specSelRackFitting" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-gothic"></select></label>
+                            <select id="specSelRackFitting" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-gothic"></select></label>
                           <label class="block"><span class="block text-[9.5px] text-gray-400">จำนวนข้อต่อ</span>
-                            <input type="number" id="specInputRackFittingQty" min="0" max="99" step="1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white font-mono" /></label>
+                            <input type="number" id="specInputRackFittingQty" min="0" max="99" step="1" class="w-full min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900 font-mono" /></label>
                         </div>
                       </div>
                       <div id="specSavedHint" class="hidden text-[9.5px] text-emerald-300"></div>
@@ -719,9 +719,9 @@
                       <div class="text-[10px] font-bold text-emerald-300">แก้ไข ระบบ / อาคาร / ชั้น / พื้นที่ ของรายการนี้:</div>
                       <select id="editSelSystem" class="w-full min-w-0 bg-gray-100 border border-sky-500/40 rounded px-1 py-1 text-[10px] text-sky-200 font-bold" title="ระบบงานของรายการนี้"></select>
                       <div class="grid grid-cols-3 gap-1">
-                        <select id="editSelBuilding" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white" title="อาคาร/โซน (棟)"></select>
-                        <select id="editSelFloor" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white" title="ชั้น (階)"></select>
-                        <select id="editSelZone" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-white" title="แบ่งพื้นที่ (区分け)"></select>
+                        <select id="editSelBuilding" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900" title="อาคาร/โซน (棟)"></select>
+                        <select id="editSelFloor" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900" title="ชั้น (階)"></select>
+                        <select id="editSelZone" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-1 text-[10px] text-gray-900" title="แบ่งพื้นที่ (区分け)"></select>
                       </div>
                     </div>
                   </div>
@@ -745,10 +745,10 @@
         <div class="flex items-center justify-between">
           <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="pen-line" class="w-4 h-4"></i> ตั้งค่าหมายเหตุ</span>
           <div class="flex items-center gap-1">
-            <button id="btnAnnotDelete" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุที่เลือก (Delete)">
+            <button id="btnAnnotDelete" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold" title="ลบหมายเหตุที่เลือก (Delete)">
               ลบที่เลือก
             </button>
-            <button id="btnClearPageAnnots" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-rose-900 text-rose-300 text-[11px] font-semibold" title="ลบหมายเหตุทั้งหมดในหน้านี้">
+            <button id="btnClearPageAnnots" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold" title="ลบหมายเหตุทั้งหมดในหน้านี้">
               ลบทั้งหน้า
             </button>
           </div>
@@ -852,10 +852,10 @@
 
         <!-- Export / Import (US-13) -->
         <div class="grid grid-cols-2 gap-2 pt-1 border-t border-gray-800">
-          <button id="btnExportAnnots" class="px-2 py-1 rounded bg-gray-100 hover:bg-gray-700 text-sky-300 text-[11px] font-semibold" title="ดาวน์โหลด .annotations.json ของทั้งโปรเจกต์">
+          <button id="btnExportAnnots" class="px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-sky-300 text-[11px] font-semibold" title="ดาวน์โหลด .annotations.json ของทั้งโปรเจกต์">
             ส่งออก
           </button>
-          <button id="btnImportAnnots" class="px-2 py-1 rounded bg-gray-100 hover:bg-gray-700 text-sky-300 text-[11px] font-semibold" title="นำเข้า .annotations.json (เพิ่มเข้าไป ไม่ทับของเดิม)">
+          <button id="btnImportAnnots" class="px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-sky-300 text-[11px] font-semibold" title="นำเข้า .annotations.json (เพิ่มเข้าไป ไม่ทับของเดิม)">
             นำเข้า
           </button>
         </div>
@@ -865,19 +865,19 @@
                         <div id="panelCountSettings" class="space-y-2">
                     <div class="flex items-center justify-between">
                       <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="circle-dot" class="w-4 h-4"></i> ตั้งค่านับอุปกรณ์</span>
-                      <button id="btnOpenMasterCatalog" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-sky-300 text-[11px] font-semibold">
+                      <button id="btnOpenMasterCatalog" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-sky-300 text-[11px] font-semibold">
                         ฐานข้อมูลอุปกรณ์
                       </button>
                     </div>
                     <div>
                       <label class="block text-[10px] text-gray-400 mb-0.5">กรองหมวดอุปกรณ์ (工種)</label>
-                      <select id="selectCatalogCategoryFilter" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+                      <select id="selectCatalogCategoryFilter" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-gothic">
                         <option value="">ทั้งหมด (All)</option>
                       </select>
                     </div>
                     <div>
                       <label class="block text-[10px] text-gray-400 mb-0.5">เลือกอุปกรณ์ (名称 / 仕様1-3)</label>
-                      <select id="selectCountEquipment" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-white font-gothic"></select>
+                      <select id="selectCountEquipment" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-gray-900 font-gothic"></select>
                     </div>
                     <label class="flex items-center gap-1.5 text-[11px] text-gray-600 cursor-pointer select-none bg-gray-100/70 border border-gray-800 rounded-lg px-2 py-1">
                       <input type="checkbox" id="chkPenSnap" checked class="rounded bg-gray-100 border-gray-600 text-emerald-500 focus:ring-0 cursor-pointer" />
@@ -902,7 +902,7 @@
                   </div><div id="panelWireSettings" class="hidden space-y-2">
                     <div class="flex items-center justify-between">
                       <span class="font-bold text-sky-400 flex items-center gap-1.5"><i data-lucide="spline" class="w-4 h-4"></i> ตั้งค่าเดินสาย/ท่อ</span>
-                      <button id="btnOpenWireMasterDb" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-sky-300 text-[11px] font-semibold">
+                      <button id="btnOpenWireMasterDb" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-sky-300 text-[11px] font-semibold">
                         ฐานข้อมูลสาย/ท่อ
                       </button>
                     </div>
@@ -931,7 +931,7 @@
                         </select>
                       </div>
                       <div>
-                        <input type="text" id="inputWireCircuitName" placeholder="ระบุวงจร เช่น 1T-1 ～ 2T-1 หรือ 回路1" class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-gothic focus:border-amber-400 focus:outline-none" />
+                        <input type="text" id="inputWireCircuitName" placeholder="ระบุวงจร เช่น 1T-1 ～ 2T-1 หรือ 回路1" class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-gothic focus:border-amber-400 focus:outline-none" />
                       </div>
                     </div>
 
@@ -939,21 +939,21 @@
                     <div>
                       <label class="block text-[10px] text-gray-400 mb-0.5">ชนิดสาย (電線種別)</label>
                       <div class="flex gap-1 items-center">
-                        <select id="selectWireType" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
-                        <button type="button" data-quickadd="wireTypes" class="shrink-0 w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-700 border border-gray-700 text-sky-400 font-bold flex items-center justify-center">+</button>
+                        <select id="selectWireType" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-gothic"></select>
+                        <button type="button" data-quickadd="wireTypes" class="shrink-0 w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-sky-400 font-bold flex items-center justify-center">+</button>
                       </div>
                     </div>
                     <div>
                       <label class="block text-[10px] text-gray-400 mb-0.5">ขนาดสาย (サイズ)</label>
                       <div class="flex gap-1 items-center">
-                        <select id="selectWireSize" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
-                        <button type="button" data-quickadd="wireSizes" class="shrink-0 w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-700 border border-gray-700 text-sky-400 font-bold flex items-center justify-center">+</button>
+                        <select id="selectWireSize" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-gothic"></select>
+                        <button type="button" data-quickadd="wireSizes" class="shrink-0 w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-sky-400 font-bold flex items-center justify-center">+</button>
                       </div>
                     </div>
                     <div class="grid grid-cols-2 gap-1.5">
                       <div>
                         <label class="block text-[10px] text-gray-400 mb-0.5">จำนวนเส้นสาย (x)</label>
-                        <input type="number" id="inputWireCount" value="1" min="1" max="99" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-mono" />
+                        <input type="number" id="inputWireCount" value="1" min="1" max="99" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-mono" />
                       </div>
                       <div>
                         <label class="block text-[10px] text-gray-400 mb-0.5">จำนวนท่อ</label>
@@ -974,7 +974,7 @@
                     <!-- Wiring Method (配線方法) -->
                     <div>
                       <label class="block text-[10px] text-gray-400 mb-0.5">วิธีติดตั้งสายไฟ (配線方法)</label>
-                      <select id="selectWiringMethod" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+                      <select id="selectWiringMethod" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-gothic">
                         <option value="ｺ">ｺ(ｺﾛｶﾞｼ)</option>
                         <option value="ﾄﾞ">ﾄﾞ(土中)</option>
                         <option value="ｶ">ｶ(配管内)</option>
@@ -995,7 +995,7 @@
                     <div id="conduitConfigRow" class="grid grid-cols-2 gap-1.5">
                       <div>
                         <label class="block text-[10px] text-gray-400 mb-0.5">วิธีติดตั้งท่อ (配管方法)</label>
-                        <select id="selectConduitMethod" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-1.5 py-1 text-xs text-white font-gothic">
+                        <select id="selectConduitMethod" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-1.5 py-1 text-xs text-gray-900 font-gothic">
                           <option value="ｲ">ｲ(隠蔽)</option>
                           <option value="ﾛ">ﾛ(露出)</option>
                           <option value="ﾛﾄ">ﾛﾄ(露出・塗装)</option>
@@ -1005,8 +1005,8 @@
                       <div>
                         <label class="block text-[10px] text-gray-400 mb-0.5">ชนิดท่อ (管種)</label>
                         <div class="flex gap-1 items-center">
-                          <select id="selectConduitType" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-1.5 py-1 text-xs text-white font-gothic"></select>
-                          <button type="button" data-quickadd="conduitTypes" class="shrink-0 w-6 h-7 rounded-lg bg-gray-100 hover:bg-gray-700 border border-gray-700 text-sky-400 font-bold flex items-center justify-center">+</button>
+                          <select id="selectConduitType" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-1.5 py-1 text-xs text-gray-900 font-gothic"></select>
+                          <button type="button" data-quickadd="conduitTypes" class="shrink-0 w-6 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-sky-400 font-bold flex items-center justify-center">+</button>
                         </div>
                       </div>
                     </div>
@@ -1028,7 +1028,7 @@
                       <span class="font-bold text-violet-300 inline-flex items-center gap-1.5">
                         <i data-lucide="git-fork" class="w-4 h-4"></i> 立上りハブ (จุดรวมแนวดิ่ง)
                       </span>
-                      <button type="button" id="btnHubReset" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-violet-300 text-[11px] font-semibold">รีเซ็ต 1.5m ↑</button>
+                      <button type="button" id="btnHubReset" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-violet-300 text-[11px] font-semibold">รีเซ็ต 1.5m ↑</button>
                     </div>
                     <div class="text-[10px] text-gray-400 leading-snug">
                       ปักจุดฮับลงบนแบบได้หลายจุด ระยะดิ่งของแต่ละฮับจะถูกบวกเข้าสายทุกเส้นที่มาเกาะ — สายแต่ละเส้นใช้สเปกสาย/ท่อของมันเอง
@@ -1036,13 +1036,13 @@
                     <div class="grid grid-cols-2 gap-1.5">
                       <div>
                         <label class="block text-[10px] text-gray-400 mb-0.5">ระยะดิ่งของฮับ (ม.)</label>
-                        <input type="number" id="inputHubMeters" min="0.1" max="999" step="0.1" value="1.5" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-mono font-bold" />
+                        <input type="number" id="inputHubMeters" min="0.1" max="999" step="0.1" value="1.5" class="w-full bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-mono font-bold" />
                       </div>
                       <div>
                         <label class="block text-[10px] text-gray-400 mb-0.5">ทิศทาง</label>
                         <div class="flex gap-1">
                           <button type="button" id="btnHubDirUp" class="flex-1 px-2 py-1 rounded-lg bg-violet-600 text-white font-bold text-xs" data-dir="↑">↑ ขึ้น</button>
-                          <button type="button" id="btnHubDirDown" class="flex-1 px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-600 font-bold text-xs" data-dir="↓">↓ ลง</button>
+                          <button type="button" id="btnHubDirDown" class="flex-1 px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold text-xs" data-dir="↓">↓ ลง</button>
                         </div>
                       </div>
                     </div>
@@ -1065,15 +1065,15 @@
                         </svg>
                         ถอดปริมาณ ราง CR/RW (ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ)
                       </span>
-                      <button id="btnOpenRackMasterDb" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-orange-300 text-[11px] font-semibold">
+                      <button id="btnOpenRackMasterDb" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-orange-300 text-[11px] font-semibold">
                         ฐานข้อมูลราง/ข้อต่อ
                       </button>
                     </div>
                     <div>
                       <label class="block text-[10px] text-gray-400 mb-0.5">ชนิด / ขนาดราง (ﾗｯｸ種別・幅)</label>
                       <div class="flex gap-1 items-center">
-                        <select id="selectRackSpec" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-gothic"></select>
-                        <button type="button" data-quickadd="rackSpecs" class="shrink-0 w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-700 border border-gray-700 text-orange-400 font-bold flex items-center justify-center">+</button>
+                        <select id="selectRackSpec" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-gothic"></select>
+                        <button type="button" data-quickadd="rackSpecs" class="shrink-0 w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-orange-400 font-bold flex items-center justify-center">+</button>
                       </div>
                     </div>
                     <div class="flex items-center justify-between gap-2">
@@ -1090,10 +1090,10 @@
                     <div class="p-2 rounded-lg bg-gray-100/90 border border-orange-500/30 space-y-1.5">
                       <label class="block text-[10px] font-bold text-orange-300">ข้อต่อราง / ฟิตติ้ง (継手・ﾌｨｯﾃｨﾝｸﾞ)</label>
                       <div class="flex gap-1 items-center">
-                        <select id="selectRackFitting" class="min-w-0 flex-1 bg-white border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+                        <select id="selectRackFitting" class="min-w-0 flex-1 bg-white border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-gothic">
                           <option value="">-- ไม่มีข้อต่อ --</option>
                         </select>
-                        <button type="button" data-quickadd="rackFittings" class="shrink-0 w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-700 border border-gray-700 text-orange-400 font-bold flex items-center justify-center">+</button>
+                        <button type="button" data-quickadd="rackFittings" class="shrink-0 w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-orange-400 font-bold flex items-center justify-center">+</button>
                       </div>
                       <div class="flex items-center justify-between gap-2">
                         <span class="text-[11px] text-gray-600">จำนวนข้อต่อในเส้นนี้:</span>
@@ -1119,7 +1119,7 @@
                   <div class="space-y-1.5">
                     <div class="flex items-center justify-between">
                       <span class="font-bold text-gray-700">สีที่ชอบ</span>
-                      <label for="inputAddFavoriteColor" class="relative cursor-pointer px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-700 border border-gray-600 text-[10px] text-amber-300 font-semibold flex items-center gap-1">
+                      <label for="inputAddFavoriteColor" class="relative cursor-pointer px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 border border-gray-600 text-[10px] text-amber-300 font-semibold flex items-center gap-1">
                         <span>+ เพิ่มสีที่ชอบ</span>
                         <input type="color" id="inputAddFavoriteColor" value="#059669" class="w-4 h-4 rounded cursor-pointer border-0 bg-transparent p-0" title="เลือกสีที่ต้องการเพิ่ม" />
                       </label>
@@ -1138,10 +1138,10 @@
                         <input type="range" id="inputTagPlateOpacity" min="0" max="100" step="5" value="0"
                                class="flex-1 min-w-0 accent-amber-500" title="พื้นขาวใต้ข้อความป้าย tag (0-100%)" />
                         <input type="number" id="inputTagPlateOpacityNumber" min="0" max="100" step="5" value="0"
-                               class="tag-plate-number w-14 shrink-0 bg-gray-100 border border-gray-700 rounded px-1 py-0.5 text-center font-mono text-[11px] text-white"
+                               class="tag-plate-number w-14 shrink-0 bg-gray-100 border border-gray-700 rounded px-1 py-0.5 text-center font-mono text-[11px] text-gray-900"
                                title="พิมพ์เลข 0-100 แล้วกด Enter" />
                         <button type="button" id="btnResetTagPlateOpacity"
-                                class="tag-plate-reset shrink-0 px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-700 border border-gray-700 text-[10px] font-semibold text-gray-700 disabled:opacity-40 disabled:pointer-events-none"
+                                class="tag-plate-reset shrink-0 px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-200 border border-gray-700 text-[10px] font-semibold text-gray-700 disabled:opacity-40 disabled:pointer-events-none"
                                 title="กลับค่าเริ่มต้น 0%">รีเซ็ต 0%</button>
                       </div>
                       <div id="tagPlateOpacityHelp" class="tag-plate-help text-[9.5px] leading-snug text-gray-500">
@@ -1207,7 +1207,7 @@
                     </div>
                     <div class="grid grid-cols-2 gap-2 pt-1">
                       <label class="block text-[10px] text-gray-400">ขนาดหัวปากกา (เส้น/จุด/แท็ก)
-                        <select id="selectPenSize" class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-xs text-white font-gothic">
+                        <select id="selectPenSize" class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-900 font-gothic">
                           <option value="0.1">0.1 (บางมาก)</option>
                           <option value="0.3">0.3 (บาง)</option>
                           <option value="0.5" selected>0.5 (มาตรฐาน)</option>
@@ -1246,18 +1246,18 @@
                             <button id="btnDeleteCheckedItems" class="px-2 py-0.5 rounded bg-rose-600/80 hover:bg-rose-600 text-white font-medium flex items-center gap-1">
                               <i data-lucide="trash-2" class="w-3 h-3"></i> ลบที่เลือก (<span id="checkedItemsCount">0</span>)
                             </button>
-                            <button id="btnDeleteAllPageItems" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-rose-900/80 text-rose-300 border border-rose-500/30 font-medium flex items-center gap-1">
+                            <button id="btnDeleteAllPageItems" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-rose-100 text-rose-700 border border-rose-500/30 font-medium flex items-center gap-1">
                               <i data-lucide="eraser" class="w-3 h-3"></i> ลบทั้งหมด
                             </button>
                           </div>
                         </div>
-                        <div id="bulkAreaUpdateBar" class="hidden bg-emerald-950/50 p-1.5 rounded-lg border border-emerald-500/35 space-y-1 text-[10px]">
+                        <div id="bulkAreaUpdateBar" class="hidden bg-emerald-50 p-1.5 rounded-lg border border-emerald-200 space-y-1 text-[10px]">
                           <div class="font-bold text-emerald-300">ย้าย ระบบ / อาคาร/ชั้น/พื้นที่ รายการที่ติ๊กเลือก:</div>
                           <select id="bulkEditSystem" class="w-full min-w-0 bg-gray-100 border border-sky-500/40 rounded px-1 py-0.5 text-sky-200 font-bold"></select>
                           <div class="grid grid-cols-3 gap-1">
-                            <select id="bulkEditBuilding" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-0.5 text-white"></select>
-                            <select id="bulkEditFloor" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-0.5 text-white"></select>
-                            <select id="bulkEditZone" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-0.5 text-white"></select>
+                            <select id="bulkEditBuilding" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-0.5 text-gray-900"></select>
+                            <select id="bulkEditFloor" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-0.5 text-gray-900"></select>
+                            <select id="bulkEditZone" class="min-w-0 bg-gray-100 border border-gray-700 rounded px-1 py-0.5 text-gray-900"></select>
                           </div>
                           <button id="btnApplyBulkAreaUpdate" type="button" class="w-full py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-1">
                             <i data-lucide="check" class="w-3 h-3"></i> บันทึกพื้นที่ใหม่ให้รายการที่เลือก
@@ -1348,13 +1348,13 @@
         </div>
 
         <!-- Equipment Count Section -->
-        <div class="p-1.5 rounded-lg bg-purple-950/35 border border-purple-500/35 space-y-1">
+        <div class="p-1.5 rounded-lg bg-purple-50 border border-purple-200 space-y-1">
           <div class="flex items-center gap-1">
-            <select id="selectAiTargetEquipment" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-1.5 py-1 text-[11px] text-white font-gothic"></select>
+            <select id="selectAiTargetEquipment" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-1.5 py-1 text-[11px] text-gray-900 font-gothic"></select>
             <button id="btnAiStartRegionCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] flex items-center gap-1" title="ลากโซนทุกรูปทรงเพื่อนับอุปกรณ์ที่เลือก">
               <i data-lucide="scan" class="w-3 h-3"></i> นับโซน
             </button>
-            <button id="btnAiFullPageCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-700 border border-gray-700 text-purple-200 font-semibold text-[11px] flex items-center gap-1" title="นับอุปกรณ์ที่เลือกทั้งหน้า">
+            <button id="btnAiFullPageCount" type="button" class="shrink-0 px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-purple-200 font-semibold text-[11px] flex items-center gap-1" title="นับอุปกรณ์ที่เลือกทั้งหน้า">
               <i data-lucide="file-text" class="w-3 h-3"></i> ทั้งหน้า
             </button>
           </div>
@@ -1369,7 +1369,7 @@
         </div>
 
         <!-- Wire & Conduit Section -->
-        <div class="p-1.5 rounded-lg bg-sky-950/40 border border-sky-500/35 space-y-1">
+        <div class="p-1.5 rounded-lg bg-sky-50 border border-sky-200 space-y-1">
           <div class="flex items-center justify-between gap-1">
             <span class="text-[10px] text-sky-300 font-bold truncate flex items-center gap-1"><i data-lucide="spline" class="w-3 h-3"></i> AI ถอดสาย/ท่อแยกตามชนิดสายในแบบ</span>
           </div>
@@ -1377,7 +1377,7 @@
             <button id="btnAiStartRegionWire" type="button" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px] flex items-center justify-center gap-1" title="AI อ่านชนิดสาย/ท่อในพื้นที่โซนทุกรูปทรงและแยกเส้นตามชนิดสายอัตโนมัติ">
               <i data-lucide="scan" class="w-3 h-3"></i> แยกสายโซน
             </button>
-            <button id="btnAiFullPageWire" type="button" class="px-2 py-1 rounded bg-gray-100 hover:bg-gray-700 border border-sky-500/40 text-sky-200 font-semibold text-[10px] flex items-center justify-center gap-1" title="AI อ่านชนิดสาย/ท่อทั้งหน้าและแยกเส้นตามชนิดสายอัตโนมัติ">
+            <button id="btnAiFullPageWire" type="button" class="px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 border border-sky-500/40 text-sky-200 font-semibold text-[10px] flex items-center justify-center gap-1" title="AI อ่านชนิดสาย/ท่อทั้งหน้าและแยกเส้นตามชนิดสายอัตโนมัติ">
               <i data-lucide="file-text" class="w-3 h-3"></i> แยกสายทั้งหน้า
             </button>
           </div>
@@ -1387,13 +1387,13 @@
           <button id="btnAiStartRegionLegend" type="button" class="px-2 py-1 rounded-lg bg-emerald-700/85 hover:bg-emerald-600 text-white font-bold text-[10px] flex items-center gap-1" title="สแกนตาราง 凡例 / シンボル (อุปกรณ์ + สายไฟ + ท่อ) ลงฐานข้อมูล">
             <i data-lucide="download" class="w-3 h-3"></i> สแกน Legend (อุปกรณ์/สาย/ท่อ)
           </button>
-          <button type="button" data-aiprompt="สรุปรายการหมายเหตุ (特記事項) และสเปคท่อ/สายไฟที่ระบุในแบบแปลนหน้านี้ให้หน่อย" class="ai-quick-prompt px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-700 text-[10px] flex items-center gap-1">
+          <button type="button" data-aiprompt="สรุปรายการหมายเหตุ (特記事項) และสเปคท่อ/สายไฟที่ระบุในแบบแปลนหน้านี้ให้หน่อย" class="ai-quick-prompt px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] flex items-center gap-1">
             <i data-lucide="clipboard-list" class="w-3 h-3"></i> อ่านสเปคในแบบ
           </button>
           <button id="btnAiRepeatLastZone" type="button" class="hidden px-2 py-1 rounded-lg bg-purple-800/85 hover:bg-purple-700 border border-purple-400/40 text-purple-100 font-semibold text-[10px] flex items-center gap-1" title="ใช้กรอบโซน AI ล่าสุดซ้ำอีกครั้งโดยไม่ต้องวาดใหม่">
             <i data-lucide="rotate-ccw" class="w-3 h-3"></i> ใช้โซนเดิมซ้ำ
           </button>
-          <button id="btnAiUndoLastBatch" type="button" class="hidden px-2 py-1 rounded-lg bg-rose-900/80 hover:bg-rose-800 text-rose-200 font-semibold text-[10px]">
+          <button id="btnAiUndoLastBatch" type="button" class="hidden px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-[10px]">
             ↩ ลบรายการ AI (<span id="aiLastBatchCount">0</span>)
           </button>
         </div>
@@ -1404,11 +1404,11 @@
             <button id="btnAiSetLegendRef" type="button" class="px-1.5 py-0.5 rounded bg-amber-600/80 hover:bg-amber-500 text-white font-semibold text-[10px]">
               🎯 จับภาพ Legend
             </button>
-            <button id="btnAiClearLegendRef" type="button" class="hidden px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-700 text-rose-300 text-[10px]">✕</button>
+            <button id="btnAiClearLegendRef" type="button" class="hidden px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-rose-300 text-[10px]">✕</button>
           </div>
         </div>
 
-        <div id="aiLegendPreviewBox" class="hidden p-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/45 flex items-center justify-between gap-1.5">
+        <div id="aiLegendPreviewBox" class="hidden p-1.5 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-1.5">
           <span id="aiLegendPreviewSummary" class="text-[10px] text-emerald-200 truncate">พบ 0 รายการ</span>
           <button id="btnAiSaveScannedLegend" type="button" class="shrink-0 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold text-[10px]">
             💾 บันทึกลงฐานข้อมูล
@@ -1431,10 +1431,10 @@
             <span class="truncate">แนบภาพหน้า PDF ปัจจุบัน</span>
           </label>
           <div class="flex items-center gap-1 shrink-0">
-            <button id="btnAiSnapToChat" type="button" class="px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-700 border border-gray-700 text-purple-300 text-[10px] font-semibold flex items-center gap-1">
+            <button id="btnAiSnapToChat" type="button" class="px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-200 border border-gray-700 text-purple-300 text-[10px] font-semibold flex items-center gap-1">
               <i data-lucide="scissors" class="w-3 h-3"></i> แคปโซน
             </button>
-            <label class="cursor-pointer px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-700 border border-gray-700 text-sky-300 text-[10px] font-semibold flex items-center gap-1">
+            <label class="cursor-pointer px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-200 border border-gray-700 text-sky-300 text-[10px] font-semibold flex items-center gap-1">
               <i data-lucide="paperclip" class="w-3 h-3"></i> แนบไฟล์
               <input type="file" id="inputAiAttachFiles" accept="image/*,application/pdf" multiple class="hidden" />
             </label>
@@ -1442,7 +1442,7 @@
         </div>
         <div id="aiChatAttachmentsBar" class="hidden flex flex-wrap gap-1.5 max-h-20 overflow-y-auto p-1 rounded-lg bg-gray-100/90 border border-gray-800"></div>
         <div class="flex items-end gap-1.5">
-          <textarea id="inputAiQaPrompt" rows="2" placeholder="พิมพ์พูดคุยกับ AI หรือวางภาพ (Ctrl+V)..." class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-xl px-2.5 py-1.5 text-xs text-white resize-none focus:border-purple-400 focus:outline-none"></textarea>
+          <textarea id="inputAiQaPrompt" rows="2" placeholder="พิมพ์พูดคุยกับ AI หรือวางภาพ (Ctrl+V)..." class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-xl px-2.5 py-1.5 text-xs text-gray-900 resize-none focus:border-purple-400 focus:outline-none"></textarea>
           <button id="btnAiSendQa" type="button" class="shrink-0 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs">
             ส่ง
           </button>
@@ -1478,7 +1478,7 @@
         <div class="flex items-center gap-2.5">
           <svg class="w-9 h-9 rounded-xl drop-shadow-[0_2px_8px_rgba(245,158,11,0.4)]" viewBox="0 0 40 40" aria-hidden="true"><use href="#hiroLogo"></use></svg>
           <div>
-            <h2 class="text-base font-bold text-white">ระบบถอดแบบและนับจำนวนอุปกรณ์ไฟฟ้า (Hiroisho Pro)</h2>
+            <h2 class="text-base font-bold text-gray-900">ระบบถอดแบบและนับจำนวนอุปกรณ์ไฟฟ้า (Hiroisho Pro)</h2>
             <p class="text-[11px] text-gray-400">เข้าร่วมห้องทำงานร่วมกัน, สร้างโครงการหลายระบบ & เปิดโครงการที่เซฟไว้</p>
           </div>
         </div>
@@ -1489,13 +1489,13 @@
 
       <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
         <!-- Join Shared Room -->
-        <div class="p-4 rounded-xl bg-indigo-950/40 border border-indigo-500/40 space-y-2.5">
+        <div class="p-4 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2.5">
           <h3 class="text-sm font-bold text-indigo-300 flex items-center gap-1.5">
             <i data-lucide="users" class="w-4 h-4"></i> เข้าร่วมทำงานร่วมกัน (Join Shared Room)
           </h3>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input type="text" id="startupJoinUserNameInput" placeholder="กรอกชื่อของคุณ..." class="bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:border-indigo-400 focus:outline-none" />
-            <input type="text" id="startupJoinRoomCodeInput" placeholder="ใส่รหัสห้อง (Room ID)..." class="bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white uppercase font-mono focus:border-indigo-400 focus:outline-none" />
+            <input type="text" id="startupJoinUserNameInput" placeholder="กรอกชื่อของคุณ..." class="bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-900 focus:border-indigo-400 focus:outline-none" />
+            <input type="text" id="startupJoinRoomCodeInput" placeholder="ใส่รหัสห้อง (Room ID)..." class="bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-900 uppercase font-mono focus:border-indigo-400 focus:outline-none" />
             <button id="btnStartupJoinRoom" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow transition flex items-center justify-center gap-1.5">
               <i data-lucide="log-in" class="w-3.5 h-3.5"></i> เข้าร่วมทำงานทันที
             </button>
@@ -1510,16 +1510,16 @@
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block text-xs text-gray-400 mb-1">ชื่อโครงการ (Project Name) *</label>
-              <input type="text" id="newProjectNameInput" placeholder="เช่น อาคารสำนักงาน ABC" class="w-full bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
+              <input type="text" id="newProjectNameInput" placeholder="เช่น อาคารสำนักงาน ABC" class="w-full bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-900 focus:border-amber-500 focus:outline-none" />
             </div>
             <div>
               <label class="block text-xs text-gray-400 mb-1">รหัสผ่านลบโครงการ (ไม่บังคับ)</label>
-              <input type="password" id="newProjectPasswordInput" placeholder="เว้นว่างได้หากไม่ต้องการล็อก" class="w-full bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:border-rose-400 focus:outline-none" />
+              <input type="password" id="newProjectPasswordInput" placeholder="เว้นว่างได้หากไม่ต้องการล็อก" class="w-full bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-900 focus:border-rose-400 focus:outline-none" />
             </div>
             <div>
               <label class="block text-xs text-gray-400 mb-1">พิมพ์เพิ่มชื่อระบบงาน *</label>
               <div class="flex gap-1.5">
-                <input type="text" id="newSystemNameInput" placeholder="เช่น 強電, 弱電, 火災報知" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none" />
+                <input type="text" id="newSystemNameInput" placeholder="เช่น 強電, 弱電, 火災報知" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-900 focus:border-emerald-500 focus:outline-none" />
                 <button id="btnAddNewSystemTag" type="button" class="shrink-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap flex items-center gap-1">
                   <i data-lucide="plus" class="w-3.5 h-3.5"></i> เพิ่ม
                 </button>
@@ -1532,7 +1532,7 @@
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-800">
-            <label class="cursor-pointer px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-700 text-gray-700 text-xs font-medium flex items-center gap-1.5">
+            <label class="cursor-pointer px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium flex items-center gap-1.5">
               <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i> นำเข้าไฟล์โปรเจกต์ (.hiroisho.json)
               <input type="file" id="inputImportProjectJson" accept=".json,.hiroisho.json" class="hidden" />
             </label>
@@ -1543,7 +1543,7 @@
         </div>
 
         <!-- Google Drive Cloud Saved Projects -->
-        <div class="p-4 rounded-xl bg-sky-950/30 border border-sky-500/40 space-y-3">
+        <div class="p-4 rounded-xl bg-sky-50 border border-sky-200 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-sm font-bold text-sky-300 flex items-center gap-1.5">
@@ -1552,7 +1552,7 @@
               <p class="text-[11px] text-gray-400">เก็บไฟล์ PDF & รายการถอดแบบบน Google Drive แชร์โฟลเดอร์ให้ทีมเปิดทำต่อได้จากทุกเครื่อง</p>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <button id="btnToggleGDriveConfig" type="button" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 border border-gray-700 text-gray-700 text-xs font-medium flex items-center gap-1">
+              <button id="btnToggleGDriveConfig" type="button" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-gray-700 text-xs font-medium flex items-center gap-1">
                 <i data-lucide="settings-2" class="w-3.5 h-3.5"></i> ตั้งค่า Client ID
               </button>
               <button id="btnConnectGoogleDrive" type="button" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5">
@@ -1584,7 +1584,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 bg-white/70 px-3 py-2 rounded-lg border border-gray-800 text-xs">
               <span id="gdriveStatusLabel" class="text-emerald-400 font-semibold">🟢 เชื่อมต่อ Google Drive แล้ว</span>
               <div class="flex items-center gap-1.5">
-                <button id="btnRefreshGDriveProjects" type="button" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-700 font-medium flex items-center gap-1">
+                <button id="btnRefreshGDriveProjects" type="button" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium flex items-center gap-1">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> รีเฟรชรายการ
                 </button>
                 <button id="btnSaveCurrentToGDrive" type="button" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1">
@@ -1660,11 +1660,11 @@
   <div id="modalManageSystems" class="hidden fixed inset-0 z-50 bg-white/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-gray-100 border border-gray-700 rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-bold text-white">จัดการชื่อระบบงานในโครงการ</h3>
+        <h3 class="text-sm font-bold text-gray-900">จัดการชื่อระบบงานในโครงการ</h3>
         <button id="btnCloseManageSystems" class="p-1 rounded hover:bg-gray-100 text-gray-400"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <div class="flex gap-1.5">
-        <input type="text" id="inputAddSystemLater" placeholder="เพิ่มชื่อระบบใหม่..." class="min-w-0 flex-1 bg-white border border-gray-700 rounded-xl px-3 py-2 text-xs text-white" />
+        <input type="text" id="inputAddSystemLater" placeholder="เพิ่มชื่อระบบใหม่..." class="min-w-0 flex-1 bg-white border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-900" />
         <button id="btnAddSystemLater" class="shrink-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">+ เพิ่ม</button>
       </div>
       <div id="manageSystemsList" class="space-y-1.5 max-h-60 overflow-y-auto"></div>
@@ -1682,7 +1682,7 @@
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="text-xs font-bold text-gray-600">อาคาร/โซน (棟)</div>
           <div class="flex gap-1.5 items-center">
-            <input type="text" id="inputNewBuilding" placeholder="เช่น A棟, 本館" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+            <input type="text" id="inputNewBuilding" placeholder="เช่น A棟, 本館" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-900" />
             <button id="btnAddBuilding" class="shrink-0 w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center"><i data-lucide="plus" class="w-4 h-4"></i></button>
           </div>
           <div id="listBuildings" class="space-y-1 max-h-36 overflow-y-auto text-xs"></div>
@@ -1690,7 +1690,7 @@
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="text-xs font-bold text-gray-600">ชั้น (階)</div>
           <div class="flex gap-1.5 items-center">
-            <input type="text" id="inputNewFloor" placeholder="เช่น 1F, 2F, RF" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+            <input type="text" id="inputNewFloor" placeholder="เช่น 1F, 2F, RF" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-900" />
             <button id="btnAddFloor" class="shrink-0 w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center"><i data-lucide="plus" class="w-4 h-4"></i></button>
           </div>
           <div id="listFloors" class="space-y-1 max-h-36 overflow-y-auto text-xs"></div>
@@ -1698,7 +1698,7 @@
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="text-xs font-bold text-gray-600">แบ่งพื้นที่ (区分け)</div>
           <div class="flex gap-1.5 items-center">
-            <input type="text" id="inputNewZone" placeholder="เช่น 事務室, 廊下" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+            <input type="text" id="inputNewZone" placeholder="เช่น 事務室, 廊下" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-900" />
             <button id="btnAddZone" class="shrink-0 w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center"><i data-lucide="plus" class="w-4 h-4"></i></button>
           </div>
           <div id="listZones" class="space-y-1 max-h-36 overflow-y-auto text-xs"></div>
@@ -1714,10 +1714,10 @@
       <p id="scaleModalDesc" class="text-[11px] leading-snug text-gray-600">ระบุระยะทางจริงระหว่าง 2 จุดที่เลือกบนแบบแปลน (หน่วย: เมตร)</p>
       <div>
         <label id="scaleModalLabel" class="block text-[10px] text-gray-400 mb-0.5">ระยะจริง (เมตร) เช่น 5.0</label>
-        <input type="number" id="scaleModalNumberInput" step="any" min="0.001" placeholder="5.0" class="w-full bg-white border border-gray-700 rounded-lg px-2.5 py-1.5 text-[13px] font-mono font-bold text-white focus:border-amber-500 focus:outline-none" />
+        <input type="number" id="scaleModalNumberInput" step="any" min="0.001" placeholder="5.0" class="w-full bg-white border border-gray-700 rounded-lg px-2.5 py-1.5 text-[13px] font-mono font-bold text-gray-900 focus:border-amber-500 focus:outline-none" />
       </div>
       <div class="flex justify-end gap-1.5">
-        <button id="btnCancelScaleModal" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-600 text-[11px]">ยกเลิก</button>
+        <button id="btnCancelScaleModal" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 text-[11px]">ยกเลิก</button>
         <button id="btnConfirmScaleModal" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold text-[11px]">คำนวณสเกล</button>
       </div>
     </div>
@@ -1736,24 +1736,24 @@
 
       <div class="p-4 border-b border-gray-800 bg-white/50 space-y-2.5">
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-          <input type="text" id="catInputCategory" placeholder="1. หมวดอุปกรณ์ (工種)" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-white font-gothic" />
-          <input type="text" id="catInputName" placeholder="2. ชื่ออุปกรณ์ (名称) *" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-white font-gothic" />
-          <input type="text" id="catInputSpec1" placeholder="3. สเปค 1 (仕様1)" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-white font-gothic" />
-          <input type="text" id="catInputSpec2" placeholder="4. สเปค 2 (仕様2)" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-white font-gothic" />
-          <input type="text" id="catInputSpec3" placeholder="5. สเปค 3 (仕様3)" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-white font-gothic" />
+          <input type="text" id="catInputCategory" placeholder="1. หมวดอุปกรณ์ (工種)" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-gray-900 font-gothic" />
+          <input type="text" id="catInputName" placeholder="2. ชื่ออุปกรณ์ (名称) *" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-gray-900 font-gothic" />
+          <input type="text" id="catInputSpec1" placeholder="3. สเปค 1 (仕様1)" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-gray-900 font-gothic" />
+          <input type="text" id="catInputSpec2" placeholder="4. สเปค 2 (仕様2)" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-gray-900 font-gothic" />
+          <input type="text" id="catInputSpec3" placeholder="5. สเปค 3 (仕様3)" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1.5 text-gray-900 font-gothic" />
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-700 text-xs">
+            <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs">
               <i data-lucide="upload" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Import CSV
               <input type="file" id="inputImportCatalogCsv" accept=".csv" class="hidden" />
             </label>
-            <button id="btnExportCatalogCsv" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-700 text-xs">
+            <button id="btnExportCatalogCsv" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs">
               <i data-lucide="download" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Export CSV
             </button>
           </div>
           <div class="flex items-center gap-2">
-            <button id="btnCancelEditCatalogRow" type="button" class="hidden px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-600 text-xs font-semibold">
+            <button id="btnCancelEditCatalogRow" type="button" class="hidden px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-semibold">
               ยกเลิกแก้ไข
             </button>
             <button id="btnAddCatalogRow" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">
@@ -1795,11 +1795,11 @@
       <div class="px-4 py-2.5 border-b border-gray-800 bg-white/60 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span class="text-gray-400 text-[11px]">รูปแบบ CSV: <code class="text-sky-300">電線種別,サイズ,管種</code></span>
         <div class="flex items-center gap-2">
-          <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-700 font-medium">
+          <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
             <i data-lucide="upload" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Import CSV (สาย/ท่อ)
             <input type="file" id="inputImportWireDbCsv" accept=".csv" class="hidden" />
           </label>
-          <button id="btnExportWireDbCsv" type="button" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-700 font-medium">
+          <button id="btnExportWireDbCsv" type="button" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
             <i data-lucide="download" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Export CSV (สาย/ท่อ)
           </button>
         </div>
@@ -1808,9 +1808,9 @@
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="font-bold text-gray-700">ชนิดสาย (電線種別)</div>
           <div class="flex gap-1">
-            <textarea id="inputNewWireTypeDb" placeholder="เช่น VV-F, IV&#10;EM-IE" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-white font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
+            <textarea id="inputNewWireTypeDb" placeholder="เช่น VV-F, IV&#10;EM-IE" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-gray-900 font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
             <button data-addwiredb="wireTypes" class="shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold">+</button>
-            <button data-cancelwiredb="wireTypes" class="hidden shrink-0 px-2 py-1 rounded bg-gray-700 text-gray-700 font-bold" title="ยกเลิกการแก้ไข">✕</button>
+            <button data-cancelwiredb="wireTypes" class="hidden shrink-0 px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 font-bold" title="ยกเลิกการแก้ไข">✕</button>
           </div>
           <div class="text-[9.5px] text-gray-500 leading-snug" data-bulk-hint>พิมพ์หลายค่า คั่นด้วย , หรือขึ้นบรรทัดใหม่ แล้วกด +</div>
           <div id="listWireTypesDb" class="text-gray-700 space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
@@ -1818,9 +1818,9 @@
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="font-bold text-gray-700">ขนาดสาย (サイズ)</div>
           <div class="flex gap-1">
-            <textarea id="inputNewWireSizeDb" placeholder="เช่น 1.6-2C, 2.0-3C&#10;2mm2" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-white font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
+            <textarea id="inputNewWireSizeDb" placeholder="เช่น 1.6-2C, 2.0-3C&#10;2mm2" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-gray-900 font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
             <button data-addwiredb="wireSizes" class="shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold">+</button>
-            <button data-cancelwiredb="wireSizes" class="hidden shrink-0 px-2 py-1 rounded bg-gray-700 text-gray-700 font-bold" title="ยกเลิกการแก้ไข">✕</button>
+            <button data-cancelwiredb="wireSizes" class="hidden shrink-0 px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 font-bold" title="ยกเลิกการแก้ไข">✕</button>
           </div>
           <div class="text-[9.5px] text-gray-500 leading-snug" data-bulk-hint>พิมพ์หลายค่า คั่นด้วย , หรือขึ้นบรรทัดใหม่ แล้วกด +</div>
           <div id="listWireSizesDb" class="text-gray-700 space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
@@ -1828,9 +1828,9 @@
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="font-bold text-gray-700">ชนิดท่อ (管種)</div>
           <div class="flex gap-1">
-            <textarea id="inputNewConduitTypeDb" placeholder="เช่น E19, PF16&#10;VE16" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-white font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
+            <textarea id="inputNewConduitTypeDb" placeholder="เช่น E19, PF16&#10;VE16" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-gray-900 font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
             <button data-addwiredb="conduitTypes" class="shrink-0 px-2.5 py-1 rounded bg-sky-600 text-white font-bold">+</button>
-            <button data-cancelwiredb="conduitTypes" class="hidden shrink-0 px-2 py-1 rounded bg-gray-700 text-gray-700 font-bold" title="ยกเลิกการแก้ไข">✕</button>
+            <button data-cancelwiredb="conduitTypes" class="hidden shrink-0 px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 font-bold" title="ยกเลิกการแก้ไข">✕</button>
           </div>
           <div class="text-[9.5px] text-gray-500 leading-snug" data-bulk-hint>พิมพ์หลายค่า คั่นด้วย , หรือขึ้นบรรทัดใหม่ แล้วกด +</div>
           <div id="listConduitTypesDb" class="text-gray-700 space-y-1 max-h-48 overflow-y-auto font-gothic"></div>
@@ -1848,7 +1848,7 @@
         <button id="btnFloorWarnPick" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">ไปเลือกชั้นก่อน</button>
         <button id="btnFloorWarnUseRemembered" class="hidden px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"></button>
         <button id="btnFloorWarnSave" class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold"></button>
-        <button id="btnFloorWarnCancel" class="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-700 text-gray-600 text-xs">ยกเลิก</button>
+        <button id="btnFloorWarnCancel" class="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs">ยกเลิก</button>
       </div>
     </div>
   </div>
@@ -1969,11 +1969,11 @@
       <div class="px-4 py-2.5 border-b border-gray-800 bg-white/60 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span class="text-gray-400 text-[11px]">รูปแบบ CSV: <code class="text-orange-300">ﾗｯｸ種別・幅,継手・ﾌｨｯﾃｨﾝｸﾞ</code></span>
         <div class="flex items-center gap-2">
-          <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-700 font-medium">
+          <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
             <i data-lucide="upload" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Import CSV (ราง/ข้อต่อ)
             <input type="file" id="inputImportRackDbCsv" accept=".csv" class="hidden" />
           </label>
-          <button id="btnExportRackDbCsv" type="button" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-700 font-medium">
+          <button id="btnExportRackDbCsv" type="button" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
             <i data-lucide="download" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Export CSV (ราง/ข้อต่อ)
           </button>
         </div>
@@ -1982,8 +1982,8 @@
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="font-bold text-gray-700">ชนิด / ขนาดราง (ﾗｯｸ種別・幅)</div>
           <div class="flex gap-1">
-            <textarea id="inputNewRackSpecDb" placeholder="เช่น CR-200, CR-300&#10;SR-400, ﾚｰｽｳｪｲ" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-white font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
-            <button id="btnCancelEditRackSpec" type="button" class="hidden shrink-0 px-2 py-1 rounded bg-gray-700 text-gray-700 font-bold">✕</button>
+            <textarea id="inputNewRackSpecDb" placeholder="เช่น CR-200, CR-300&#10;SR-400, ﾚｰｽｳｪｲ" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-gray-900 font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
+            <button id="btnCancelEditRackSpec" type="button" class="hidden shrink-0 px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 font-bold">✕</button>
             <button id="btnSaveRackSpecDb" data-addrackdb="rackSpecs" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
           </div>
           <div class="text-[9.5px] text-gray-500 leading-snug" data-bulk-hint>พิมพ์หลายค่า คั่นด้วย , หรือขึ้นบรรทัดใหม่ แล้วกด +</div>
@@ -1992,8 +1992,8 @@
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="font-bold text-gray-700">ข้อต่อราง / ฟิตติ้ง (継手・ﾌｨｯﾃｨﾝｸﾞ)</div>
           <div class="flex gap-1">
-            <textarea id="inputNewRackFittingDb" placeholder="เช่น 水平ｴﾙﾎﾞ, 立上ｴﾙﾎﾞ&#10;ﾁｰｽﾞ" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-white font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
-            <button id="btnCancelEditRackFitting" type="button" class="hidden shrink-0 px-2 py-1 rounded bg-gray-700 text-gray-700 font-bold">✕</button>
+            <textarea id="inputNewRackFittingDb" placeholder="เช่น 水平ｴﾙﾎﾞ, 立上ｴﾙﾎﾞ&#10;ﾁｰｽﾞ" class="min-w-0 flex-1 bg-gray-100 border border-gray-700 rounded px-2 py-1 text-gray-900 font-gothic text-[13px] leading-snug resize-none" rows="2"></textarea>
+            <button id="btnCancelEditRackFitting" type="button" class="hidden shrink-0 px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 font-bold">✕</button>
             <button id="btnSaveRackFittingDb" data-addrackdb="rackFittings" class="shrink-0 px-2.5 py-1 rounded bg-orange-600 text-white font-bold">+</button>
           </div>
           <div class="text-[9.5px] text-gray-500 leading-snug" data-bulk-hint>พิมพ์หลายค่า คั่นด้วย , หรือขึ้นบรรทัดใหม่ แล้วกด +</div>
@@ -2022,28 +2022,28 @@
         <div id="collabJoinOrCreatePanel" class="space-y-3">
           <div>
             <label class="block text-[11px] text-gray-400 mb-1">ชื่อผู้ใช้งานของคุณ</label>
-            <input type="text" id="collabUserNameInput" class="w-full bg-white border border-gray-700 rounded-xl px-3 py-2 text-white" />
+            <input type="text" id="collabUserNameInput" class="w-full bg-white border border-gray-700 rounded-xl px-3 py-2 text-gray-900" />
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button id="btnCreateHostRoom" type="button" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center justify-center gap-1.5">
               <span>🚀</span><span>เปิดห้องแชร์งาน (เป็น Host)</span>
             </button>
             <div class="flex gap-1.5">
-              <input type="text" id="joinRoomCodeInput" placeholder="รหัสห้อง..." class="min-w-0 flex-1 bg-white border border-gray-700 rounded-xl px-2.5 py-2 text-white uppercase font-mono" />
+              <input type="text" id="joinRoomCodeInput" placeholder="รหัสห้อง..." class="min-w-0 flex-1 bg-white border border-gray-700 rounded-xl px-2.5 py-2 text-gray-900 uppercase font-mono" />
               <button id="btnJoinRoom" type="button" class="shrink-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">เข้าร่วม</button>
             </div>
           </div>
         </div>
 
         <div id="collabActiveRoomPanel" class="hidden space-y-3">
-          <div class="p-3 rounded-xl bg-indigo-950/50 border border-indigo-500/40 space-y-2.5">
+          <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div class="text-[10px] text-indigo-300">รหัสห้องแชร์ (Room ID)</div>
-                <div id="activeRoomCodeDisplay" class="text-base font-mono font-bold text-white tracking-wider">------</div>
+                <div id="activeRoomCodeDisplay" class="text-base font-mono font-bold text-gray-900 tracking-wider">------</div>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <button id="btnCopyRoomCode" type="button" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-gray-700 font-medium">คัดลอกรหัส</button>
+                <button id="btnCopyRoomCode" type="button" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">คัดลอกรหัส</button>
                 <button id="btnCloseOrLeaveRoom" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium">ปิดห้องแชร์</button>
               </div>
             </div>
@@ -2069,7 +2069,7 @@
           <summary class="cursor-pointer text-gray-600 font-semibold flex items-center gap-1.5"><i data-lucide="settings-2" class="w-3.5 h-3.5"></i> ตั้งค่า / ทดสอบการเชื่อมต่อ Firebase Config</summary>
           <div class="mt-2.5 space-y-2">
             <textarea id="firebaseConfigTextarea" rows="5" class="w-full bg-gray-100 border border-gray-700 rounded-lg p-2 font-mono text-[11px] text-emerald-300"></textarea>
-            <button id="btnSaveFirebaseConfig" type="button" class="w-full py-1.5 rounded-lg bg-gray-100 hover:bg-gray-700 text-amber-300 font-bold">
+            <button id="btnSaveFirebaseConfig" type="button" class="w-full py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-amber-300 font-bold">
               บันทึกและทดสอบการเชื่อมต่อใหม่
             </button>
           </div>
@@ -2087,10 +2087,10 @@
       </div>
       <div>
         <label id="quickAddModalLabel" class="block text-[11px] text-gray-400 mb-1">ระบุชื่อรายการ (แปลงเป็น 半角カタカナ อัตโนมัติ)</label>
-        <input type="text" id="quickAddModalInput" placeholder="พิมพ์รายการ..." class="w-full bg-white border border-gray-700 rounded-xl px-3 py-2 text-xs text-white font-gothic focus:border-sky-500 focus:outline-none" />
+        <input type="text" id="quickAddModalInput" placeholder="พิมพ์รายการ..." class="w-full bg-white border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-900 font-gothic focus:border-sky-500 focus:outline-none" />
       </div>
       <div class="flex justify-end gap-2">
-        <button id="btnCancelQuickAddModal" class="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-700 text-gray-600 text-xs">ยกเลิก</button>
+        <button id="btnCancelQuickAddModal" class="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs">ยกเลิก</button>
         <button id="btnConfirmQuickAddModal" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-gray-900 font-bold text-xs">+ เพิ่มรายการ</button>
       </div>
     </div>
@@ -2108,10 +2108,10 @@
       <p id="pwdConfirmDesc" class="text-xs text-gray-600 leading-relaxed"></p>
       <div id="pwdConfirmInputGroup" class="hidden">
         <label class="block text-[11px] text-gray-400 mb-1">กรอกรหัสผ่านโครงการ</label>
-        <input type="password" id="pwdConfirmInput" placeholder="รหัสผ่าน..." class="w-full bg-white border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:border-rose-500 focus:outline-none" />
+        <input type="password" id="pwdConfirmInput" placeholder="รหัสผ่าน..." class="w-full bg-white border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-900 focus:border-rose-500 focus:outline-none" />
       </div>
       <div class="flex justify-end gap-2">
-        <button id="btnCancelPwdConfirm" class="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-700 text-gray-600 text-xs">ยกเลิก</button>
+        <button id="btnCancelPwdConfirm" class="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs">ยกเลิก</button>
         <button id="btnSubmitPwdConfirm" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs">ยืนยันการลบ</button>
       </div>
     </div>
