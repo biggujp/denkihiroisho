@@ -453,7 +453,7 @@ const state = {
   mouseMeta: null,
   history: { undo: [], redo: [] },
   rooms: { id: null, isHost: false, unsub: null, members: {}, heartbeat: null, sentAt: 0 },
-  firebase: { app: null, auth: null, db: null, unsubscribeMaster: null },
+  firebase: { app: null, auth: null, db: null },
   masterDb: JSON.parse(JSON.stringify(DEFAULT_MASTER_DB)),
   drive: { token: null, expiresAt: 0, clientId: "", folderId: "", files: [] },
   sheets: { spreadsheetId: "", webAppUrl: "", lastPushAt: 0, lastPullAt: 0, status: "idle", statusText: "", refreshPending: false },
@@ -11661,7 +11661,7 @@ function scheduleGDriveAutoSave() {
 }
 
 /* ------------------------------------------------------------------ *
- * 15. Firebase: shared master DB + collaboration
+ * 15. Firebase: collaboration rooms only (master DB uses Apps Script below)
  * ------------------------------------------------------------------ */
 async function ensureFirebase() {
   if (state.firebase.db) return state.firebase.db;
@@ -11715,7 +11715,7 @@ async function ensureFirebase() {
 const SHEETS_CONFIG_KEY = "hiroisho_sheets_config";
 // Configuration, not secrets: the Google Sheet ID and the deployed Apps Script
 // Web App URL. Both are saved locally under hiroisho_sheets_config.
-const DEFAULT_SHEETS_CONFIG = { spreadsheetId: "1h87_ukcu7rUT1_QXmPpDyiXpixIaE5m5foUwb9nTkbU", webAppUrl: "" };
+const DEFAULT_SHEETS_CONFIG = { spreadsheetId: "1h87_ukcu7rUT1_QXmPpDyiXpixIaE5m5foUwb9nTkbU", webAppUrl: "https://script.google.com/macros/s/AKfycbzRmT3_RLY_RI2TuoZyvxX6ccIlVOK0Z62fR4SAE9MMnOeQZHjwmF3GFWkmCMLLhtcd/exec" };
 const SHEETS_LIST_FIELDS = ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"];
 const SHEETS_TABS = ["catalog", ...SHEETS_LIST_FIELDS, "deletions"];
 const SHEETS_HEADERS = {
