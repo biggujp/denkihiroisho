@@ -1,5 +1,5 @@
 body {
-  font-family: "Inter", "Noto Sans Thai", "Noto Sans JP", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
 
 .font-gothic {
@@ -97,16 +97,16 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #F6F7F8;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #D9DCE1;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #E3E5E8;
 }
 
 /* Blurred glass panels sitting on top of the drawing canvas force Chrome to
@@ -253,7 +253,7 @@ body {
   cursor: pointer !important;
 }
 .ctx-item:hover {
-  background: #1e293b;
+  background: #E3E5E8;
 }
 .ctx-item .ctx-key {
   display: inline-flex;
@@ -370,7 +370,7 @@ body {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 #canvasContextMenu .ctx-item:hover {
-  background: #1e293b;
+  background: #E3E5E8;
 }
 /* A dead command is greyed but still legible, not faded into the background. */
 #canvasContextMenu .ctx-item.is-disabled {
@@ -412,16 +412,16 @@ body {
  * export stays at 0px delta against the screen.
  * ==================================================================== */
 :root {
-  --ws-appbar-bg: #F8FAFC;
+  --ws-appbar-bg: #F6F7F8;
   --ws-panel-bg: #FFFFFF;
-  --ws-canvas-bg: #E9EEF3;
-  --ws-hover-bg: #EEF3F8;
-  --ws-border: #D7DEE6;
-  --ws-text: #1F2937;
-  --ws-muted: #52657A;
-  --ws-accent: #2563EB;
-  --ws-accent-soft: #E8F1FD;
-  --ws-brand: #F59E0B;
+  --ws-canvas-bg: #F4F5F8;
+  --ws-hover-bg: #ECEEF2;
+  --ws-border: #D9DCE1;
+  --ws-text: #3A3D42;
+  --ws-muted: #8A8D93;
+  --ws-accent: #356DD0;
+  --ws-accent-soft: #E4ECFA;
+  --ws-brand: #356DD0;
   --ws-danger: #DC2626;
   --ws-appbar-h: 44px;
   --ws-shelf-h: 46px;
@@ -429,7 +429,7 @@ body {
   --ws-tray-w: 324px;
   --ws-tray-collapsed-w: 40px;
   --ws-tool-btn: 36px;
-  --ws-radius: 6px;
+  --ws-radius: 8px;
 }
 
 body.app-shell {
@@ -567,7 +567,7 @@ body.app-shell {
   border: 1px solid #64748B !important;
   border-radius: 8px;
   background: #FFFFFF !important;
-  color: #1F2937 !important;
+  color: #3A3D42 !important;
   box-shadow: none !important;
   font-family: inherit;
   font-size: 11px;
@@ -709,8 +709,8 @@ body.app-shell {
   z-index: 60;
   padding: 3px 8px;
   border-radius: 4px;
-  background: #0F172A;
-  color: #F8FAFC;
+  background: #F6F7F8;
+  color: #3A3D42;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -1032,7 +1032,7 @@ body.rail-collapsed #railHandle { display: flex; }
 #rightSidebar .border-slate-700 { border-color: var(--ws-border) !important; }
 #rightSidebar .bg-slate-900,
 #rightSidebar .bg-slate-950,
-#rightSidebar .bg-slate-800 { background-color: #F8FAFC !important; }
+#rightSidebar .bg-slate-800 { background-color: #F6F7F8 !important; }
 #rightSidebar button:not(.tray-head):not(.tray-rail-btn):not(.tray-head-btn):not(.layer-group-head) {
   background: #F1F5F9;
   border: 1px solid var(--ws-border);
@@ -1076,7 +1076,7 @@ body.rail-collapsed #railHandle { display: flex; }
 /* US-28 layer panel, re-coloured for the light chrome. */
 #rightSidebar .layer-group {
   border-color: var(--ws-border);
-  background: #F8FAFC;
+  background: #F6F7F8;
 }
 #rightSidebar .layer-group-head { color: var(--ws-text); }
 #rightSidebar .layer-group-head:hover { background: var(--ws-hover-bg); }
@@ -1094,7 +1094,7 @@ body.rail-collapsed #railHandle { display: flex; }
    as chosen; only the button chrome around them follows the theme. */
 #rightSidebar #favoriteColorsContainer button,
 #rightSidebar #inputAddFavoriteColor { background: inherit; }
-#rightSidebar .tag-plate-block { background: #F8FAFC; border-color: var(--ws-border); }
+#rightSidebar .tag-plate-block { background: #F6F7F8; border-color: var(--ws-border); }
 #rightSidebar .tag-plate-number { background: #fff !important; color: var(--ws-text) !important; }
 /* Ranges and accent colours: one blue accent for the whole tray. */
 #rightSidebar input[type="range"] { accent-color: var(--ws-accent); }
@@ -1388,8 +1388,8 @@ body.rail-collapsed #railHandle { display: flex; }
     margin: 0;
     padding: 6px 8px;
     border-radius: 6px;
-    background: #F8FAFC;
-    border: 1px solid #D7DEE6;
+    background: #F6F7F8;
+    border: 1px solid #D9DCE1;
     color: #475569;
     font-family: inherit;
     font-size: 11px;
@@ -1407,8 +1407,8 @@ body.rail-collapsed #railHandle { display: flex; }
     gap: 4px;
     width: max-content;
     max-width: 100%;
-    background: #F8FAFC !important;
-    border: 1px solid #D7DEE6 !important;
+    background: #F6F7F8 !important;
+    border: 1px solid #D9DCE1 !important;
     border-radius: 8px;
     padding: 4px !important;
     box-sizing: border-box;
@@ -1421,10 +1421,10 @@ body.rail-collapsed #railHandle { display: flex; }
     gap: 3px;
     min-height: 44px;
     padding: 0 10px !important;
-    border: 1px solid #D7DEE6 !important;
+    border: 1px solid #D9DCE1 !important;
     border-radius: 6px;
     background: #FFFFFF !important;
-    color: #1F2937 !important;
+    color: #3A3D42 !important;
     box-shadow: none !important;
     font-size: 12px;
     font-weight: 600;
@@ -1660,8 +1660,8 @@ body.mobile-sheet-open { overscroll-behavior: none; }
   z-index: 60;
   padding: 3px 8px;
   border-radius: 4px;
-  background: #0F172A;
-  color: #F8FAFC;
+  background: #F6F7F8;
+  color: #3A3D42;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -1801,7 +1801,7 @@ body.mobile-sheet-open { overscroll-behavior: none; }
 }
 
 /* ---- US-35: page-item rows must not be dark-on-dark --------------- *
- * The tray runs on a light theme (--ws-text #1F2937) and nothing remapped
+ * The tray runs on a light theme (--ws-text #3A3D42) and nothing remapped
  * the row's bg-slate-900/70, so every label in #pageItemsList measured
  * 2.21:1. Rows now take the tray surface, which is what the text colour
  * was written for; the selected row keeps its amber tint on a light ground.
@@ -1837,12 +1837,12 @@ body.mobile-sheet-open { overscroll-behavior: none; }
  * in the spec editor, the wire-width/rack settings cards, the confirmed
  * preset box, the bulk-update bar, the AI drawer) keep a translucent dark
  * slate background. The light-theme overrides above used to force their
- * labels to #1F2937 / #64748B as well, which is unreadable on dark. The
+ * labels to #3A3D42 / #64748B as well, which is unreadable on dark. The
  * rules below separate the two contexts explicitly instead of dropping the
  * light-theme rules.
  * ==================================================================== */
 
-/* --ws-muted is now #52657A (#64748B measured only 4.08:1 on #E9EEF3). */
+/* --ws-muted is now #8A8D93 (#64748B measured only 4.08:1 on #E9EEF3). */
 
 /* Disabled controls stay readable: state is shown by colour/cursor, not by
    fading the text below 4.5:1. */
@@ -1865,7 +1865,7 @@ body.mobile-sheet-open { overscroll-behavior: none; }
 
 /* Light tray surfaces: darken the accent colours that were authored for a
    dark theme (amber/sky/emerald/orange/rose/violet 200-400 are too pale on
-   white or #F8FAFC). */
+   white or #F6F7F8). */
 #rightSidebar .text-amber-100,
 #rightSidebar .text-amber-200,
 #rightSidebar .text-amber-300,
@@ -1978,15 +1978,15 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
 
 /* Right-click menu: a disabled command stays plainly readable (no 0.55
    opacity wash) and uses the muted light-theme ink. */
-#canvasContextMenu .ctx-item.is-disabled { opacity: 1 !important; color: #52657A !important; }
-#canvasContextMenu .ctx-item.is-disabled .ctx-key { color: #52657A !important; }
+#canvasContextMenu .ctx-item.is-disabled { opacity: 1 !important; color: #8A8D93 !important; }
+#canvasContextMenu .ctx-item.is-disabled .ctx-key { color: #8A8D93 !important; }
 
 
 /* US-56 follow-ups: rows that US-35 turns light, form controls that the white
    input rule owns, and the tag-plate value block keep the light palette even
    though their class names contain a translucent dark utility. */
-#rightSidebar#rightSidebar .page-item-row { color: #1F2937 !important; }
-#rightSidebar#rightSidebar .page-item-row :is(.text-white, .text-slate-100, .text-slate-200, .text-slate-300) { color: #1F2937 !important; }
+#rightSidebar#rightSidebar .page-item-row { color: #3A3D42 !important; }
+#rightSidebar#rightSidebar .page-item-row :is(.text-white, .text-slate-100, .text-slate-200, .text-slate-300) { color: #3A3D42 !important; }
 #rightSidebar#rightSidebar .page-item-row :is(.text-slate-400, .text-slate-500) { color: var(--ws-muted) !important; }
 #rightSidebar#rightSidebar .page-item-row :is(.text-rose-300, .text-rose-400, .text-rose-500) { color: #B91C1C !important; }
 #rightSidebar#rightSidebar .page-item-row :is(.text-amber-100, .text-amber-200, .text-amber-300) { color: #92400E !important; }
@@ -2082,8 +2082,8 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
   border-radius: 6px;
   border: 1px solid #64748B !important;
   background: #FFFFFF !important;
-  color: #1F2937 !important;
-  -webkit-text-fill-color: #1F2937 !important;
+  color: #3A3D42 !important;
+  -webkit-text-fill-color: #3A3D42 !important;
   font-size: 12px !important;
   font-weight: 600 !important;
   line-height: 1.25;
@@ -2096,8 +2096,8 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
 }
 #rightSidebar #selectedItemInspector .guide-target-btn:hover {
   background: #F1F5F9 !important;
-  color: #1F2937 !important;
-  -webkit-text-fill-color: #1F2937 !important;
+  color: #3A3D42 !important;
+  -webkit-text-fill-color: #3A3D42 !important;
 }
 #rightSidebar #selectedItemInspector .guide-target-btn.is-active,
 #rightSidebar #selectedItemInspector .guide-target-btn.is-active:hover {
@@ -2121,16 +2121,16 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
   width: 100%;
   background: #FFFFFF !important;
   border: 1px solid #64748B !important;
-  color: #1F2937 !important;
-  -webkit-text-fill-color: #1F2937 !important;
+  color: #3A3D42 !important;
+  -webkit-text-fill-color: #3A3D42 !important;
   font-weight: 700;
   min-height: 36px;
   padding: 6px 8px;
 }
 #rightSidebar #selectedItemInspector #btnRemoveGuideBend:hover {
   background: #F1F5F9 !important;
-  color: #1F2937 !important;
-  -webkit-text-fill-color: #1F2937 !important;
+  color: #3A3D42 !important;
+  -webkit-text-fill-color: #3A3D42 !important;
 }
 #rightSidebar #selectedItemInspector .guide-bend-hint {
   font-size: 11px;
@@ -2354,7 +2354,7 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
   border: 1px solid #64748B !important;
   border-radius: 6px;
   background: #FFFFFF !important;
-  color: #1F2937 !important;
+  color: #3A3D42 !important;
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -2403,12 +2403,12 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
   background: #FFFFFF;
   border: 1px solid #64748B;
   border-radius: 6px;
-  color: #1F2937;
+  color: #3A3D42;
   cursor: pointer;
 }
 #wireTargetQuickPickBar .wire-target-step-btn:hover {
   background: #F1F5F9;
-  color: #1F2937;
+  color: #3A3D42;
 }
 #wireTargetQuickPickBar .wire-target-step-btn:focus-visible {
   outline: 2px solid #2563EB;
@@ -2422,7 +2422,7 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
 #wireTargetQuickPickBar #wireTargetQuickPickLabel {
   flex: 1 1 auto;
   min-width: 0;
-  color: #1F2937;
+  color: #3A3D42;
   font-size: 12px;
   font-weight: 700;
   line-height: 1.3;
