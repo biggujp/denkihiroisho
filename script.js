@@ -2344,10 +2344,10 @@ function effectiveAnnotFillOpacity(a) {
   return a?.fillOpacityUserSet ? clamp(Number(a.fillOpacity ?? 1), 0, 1) : 1;
 }
 const STAMP_KINDS = {
-  approved: { label: "อนุมัติแล้ว", color: "#16a34a", mark: "✓" },
-  rejected: { label: "ไม่อนุมัติ", color: "#dc2626", mark: "✗" },
-  revise:   { label: "แก้ไขด่วน", color: "#ea580c", mark: "!" },
-  checked:  { label: "ตรวจแล้ว",   color: "#0ea5e9", mark: "✓" }
+  approved: { label: "อนุมัติแล้ว", color: "#10b34a", mark: "✓" },
+  rejected: { label: "ไม่อนุมัติ", color: "#B91C1C", mark: "✗" },
+  revise:   { label: "แก้ไขด่วน", color: "#F97316", mark: "!" },
+  checked:  { label: "ตรวจแล้ว",   color: "#059669", mark: "✓" }
 };
 const STAMP_SHAPES = {
   rect: { label: "สี่เหลี่ยม" },
