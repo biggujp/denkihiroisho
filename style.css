@@ -3057,6 +3057,7 @@ button[class~="bg-sky-600/90"],
 #modalConnectionSettings .conn-btn-primary { background: #047857; border-color: #065F46; color: #FFFFFF; }
 #modalConnectionSettings .conn-btn-primary:hover { background: #065F46; border-color: #064E3B; color: #FFFFFF; }
 #modalConnectionSettings .conn-btn-firebase { flex-basis: 100%; background: #92400E; border-color: #78350F; color: #FFFFFF; }
+/* Catalog editor entry moved here from the count settings panel: one full-width row under the Sheet actions. */
 #modalConnectionSettings .conn-btn-firebase:hover { background: #78350F; border-color: #651C0B; color: #FFFFFF; }
 #modalConnectionSettings .conn-note {
   color: #4B5563;
