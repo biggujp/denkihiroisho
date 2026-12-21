@@ -2590,3 +2590,269 @@ textarea::placeholder { color: #555B63 !important; opacity: 1 !important; }
   background: transparent !important;
   mix-blend-mode: multiply;
 }
+
+/* ================================================================== *
+ * Smart Riser Hub panel (US-51 rev): boundary shape/size + many hubs
+ * Scoped to #rightSidebar #panelHubSettings so no other panel or the theme changes.
+ * ================================================================== */
+#rightSidebar #panelHubSettings {
+  min-width: 0;
+  max-width: 100%;
+  color: #1f2937;
+  box-sizing: border-box;
+}
+#rightSidebar #panelHubSettings * { box-sizing: border-box; }
+#rightSidebar #panelHubSettings > div:first-child { flex-wrap: wrap; row-gap: 6px; }
+#rightSidebar #panelHubSettings .hub-field {
+  min-height: 44px;
+  width: 100%;
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+  color: #111827 !important;
+  background: #ffffff !important;
+  border-color: #9ca3af !important;
+  line-height: 1.3;
+}
+#rightSidebar #panelHubSettings .hub-field:focus {
+  border-color: #6d28d9 !important;
+  box-shadow: 0 0 0 2px rgba(109, 40, 217, 0.2);
+}
+#rightSidebar #panelHubSettings button {
+  min-height: 44px;
+  cursor: pointer;
+  touch-action: manipulation;
+  font-family: inherit;
+}
+#rightSidebar #panelHubSettings button:disabled { opacity: 0.55; cursor: not-allowed; }
+#rightSidebar #panelHubSettings button:focus-visible,
+#rightSidebar #panelHubSettings input:focus-visible {
+  outline: 2px solid #5b21b6;
+  outline-offset: 2px;
+}
+
+/* Direction segments: ids are used because the script assigns classes to
+   these two buttons on every sync, which drops the shared .hub-seg class. */
+#rightSidebar #panelHubSettings #btnHubDirUp,
+#rightSidebar #panelHubSettings #btnHubDirDown,
+#rightSidebar #panelHubSettings .hub-seg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  flex: 1 1 0;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid #9ca3af;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
+}
+#rightSidebar #panelHubSettings #btnHubDirUp:hover,
+#rightSidebar #panelHubSettings #btnHubDirDown:hover,
+#rightSidebar #panelHubSettings .hub-seg:hover { background: #f5f3ff; border-color: #8b5cf6; }
+#rightSidebar #panelHubSettings #btnHubDirUp.bg-violet-600,
+#rightSidebar #panelHubSettings #btnHubDirDown.bg-violet-600,
+#rightSidebar #panelHubSettings .hub-seg.is-active,
+#rightSidebar #panelHubSettings .hub-seg[aria-pressed="true"] {
+  background: #6d28d9 !important;
+  border-color: #5b21b6 !important;
+  color: #ffffff !important;
+}
+#rightSidebar #panelHubSettings #btnHubDirUp.bg-violet-600:hover,
+#rightSidebar #panelHubSettings #btnHubDirDown.bg-violet-600:hover,
+#rightSidebar #panelHubSettings .hub-seg.is-active:hover,
+#rightSidebar #panelHubSettings .hub-seg[aria-pressed="true"]:hover { background: #5b21b6 !important; }
+
+/* Boundary shape selector: icon on top, Thai label below; wraps instead of
+   being clipped at 390 px and 1018 px. */
+#rightSidebar #panelHubSettings .hub-shape-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  min-width: 0;
+  padding: 0.35rem 0.25rem;
+  border-radius: 0.5rem;
+  border: 1px solid #9ca3af;
+  background: #ffffff;
+  color: #374151;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#rightSidebar #panelHubSettings .hub-shape-btn > span {
+  display: block;
+  max-width: 100%;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+#rightSidebar #panelHubSettings .hub-shape-btn:hover { background: #f5f3ff; border-color: #8b5cf6; }
+#rightSidebar #panelHubSettings .hub-shape-btn.is-active,
+#rightSidebar #panelHubSettings .hub-shape-btn[aria-pressed="true"] {
+  background: #ede9fe !important;
+  border-color: #6d28d9 !important;
+  color: #4c1d95 !important;
+  box-shadow: inset 0 0 0 1px #6d28d9;
+}
+
+/* Size fields: one field fills the row, two fields share it. */
+#rightSidebar #panelHubSettings #hubSizeFields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+#rightSidebar #panelHubSettings #hubSizeFields > div {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+/* Hub list rows rendered by syncHubPanel: no ellipsis, Thai wraps. */
+#rightSidebar #panelHubSettings #hubList {
+  min-width: 0;
+  max-width: 100%;
+}
+#rightSidebar #panelHubSettings #hubList > div:has(> button) {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid #ddd6fe;
+  border-radius: 0.625rem;
+  background: #ffffff;
+}
+#rightSidebar #panelHubSettings #hubList > div:has(> button).bg-violet-50 {
+  background: #f5f3ff !important;
+  border-color: #6d28d9;
+  box-shadow: 0 0 0 2px rgba(109, 40, 217, 0.16);
+}
+#rightSidebar #panelHubSettings #hubList > div:not(:has(button)) {
+  padding: 8px;
+  border: 1px dashed #c4b5fd;
+  border-radius: 0.625rem;
+  background: #ffffff;
+  color: #4b5563 !important;
+  font-style: normal;
+  font-size: 11px;
+  line-height: 1.5;
+}
+#rightSidebar #panelHubSettings #hubList .hub-list-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0.5rem;
+  color: #374151;
+  white-space: normal;
+}
+#rightSidebar #panelHubSettings #hubList .hub-list-pick:hover { background: #ede9fe; }
+#rightSidebar #panelHubSettings #hubList .hub-list-pick > span {
+  display: block;
+  max-width: 100%;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+#rightSidebar #panelHubSettings #hubList .hub-list-pick > span:first-child {
+  color: #4c1d95 !important;
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1.35;
+}
+#rightSidebar #panelHubSettings #hubList .hub-list-pick > span:last-child {
+  color: #4b5563 !important;
+  font-size: 11px;
+  line-height: 1.4;
+}
+#rightSidebar #panelHubSettings #hubList .hub-list-del {
+  flex: 0 0 44px;
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #fca5a5;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  color: #b91c1c !important;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+}
+#rightSidebar #panelHubSettings #hubList .hub-list-del:hover { background: #fef2f2; border-color: #b91c1c; }
+
+/* Touch targets on coarse pointers stay at least 44 px (already true above). */
+@media (max-width: 639px), (pointer: coarse) {
+  #rightSidebar #panelHubSettings #hubList .hub-list-pick { min-height: 48px; }
+  #rightSidebar #panelHubSettings #hubList .hub-list-del { width: 48px !important; height: 48px !important; flex-basis: 48px; }
+}
+
+/* Primary / reset buttons need explicit rules because #rightSidebar button
+   (theme rule) outranks Tailwind utility classes. */
+#rightSidebar #panelHubSettings #btnHubAdd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid #5b21b6 !important;
+  background: #6d28d9 !important;
+  color: #ffffff !important;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: normal;
+}
+#rightSidebar #panelHubSettings #btnHubAdd:hover { background: #5b21b6 !important; border-color: #4c1d95 !important; }
+#rightSidebar #panelHubSettings #btnHubReset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.5rem;
+  border: 1px solid #c4b5fd !important;
+  background: #ffffff !important;
+  color: #5b21b6 !important;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
+}
+#rightSidebar #panelHubSettings #btnHubReset:hover { background: #f5f3ff !important; border-color: #6d28d9 !important; }
+#rightSidebar #panelHubSettings #hubSummary {
+  max-width: 100%;
+  min-height: 44px;
+  color: #4c1d95 !important;
+  background: #f5f3ff !important;
+  border: 1px solid #c4b5fd !important;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}

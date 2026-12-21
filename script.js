@@ -280,11 +280,25 @@ const RISER_SHAPES = new Set(["circle", "rect", "square", "up", "down"]);
 function normalizeRiserShape(shape) {
   return RISER_SHAPES.has(shape) ? shape : "circle";
 }
+// US-51 rev: Smart Riser Hub boundary shapes. Older hub items have no shape or
+// size field; they fall back to a circle with the legacy ring radius.
+const HUB_SHAPES = new Set(["circle", "square", "rect"]);
+function normalizeHubShape(shape) {
+  return HUB_SHAPES.has(shape) ? shape : "circle";
+}
 function normalizeCountItemShapes(items) {
   if (!Array.isArray(items)) return items;
   for (const item of items) {
     if (item?.type === "count") item.shape = normalizeCountShape(item.shape);
     if (item?.type === "riser" && typeof item.shape === "string") item.shape = normalizeRiserShape(item.shape);
+    if (item?.type === "hub") {
+      if (item.shape !== undefined) item.shape = normalizeHubShape(item.shape);
+      if (item.size && typeof item.size === "object") {
+        const w = Number(item.size.w), h = Number(item.size.h);
+        if (Number.isFinite(w) && w > 0) item.size.w = clamp(w, 4, 800);
+        if (Number.isFinite(h) && h > 0) item.size.h = clamp(h, 4, 800);
+      }
+    }
     if (item && typeof item.color === "string") item.color = normalizeLegacyPenColor(item.color);
   }
   return items;
@@ -359,6 +373,10 @@ const state = {
   hubMeters: 1.5,
   hubDir: "↑",
   hubSnapPx: 18,
+  // US-51 rev: default boundary for the next hub pin (shape + size in base PDF
+  // pixels). Edits to a selected hub are also remembered for the next pin.
+  hubShape: "circle",
+  hubSize: { w: 36, h: 36 },
   countPerClick: 1,
   inputMode: localStorage.getItem("hiroisho_input_mode") || "auto",
   lastPointerType: "mouse",
@@ -3884,6 +3902,11 @@ function readTagPlateAlpha() {
 const HUB_SNAP_DEFAULT_PX = 18;
 const HUB_DEFAULT_METERS = 1.5;
 const HUB_COLOR = "#a855f7";
+// Boundary size is stored in base PDF pixels (the same page units the overlay
+// and PDF export both draw in), so a hub keeps its physical size at every zoom.
+const HUB_SIZE_MIN = 4;
+const HUB_SIZE_MAX = 800;
+const HUB_DEFAULT_DIAMETER = 36;
 function hubItems(list) {
   return (list || pageItems()).filter(i => i && i.type === "hub");
 }
@@ -3895,16 +3918,74 @@ function hubSnapPx() {
   const n = Number(state.hubSnapPx);
   return Number.isFinite(n) && n > 0 ? clamp(n, 5, 40) : HUB_SNAP_DEFAULT_PX;
 }
-// A wire is connected to a hub when its first or last point sits on it.
+function hubClampSize(v, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? clamp(n, HUB_SIZE_MIN, HUB_SIZE_MAX) : fallback;
+}
+// Legacy hubs (no shape/size) keep the old ring radius: max(4, markerRadius*0.62).
+function hubLegacyDiameter(hub) {
+  return 2 * Math.max(4, markerRadius(hub) * 0.62);
+}
+// One source of truth for the boundary: drawing, hit-test, click binding and
+// panel readouts all go through this, so they can never disagree.
+function hubBoundaryOf(hub) {
+  const shape = normalizeHubShape(hub && hub.shape);
+  const legacy = hubLegacyDiameter(hub);
+  const s = hub && hub.size && typeof hub.size === "object" ? hub.size : {};
+  if (shape === "circle") {
+    const w = hubClampSize(s.w, legacy);
+    return { shape, w, h: w, r: w / 2 };
+  }
+  const w = hubClampSize(s.w, legacy);
+  if (shape === "square") return { shape, w, h: w, r: w / 2 };
+  const h = hubClampSize(s.h, legacy);
+  return { shape, w, h, r: Math.min(w, h) / 2 };
+}
+function hubShapePath(ctx, x, y, b) {
+  ctx.beginPath();
+  if (b.shape === "circle") ctx.arc(x, y, b.r, 0, Math.PI * 2);
+  else ctx.rect(x - b.w / 2, y - b.h / 2, b.w, b.h);
+}
+// True only when the point is inside the hub's shape (no magnetic margin).
+function hubContainsPoint(hub, pt) {
+  if (!hub || !pt) return false;
+  const b = hubBoundaryOf(hub);
+  const dx = (pt.x - hub.x) * (state.baseW || 1);
+  const dy = (pt.y - hub.y) * (state.baseH || 1);
+  if (b.shape === "circle") return dx * dx + dy * dy <= b.r * b.r;
+  return Math.abs(dx) <= b.w / 2 && Math.abs(dy) <= b.h / 2;
+}
+// The hub whose boundary covers this point, or null. Never moves the point.
+function hubAtPoint(pt) {
+  const hubs = hubItems();
+  if (!hubs.length) return null;
+  let best = null, bestD = Infinity;
+  for (const h of hubs) {
+    if (!hubContainsPoint(h, pt)) continue;
+    const d = Math.hypot((h.x - pt.x) * (state.baseW || 1), (h.y - pt.y) * (state.baseH || 1));
+    if (d < bestD) { best = h; bestD = d; }
+  }
+  return best;
+}
+function sameHubSheet(a, b) {
+  if (!a || !b) return false;
+  return String(a.pdfId || "") === String(b.pdfId || "") &&
+    Number(a.page || 0) === Number(b.page || 0);
+}
+// A wire is connected to a hub when its first or last point lies inside the
+// hub's boundary, or when an armed guide completion stored the binding by id.
 function wireEndsAtHub(wire, hub) {
-  if (!wire || wire.type !== "wire" || !Array.isArray(wire.points) || !wire.points.length) return false;
+  if (!wire || wire.type !== "wire" || !hub || hub.type !== "hub") return false;
+  if (!Array.isArray(wire.points) || !wire.points.length) return false;
+  if (!sameHubSheet(wire, hub)) return false;
   // US-58: a run that auto-completed onto a guide keeps its endpoint exactly
-  // on the guide's far end; if a hub sat within snap range the binding is
-  // stored by id (draft.hubIds) instead of nudging the endpoint off the guide.
+  // on the guide's far end; the binding is stored by id (draft.hubIds).
   if (Array.isArray(wire.hubIds) && wire.hubIds.includes(hub.id)) return true;
-  const tol = 1e-4;
-  const test = (p) => p && Math.abs(p.x - hub.x) <= tol && Math.abs(p.y - hub.y) <= tol;
-  return test(wire.points[0]) || test(wire.points[wire.points.length - 1]);
+  // Ordinary runs bind geometrically: the endpoint the user placed inside the
+  // boundary counts, no per-wire flag required. Changing shape/size or dragging
+  // the endpoint out updates the binding immediately.
+  return hubContainsPoint(hub, wire.points[0]) ||
+    hubContainsPoint(hub, wire.points[wire.points.length - 1]);
 }
 function wiresAtHub(hub, list) {
   return (list || pageItems()).filter(w => wireEndsAtHub(w, hub));
@@ -3923,12 +4004,11 @@ function hubVerticalForWire(wire, hubs) {
 function hubWireCount(hub, list) {
   return wiresAtHub(hub, list).length;
 }
-// US-53: hubs a selected wire is tied to. A run can only snap to a hub on its
-// own sheet (the same set snapToHub sees while drawing), and both ends count.
+// US-53: hubs a selected wire is tied to. A run can only bind to a hub on its
+// own sheet (the same set hubAtPoint sees while drawing), and both ends count.
 function hubsLinkedToWire(wire) {
   if (!wire || wire.type !== "wire") return [];
   return (state.project.items || []).filter(h => h && h.type === "hub" &&
-    h.pdfId === wire.pdfId && Number(h.page) === Number(wire.page) &&
     wireEndsAtHub(wire, h));
 }
 // Purple "ผูก Hub 1.5m ↑" chip(s) for the inspector. Metres and direction are
@@ -3943,6 +4023,8 @@ function hubChipHtmlForWire(wire) {
 function newHubItem(pt) {
   const meterInput = $("inputHubMeters");
   const typed = Number(meterInput && meterInput.value);
+  const shape = normalizeHubShape(state.hubShape);
+  const b = hubBoundaryOf({ shape, size: state.hubSize, markerSize: state.markerSize });
   return {
     id: uid("hub"),
     type: "hub",
@@ -3952,6 +4034,8 @@ function newHubItem(pt) {
     y: clamp(pt.y, 0, 1),
     meters: clamp(Number.isFinite(typed) && typed > 0 ? typed : HUB_DEFAULT_METERS, 0.1, 999),
     dir: state.hubDir === "↓" ? "↓" : "↑",
+    shape,
+    size: { w: b.w, h: b.h },
     area: { ...state.project.activeArea },
     system: state.project.activeSystem,
     color: HUB_COLOR,
@@ -3967,66 +4051,61 @@ function placeHub(pt) {
   afterChange();
   return hub;
 }
-// Magnetic landing: the nearest hub within the snap radius, or null.
+// US-51 rev: kept as a compatibility helper for the debug API. It no longer
+// magnetises a nearby point: it only reports a hub whose boundary already
+// contains the point, and returns the original point unchanged.
 function snapToHub(pt) {
-  const hubs = hubItems();
-  if (!hubs.length) return null;
-  const r = hubSnapPx();
-  let best = null, bestD = Infinity;
-  for (const h of hubs) {
-    const d = Math.hypot((h.x - pt.x) * state.baseW, (h.y - pt.y) * state.baseH);
-    if (d <= r && d < bestD) { best = h; bestD = d; }
-  }
-  return best ? { hub: best, dist: bestD, x: best.x, y: best.y } : null;
+  const hub = hubAtPoint(pt);
+  if (!hub) return null;
+  const dist = Math.hypot((hub.x - pt.x) * (state.baseW || 1), (hub.y - pt.y) * (state.baseH || 1));
+  return { hub, dist, x: pt.x, y: pt.y };
 }
 function hubHitTest(pt) {
-  const hubs = hubItems();
-  const r = Math.max(10, markerRadius() * 0.9);
-  let best = null, bestD = Infinity;
-  for (const h of hubs) {
-    const d = Math.hypot((h.x - pt.x) * state.baseW, (h.y - pt.y) * state.baseH);
-    if (d <= r && d < bestD) { best = h; bestD = d; }
-  }
-  return best;
+  return hubAtPoint(pt);
 }
-// One glyph per hub plus one summary tag. Never a circle per wire.
+// One boundary per hub plus one summary tag. Never a shape per wire.
 function drawRiserHub(ctx, hub, reg, list) {
   if (!layerOn("markerCount") && !layerOn("tagWire") && !layerOn("tagCount")) return;
   const p = toBase(hub.x, hub.y);
-  if (reg && (p.x < reg.x0 - 40 || p.x > reg.x0 + reg.w + 40 ||
-              p.y < reg.y0 - 40 || p.y > reg.y0 + reg.h + 40)) return;
+  const b = hubBoundaryOf(hub);
+  const pad = Math.max(b.w, b.h) / 2 + 40;
+  if (reg && (p.x < reg.x0 - pad || p.x > reg.x0 + reg.w + pad ||
+              p.y < reg.y0 - pad || p.y > reg.y0 + reg.h + pad)) return;
   const n = hubWireCount(hub, list);
-  const r = Math.max(4, markerRadius() * 0.62);
   ctx.save();
   ctx.globalAlpha = 1;
-  // The ring stays hollow so the plan underneath (and a wire arriving from any
-  // direction) is still readable through it.
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(168,85,247,0.22)";
+  // Hollow boundary (circle / square / rectangle) so the plan underneath stays
+  // readable; its size and shape are the same ones the hit-test uses.
+  hubShapePath(ctx, p.x, p.y, b);
+  ctx.fillStyle = "rgba(168,85,247,0.18)";
   ctx.fill();
   ctx.lineWidth = 1.6;
   ctx.strokeStyle = HUB_COLOR;
   ctx.stroke();
-  // A small direction glyph inside the ring: the drop runs up or down.
+  // A small direction glyph inside the boundary: the drop runs up or down.
+  const halfMin = Math.min(b.w, b.h) / 2;
   ctx.fillStyle = "#000000";
-  ctx.font = `700 ${Math.max(7, r * 1.5).toFixed(1)}px "Noto Sans JP", "M PLUS 1p", Inter, sans-serif`;
+  ctx.font = `700 ${clamp(halfMin * 1.5, 7, 28).toFixed(1)}px "Noto Sans JP", "M PLUS 1p", Inter, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  // Connected wires show as a short tick on the ring, not as extra circles.
+  ctx.fillText(hub.dir === "↓" ? "↓" : "↑", p.x, p.y);
+  // Connected wires show as a short dashed outline outside the boundary.
   if (n > 0) {
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r + 2.5, 0, Math.PI * 2);
+    ctx.save();
     ctx.lineWidth = 1;
     ctx.setLineDash([2, 2]);
     ctx.strokeStyle = "rgba(168,85,247,0.75)";
+    hubShapePath(ctx, p.x, p.y,
+      b.shape === "circle"
+        ? { ...b, w: b.w + 5, h: b.h + 5, r: b.r + 2.5 }
+        : { ...b, w: Math.min(HUB_SIZE_MAX, b.w + 5), h: Math.min(HUB_SIZE_MAX, b.h + 5) });
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.restore();
   }
   ctx.restore();
   // Single summary tag: "1.5m ↑ [x3]".
   const text = `${formatMeters(hubMetersOf(hub))}m ${hub.dir === "↓" ? "↓" : "↑"}${n > 1 ? ` [x${n}]` : ""}`;
-  drawMovableTag(ctx, hub, { cx: p.x, cy: p.y - r - 4, text });
+  drawMovableTag(ctx, hub, { cx: p.x, cy: p.y - b.h / 2 - 4, text });
 }
 
 /* ---- Layer visibility --------------------------------------------- *
@@ -4317,7 +4396,14 @@ function itemInRegion(item, reg) {
   const left = reg.x0 - pad, top = reg.y0 - pad;
   // US-51: a hub is a single point like a marker. Without this it fell through
   // to the polyline branch, had no `points`, and was culled on every frame.
-  if (item.type === "count" || item.type === "riser" || item.type === "hub") {
+  if (item.type === "hub") {
+    const hb = hubBoundaryOf(item);
+    const x = (Number(item.x) || 0) * state.baseW;
+    const y = (Number(item.y) || 0) * state.baseH;
+    return x + hb.w / 2 >= left && x - hb.w / 2 <= right &&
+      y + hb.h / 2 >= top && y - hb.h / 2 <= bottom;
+  }
+  if (item.type === "count" || item.type === "riser") {
     const x = (Number(item.x) || 0) * state.baseW;
     const y = (Number(item.y) || 0) * state.baseH;
     return x >= left && x <= right && y >= top && y <= bottom;
@@ -4692,15 +4778,44 @@ function drawPolyTag(ctx, item) {
 function hubPanelItems() {
   return hubItems(pageItems());
 }
+function hubShapeLabel(shape) {
+  return shape === "rect" ? "▬ สี่เหลี่ยมผืนผ้า" : shape === "square" ? "■ สี่เหลี่ยม" : "● วงกลม";
+}
 function syncHubPanel() {
+  const selAny = state.project.items.find(i => i.id === state.selectedId && i.type === "hub") || null;
+  const sel = selAny && selAny.pdfId === state.project.activePdfId && Number(selAny.page) === pageNumber() ? selAny : null;
+  const dir = sel ? (sel.dir === "↓" ? "↓" : "↑") : (state.hubDir === "↓" ? "↓" : "↑");
+  const metersVal = sel ? hubMetersOf(sel) : (Number(state.hubMeters) || HUB_DEFAULT_METERS);
+  const boundary = sel
+    ? hubBoundaryOf(sel)
+    : hubBoundaryOf({ shape: state.hubShape, size: state.hubSize, markerSize: state.markerSize });
   const mEl = $("inputHubMeters");
-  if (mEl && document.activeElement !== mEl) mEl.value = String(Number(state.hubMeters) || HUB_DEFAULT_METERS);
+  if (mEl && document.activeElement !== mEl) mEl.value = String(metersVal);
   const snapEl = $("inputHubSnapPx");
   if (snapEl && document.activeElement !== snapEl) snapEl.value = String(hubSnapPx());
   const up = $("btnHubDirUp"), down = $("btnHubDirDown");
-  const dir = state.hubDir === "↓" ? "↓" : "↑";
   if (up) up.className = `flex-1 px-2 py-1 rounded-lg font-bold text-xs ${dir === "↑" ? "bg-violet-600 text-white" : "bg-gray-100 hover:bg-gray-200 text-gray-700"}`;
   if (down) down.className = `flex-1 px-2 py-1 rounded-lg font-bold text-xs ${dir === "↓" ? "bg-violet-600 text-white" : "bg-gray-100 hover:bg-gray-200 text-gray-700"}`;
+  if (up) up.setAttribute("aria-pressed", dir === "↑" ? "true" : "false");
+  if (down) down.setAttribute("aria-pressed", dir === "↓" ? "true" : "false");
+  document.querySelectorAll("#hubShapeGroup [data-hub-shape]").forEach(btn => {
+    const active = btn.dataset.hubShape === boundary.shape;
+    btn.className = `hub-shape-btn min-h-[36px] px-1.5 py-1.5 rounded-lg font-bold text-[11px] ${active ? "bg-violet-600 text-white" : "bg-gray-100 hover:bg-gray-200 text-gray-700"}`;
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  const circWrap = $("hubSizeCircleWrap"), wWrap = $("hubSizeWidthWrap"), hWrap = $("hubSizeHeightWrap");
+  if (circWrap) circWrap.classList.toggle("hidden", boundary.shape !== "circle");
+  if (wWrap) wWrap.classList.toggle("hidden", boundary.shape === "circle");
+  if (hWrap) hWrap.classList.toggle("hidden", boundary.shape !== "rect");
+  const lblW = $("lblHubWidth");
+  if (lblW) lblW.textContent = boundary.shape === "square" ? "ด้าน (px)" : "ความกว้าง (px)";
+  const round1 = (v) => String(Math.round(v * 10) / 10);
+  const rEl = $("inputHubRadius");
+  if (rEl && document.activeElement !== rEl) rEl.value = round1(boundary.r);
+  const wEl = $("inputHubWidth");
+  if (wEl && document.activeElement !== wEl) wEl.value = round1(boundary.w);
+  const hEl = $("inputHubHeight");
+  if (hEl && document.activeElement !== hEl) hEl.value = round1(boundary.h);
   const hubs = hubPanelItems();
   let wires = 0;
   for (const h of hubs) wires += hubWireCount(h);
@@ -4709,51 +4824,220 @@ function syncHubPanel() {
   const list = $("hubList");
   if (list) {
     if (!hubs.length) {
-      list.innerHTML = `<div class="text-gray-500 italic px-1">ยังไม่มีฮับ — เลือกเครื่องมือฮับแล้วแตะบนแบบ</div>`;
+      list.innerHTML = `<div class="text-gray-500 italic px-1">ยังไม่มีจุดฮับในหน้านี้ — กด “เพิ่มจุดฮับ” แล้วแตะบนแบบ</div>`;
     } else {
       list.innerHTML = hubs.map((h, i) => {
         const n = hubWireCount(h);
-        return `<div class="flex items-center justify-between gap-1 px-1.5 py-1 rounded bg-gray-50 border border-gray-200">
-          <span class="text-violet-300 font-mono">#${i + 1} · ${formatMeters(hubMetersOf(h))}m ${h.dir === "↓" ? "↓" : "↑"}</span>
-          <span class="text-gray-400 font-gothic">${n > 1 ? `x${n}` : n === 1 ? "1 เส้น" : "ยังไม่มีสาย"}</span>
+        const hb = hubBoundaryOf(h);
+        const sizeText = hb.shape === "circle"
+          ? `r ${Math.round(hb.r)}`
+          : hb.shape === "square" ? `${Math.round(hb.w)}×${Math.round(hb.w)}` : `${Math.round(hb.w)}×${Math.round(hb.h)}`;
+        const active = !!(sel && sel.id === h.id);
+        const wireText = n > 1 ? `x${n}` : n === 1 ? "1 เส้น" : "ยังไม่มีสาย";
+        return `<div class="flex items-center gap-1 rounded ${active ? "bg-violet-50 ring-1 ring-violet-400" : "bg-gray-50 border border-gray-200"}">
+          <button type="button" class="hub-list-pick flex-1 min-w-0 text-left px-1.5 py-1.5" data-hub-pick="${escapeHtml(h.id)}" aria-pressed="${active ? "true" : "false"}" title="เลือกจุดฮับ #${i + 1}">
+            <span class="block truncate text-violet-300 font-mono">#${i + 1} · ${formatMeters(hubMetersOf(h))}m ${h.dir === "↓" ? "↓" : "↑"}</span>
+            <span class="block truncate text-gray-500">${escapeHtml(hubShapeLabel(hb.shape))} ${sizeText}px · ${wireText}</span>
+          </button>
+          <button type="button" class="hub-list-del shrink-0 w-8 h-8 rounded-lg text-red-500 hover:bg-red-50 flex items-center justify-center" data-hub-del="${escapeHtml(h.id)}" title="ลบจุดฮับ #${i + 1}" aria-label="ลบจุดฮับ #${i + 1}">✕</button>
         </div>`;
       }).join("");
     }
   }
+  // Show the hub panel while the hub tool is active or a hub is selected, so a
+  // hub can be picked and retuned with the select tool as well.
+  const hubPanel = $("panelHubSettings");
+  if (hubPanel) hubPanel.classList.toggle("hidden", !(state.tool === "hub" || !!selAny));
   // A wire whose ends changed (delete/undo) must re-report its [xN] at once.
   if (typeof drawOverlay === "function") drawOverlay();
 }
 function bindHubPanel() {
-  const meters = $("inputHubMeters");
-  const applyMeters = () => {
-    const v = Number(meters && meters.value);
-    state.hubMeters = clamp(Number.isFinite(v) && v > 0 ? v : HUB_DEFAULT_METERS, 0.1, 999);
-    // Changing the value retunes the hub being edited, if one is selected.
-    const sel = state.project.items.find(i => i.id === state.selectedId && i.type === "hub");
-    if (sel) { sel.meters = state.hubMeters; sel.updatedAt = Date.now(); afterChange(); }
-    syncHubPanel();
+  const selHub = () => state.project.items.find(i => i.id === state.selectedId && i.type === "hub") || null;
+  // Number typing fires input on every keystroke. One undo step per field
+  // session: capture the before-snapshot on the first input, push it on change.
+  let pending = null;
+  const flushHubEdit = () => {
+    if (pending && pending.dirty && snapshotItems() !== pending.snapshot) {
+      state.history.undo.push(pending.snapshot);
+      if (state.history.undo.length > 50) state.history.undo.shift();
+      state.history.redo = [];
+      updateUndoButtons();
+    }
+    pending = null;
   };
-  meters?.addEventListener("input", applyMeters);
-  meters?.addEventListener("change", applyMeters);
+  const beginHubEdit = (key) => {
+    if (pending && pending.key !== key) flushHubEdit();
+    if (!pending) pending = { key, snapshot: snapshotItems(), dirty: false };
+  };
+  const applyMeters = (commit) => {
+    const el = $("inputHubMeters");
+    if (!el) return;
+    const v = Number(el.value);
+    const valid = Number.isFinite(v) && v > 0;
+    const sel = selHub();
+    if (valid) {
+      const val = clamp(v, 0.1, 999);
+      if (sel) beginHubEdit(sel.id + ":meters");
+      else flushHubEdit();
+      state.hubMeters = val;
+      if (sel) {
+        sel.meters = val;
+        sel.updatedAt = Date.now();
+        if (pending) pending.dirty = true;
+        afterChange();
+      }
+    }
+    if (commit) {
+      flushHubEdit();
+      syncHubPanel();
+      if (el && valid) el.value = String(sel ? hubMetersOf(sel) : (Number(state.hubMeters) || HUB_DEFAULT_METERS));
+    } else {
+      syncHubPanel();
+    }
+  };
+  $("inputHubMeters")?.addEventListener("input", () => applyMeters(false));
+  $("inputHubMeters")?.addEventListener("change", () => applyMeters(true));
+  const applySize = (field, commit) => {
+    const id = field === "r" ? "inputHubRadius" : field === "w" ? "inputHubWidth" : "inputHubHeight";
+    const el = $(id);
+    if (!el) return;
+    const v = Number(el.value);
+    if (!Number.isFinite(v) || v <= 0) { if (commit) syncHubPanel(); return; }
+    const sel = selHub();
+    const shape = normalizeHubShape(sel ? sel.shape : state.hubShape);
+    const cur = sel
+      ? hubBoundaryOf(sel)
+      : hubBoundaryOf({ shape: state.hubShape, size: state.hubSize, markerSize: state.markerSize });
+    let w = cur.w, h = cur.h;
+    if (shape === "circle") { w = clamp(v * 2, HUB_SIZE_MIN, HUB_SIZE_MAX); h = w; }
+    else if (shape === "square") { w = clamp(v, HUB_SIZE_MIN, HUB_SIZE_MAX); h = w; }
+    else if (field === "w") w = clamp(v, HUB_SIZE_MIN, HUB_SIZE_MAX);
+    else h = clamp(v, HUB_SIZE_MIN, HUB_SIZE_MAX);
+    const size = { w, h };
+    if (sel) {
+      beginHubEdit(sel.id + ":size:" + shape);
+      sel.shape = shape;
+      sel.size = size;
+      sel.updatedAt = Date.now();
+      if (pending) pending.dirty = true;
+      afterChange();
+    } else {
+      flushHubEdit();
+    }
+    state.hubShape = shape;
+    state.hubSize = { ...size };
+    if (commit) flushHubEdit();
+    syncHubPanel();
+    if (commit) {
+      const b = sel
+        ? hubBoundaryOf(sel)
+        : hubBoundaryOf({ shape: state.hubShape, size: state.hubSize, markerSize: state.markerSize });
+      const model = field === "r" ? b.r : field === "w" ? b.w : b.h;
+      el.value = String(Math.round(model * 10) / 10);
+    }
+  };
+  $("inputHubRadius")?.addEventListener("input", () => applySize("r", false));
+  $("inputHubRadius")?.addEventListener("change", () => applySize("r", true));
+  $("inputHubWidth")?.addEventListener("input", () => applySize("w", false));
+  $("inputHubWidth")?.addEventListener("change", () => applySize("w", true));
+  $("inputHubHeight")?.addEventListener("input", () => applySize("h", false));
+  $("inputHubHeight")?.addEventListener("change", () => applySize("h", true));
   const setDir = (d) => {
+    flushHubEdit();
+    const sel = selHub();
     state.hubDir = d;
-    const sel = state.project.items.find(i => i.id === state.selectedId && i.type === "hub");
-    if (sel) { sel.dir = d; sel.updatedAt = Date.now(); afterChange(); }
+    if (sel) {
+      if ((sel.dir === "↓" ? "↓" : "↑") !== d) {
+        pushUndo();
+        sel.dir = d;
+        sel.updatedAt = Date.now();
+        afterChange();
+      }
+    }
     syncHubPanel();
   };
   $("btnHubDirUp")?.addEventListener("click", () => setDir("↑"));
   $("btnHubDirDown")?.addEventListener("click", () => setDir("↓"));
+  document.querySelectorAll("#hubShapeGroup [data-hub-shape]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const shape = normalizeHubShape(btn.dataset.hubShape);
+      const sel = selHub();
+      const cur = sel
+        ? hubBoundaryOf(sel)
+        : hubBoundaryOf({ shape: state.hubShape, size: state.hubSize, markerSize: state.markerSize });
+      flushHubEdit();
+      const w = clamp(Math.max(cur.w, cur.h), HUB_SIZE_MIN, HUB_SIZE_MAX);
+      const h = shape === "rect" ? clamp(cur.h, HUB_SIZE_MIN, HUB_SIZE_MAX) : w;
+      const size = { w, h };
+      if (sel) {
+        const prevShape = normalizeHubShape(sel.shape);
+        if (!sel.shape || !sel.size || prevShape !== shape) pushUndo();
+        sel.shape = shape;
+        sel.size = size;
+        sel.updatedAt = Date.now();
+        afterChange();
+      }
+      state.hubShape = shape;
+      state.hubSize = { ...size };
+      syncHubPanel();
+    });
+  });
   $("inputHubSnapPx")?.addEventListener("input", (e) => {
     const v = Number(e.target.value);
     state.hubSnapPx = clamp(Number.isFinite(v) && v > 0 ? v : HUB_SNAP_DEFAULT_PX, 5, 40);
     syncHubPanel();
   });
   $("btnHubReset")?.addEventListener("click", () => {
+    flushHubEdit();
+    const sel = selHub();
     state.hubMeters = HUB_DEFAULT_METERS;
     state.hubDir = "↑";
+    state.hubShape = "circle";
+    state.hubSize = { w: HUB_DEFAULT_DIAMETER, h: HUB_DEFAULT_DIAMETER };
     state.hubSnapPx = HUB_SNAP_DEFAULT_PX;
+    if (sel) {
+      pushUndo();
+      sel.meters = HUB_DEFAULT_METERS;
+      sel.dir = "↑";
+      sel.shape = "circle";
+      sel.size = { w: HUB_DEFAULT_DIAMETER, h: HUB_DEFAULT_DIAMETER };
+      sel.updatedAt = Date.now();
+      afterChange();
+    }
     syncHubPanel();
-    showToast("รีเซ็ตฮับเป็น 1.5m ↑ · snap 18px", "info");
+    showToast("รีเซ็ตฮับเป็น 1.5m ↑ · วงกลม", "info");
+  });
+  // UXUI button: arm the hub tool with no hub selected so the next tap on the
+  // plan creates a new pin using the current defaults, then edits that pin.
+  $("btnHubAdd")?.addEventListener("click", () => {
+    flushHubEdit();
+    state.selectedId = null;
+    setTool("hub");
+    syncHubPanel();
+    showToast("แตะตำแหน่งบนแบบเพื่อเพิ่มจุดฮับใหม่", "info");
+  });
+  // Hub list: pick a hub to edit it individually, or delete just that hub.
+  $("hubList")?.addEventListener("click", (e) => {
+    const del = e.target.closest("[data-hub-del]");
+    if (del) {
+      e.stopPropagation();
+      const id = del.dataset.hubDel;
+      const hub = state.project.items.find(i => i.id === id && i.type === "hub");
+      if (!hub) return;
+      flushHubEdit();
+      pushUndo();
+      removeItemIds([id]);
+      if (state.selectedId === id) state.selectedId = null;
+      afterChange();
+      syncHubPanel();
+      showToast("ลบจุดฮับแล้ว", "info");
+      return;
+    }
+    const pick = e.target.closest("[data-hub-pick]");
+    if (pick) {
+      flushHubEdit();
+      if (pick.dataset.hubPick) selectItem(pick.dataset.hubPick);
+    }
   });
 }
 
@@ -5872,11 +6156,13 @@ function orthoLockPoint(prev, cand) {
   return { x: prev.x, y: cand.y };
 }
 // Shared free-point resolver for wire/rack drafts. Priority high→low:
-// Hub snap -> pen vertex magnet -> Ortho (or Shift when held on its own) ->
-// cursor. Guide armed capture is checked before this by resolveWireAt.
+// inside a hub boundary -> pen vertex magnet -> Ortho (or Shift when held on
+// its own) -> cursor. No magnetic pull: a hub only binds when the user places
+// the point inside its shape, and the point stays where the cursor is.
+// Guide armed capture is checked before this by resolveWireAt.
 function resolveFreePoint(cursor, prev, e) {
-  const hub = snapToHub(cursor);
-  if (hub) return { pt: { x: hub.x, y: hub.y }, armed: null, hub };
+  const hub = hubAtPoint(cursor);
+  if (hub) return { pt: { x: cursor.x, y: cursor.y }, armed: null, hub };
   let p = cursor;
   if (e && typeof e === "object") {
     const magnet = snapPoint(cursor, e);
@@ -5889,8 +6175,9 @@ function resolveFreePoint(cursor, prev, e) {
   return { pt: { x: p.x, y: p.y }, armed: null, hub: null };
 }
 // One resolved cursor point: armed guide projection wins over every other
-// snap; then Hub; then pen magnet; then Ortho; then the free cursor.
-// `e` may be the original pointer event or a {pointerType, shiftKey} snapshot.
+// snap; then a hub whose boundary contains the cursor; then pen magnet; then
+// Ortho; then the free cursor. `e` may be the original pointer event or a
+// {pointerType, shiftKey} snapshot.
 function resolveWireAt(cursor, prev, e) {
   if (prev) {
     const ptype = e && typeof e === "object" ? e.pointerType : null;
@@ -6116,11 +6403,12 @@ function completeGuideWire(armed, basePoints) {
   state.wireDrag = null;
   state.guideDrag = null;
   if (pts.length < 2) { setWireArmedUI(false); drawOverlay(); return; }
-  // US-51 + US-58: if the far end lies inside a hub's snap radius the run is
-  // tied to that hub by id; the endpoint itself stays exactly on the guide.
+  // US-51 + US-58: if the guide's far end lies inside a hub's boundary the run
+  // is tied to that hub by id; the endpoint itself stays exactly on the guide.
+  // No magnetic pull: a far end outside the boundary is not bound.
   const end = pts[pts.length - 1];
-  const hs = snapToHub(end);
-  state.draft = { type: "wire", points: pts, autoGuide: true, hubIds: hs ? [hs.hub.id] : [] };
+  const hubEnd = hubAtPoint(end);
+  state.draft = { type: "wire", points: pts, autoGuide: true, hubIds: hubEnd ? [hubEnd.id] : [] };
   finishDraft();
 }
 function finishWireDragInteraction(e, cancelled) {
@@ -6401,6 +6689,7 @@ function afterChange() {
   drawOverlay();
   refreshPageItemsList();
   updateInspector();
+  if (typeof syncHubPanel === "function") syncHubPanel();
   renderHiroishoFilters();
   if (isHiroishoOpen()) renderHiroishoTable();
   syncRoomItems();
@@ -6412,6 +6701,7 @@ function itemLabel(item) {
   if (item.type === "wire") return `${item.wireType} ${item.wireSize} ${formatMeters(item.meters)}m`;
   if (item.type === "riser") return `${item.dir} ${formatMeters(item.meters)}m`;
   if (item.type === "rack") return `${item.spec} ${formatMeters(item.meters)}m`;
+  if (item.type === "hub") return `ฮับ ${formatMeters(hubMetersOf(item))}m ${item.dir === "↓" ? "↓" : "↑"}`;
   if (item.type === "guide") return `เส้นนำสาย ${guideLengthMeters(item.points).toFixed(2)} m`;
   return item.type;
 }
@@ -6431,6 +6721,7 @@ function selectItem(id) {
   if (state.guideBendSel && state.guideBendSel.guideId !== id) state.guideBendSel = null;
   state.selectedId = id;
   updateInspector();
+  if (typeof syncHubPanel === "function") syncHubPanel();
   refreshPageItemsList();
   drawOverlay();
 }
@@ -7386,12 +7677,13 @@ function addDraftPoint(pt, e) {
   // has no previous point, so Ortho leaves it free (Hub/pen magnet still apply).
   const res = type === "rack" ? resolveRackAt(pt, last, e) : resolveWireAt(pt, last, e);
   const next = { x: res.pt.x, y: res.pt.y };
-  // US-51: a point landing inside a hub's snap radius is pulled onto the hub
-  // centre and records which hub it hit, so the run is tied to its vertical
-  // metres. The resolver returns that hub after the high-priority guide check.
+  // US-51 rev: a point placed inside a hub's boundary records that hub id for
+  // the draft. The point itself stays at the cursor (no suction to the centre);
+  // ordinary runs bind geometrically through wireEndsAtHub().
   if (res.hub) {
     state.draft.hubIds = state.draft.hubIds || [];
-    if (!state.draft.hubIds.includes(res.hub.hub.id)) state.draft.hubIds.push(res.hub.hub.id);
+    const hitId = res.hub.id || (res.hub.hub && res.hub.hub.id);
+    if (hitId && !state.draft.hubIds.includes(hitId)) state.draft.hubIds.push(hitId);
   }
   if (last && Math.hypot((last.x - next.x) * state.baseW, (last.y - next.y) * state.baseH) < 2) return -1;
   state.draft.points.push(next);
@@ -7869,7 +8161,7 @@ function setTool(tool) {
     b.setAttribute("aria-pressed", active ? "true" : "false");
   });
   $("panelCountSettings")?.classList.toggle("hidden", tool !== "count");
-  $("panelHubSettings")?.classList.toggle("hidden", tool !== "hub");
+  $("panelHubSettings")?.classList.toggle("hidden", !(tool === "hub" || selectedItem()?.type === "hub"));
   if (typeof syncHubPanel === "function") syncHubPanel();
   $("panelWireSettings")?.classList.toggle("hidden", !(tool === "wire" || tool === "riser"));
   // US-34: the riser sub-panel follows the tool and reflects the live direction.
@@ -9285,6 +9577,7 @@ function bindKeyboard() {
       if (state.tool !== "select") setTool("select");
       else drawOverlay();
       updateInspector();
+      if (typeof syncHubPanel === "function") syncHubPanel();
       return;
     }
     if (key === "Enter") {
@@ -9709,6 +10002,14 @@ function updateInspector() {
         ${gBends > 0 ? `<button type="button" id="btnRemoveGuideBend" class="guide-remove-bend-btn" data-guide-bend-index="${bendIdx}" title="เอาจุดหักลำดับที่ ${bendIdx} ออก">เอาจุดหักออก</button>` : ""}
         <div class="guide-bend-hint">ลากข้าวหลามตัดเพื่อเพิ่มจุด · ดับเบิลคลิกวงกลมเพื่อเอาจุดออก</div>
         <button type="button" id="btnDeleteGuideItem" class="mt-1 px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-semibold">ลบเส้นนำสาย</button>`;
+    } else if (item.type === "hub") {
+      const hb = hubBoundaryOf(item);
+      const hbSize = hb.shape === "circle"
+        ? `รัศมี ${Math.round(hb.r)}px`
+        : `${Math.round(hb.w)}×${Math.round(hb.h)}px`;
+      details.innerHTML = `<div class="font-bold text-violet-200">ฮับ ${formatMeters(hubMetersOf(item))}m ${item.dir === "↓" ? "↓" : "↑"}</div>
+        <div>${escapeHtml(hubShapeLabel(hb.shape))} · ${hbSize} · ผูก ${hubWireCount(item)} เส้น</div>
+        <div class="text-gray-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
     } else {
       details.innerHTML = `<div class="font-bold text-orange-200">${escapeHtml(item.spec)} ×${item.count}</div>
         <div>${item.mode === "vertical" ? "แนวดิ่ง" : "แนวราบ"} · ${formatMeters(item.meters)} m</div>
@@ -12605,8 +12906,10 @@ function followSelectionInTray() {
 // close it by hand afterwards.
 function followToolInTray(tool) {
   const count = $("panelCountSettings"), wire = $("panelWireSettings"), rack = $("panelRackSettings");
+  const hub = $("panelHubSettings");
   const annot = $("panelAnnotSettings");
   const own = (tool === "count" && count) || ((tool === "wire" || tool === "riser") && wire)
+    || (tool === "hub" && hub)
     || (tool === "rack" && rack) || (typeof isAnnotTool === "function" && isAnnotTool(tool) && annot);
   const empty = $("trayToolSettingsEmpty");
   if (empty) empty.classList.toggle("hidden", !!own);
@@ -13960,6 +14263,7 @@ async function boot() {
               delSafe: deleteDbValueSafe, lists: () => masterDbSnapshot(),
               rows: renderDbLists, rebuild: refreshMasterDbUI, list: (f) => [...(state.masterDb[f]||[])] },
     hub: { items: hubPanelItems, place: placeHub, snap: snapToHub, hit: hubHitTest,
+           at: hubAtPoint, boundary: hubBoundaryOf, contains: hubContainsPoint,
            wiresAt: wiresAtHub, count: hubWireCount, draw: drawRiserHub,
            sync: syncHubPanel, meters: hubMetersOf, snapPx: hubSnapPx },
     // US-57..US-59: guide-line helpers for acceptance runs.
