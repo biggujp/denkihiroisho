@@ -1574,7 +1574,7 @@ body.mobile-sheet-open { overscroll-behavior: none; }
 #appBar #headerRightCluster { margin-left: auto; min-width: 0; }
 /* Phone: the bar is a single 44px row on a 390px screen, so the project name
    and the system switcher must give way instead of wrapping. Before this the
-   right cluster (undo/redo, 拾い書, tray, ⋯) started at x=236 while the left
+   right cluster (undo/redo, ตารางสรุป, tray, ⋯) started at x=236 while the left
    cluster still ran to x=281, which pushed the ⋯ button to 414 and left the
    whole document 24px sideways-scrollable on a 390px phone (US-30/US-33 AC4). */
 @media (max-width: 639px) {
@@ -1832,7 +1832,7 @@ body.mobile-sheet-open { overscroll-behavior: none; }
 }
 #rightSidebar #pageItemsList .page-item-row .text-amber-100 { color: #B45309 !important; }
 
-/* ---- US-55: 拾い書 wire table column 電線仕様2 ---------------------- *
+/* ---- US-55: ตารางสรุป wire table column 電線仕様2 ---------------------- *
  * Every secondary cable of a run is shown in one cell, separated by " + ".
  * Tokens are inline-block so xN never wraps away from its own cable; a line
  * may break only at the spaces around "+". The table keeps a 1180px minimum

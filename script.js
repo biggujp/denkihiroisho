@@ -10542,7 +10542,7 @@ function bindItemSpecEditor() {
 }
 
 /* ------------------------------------------------------------------ *
- * 12. 拾い書 summary & exports
+ * 12. ตารางสรุป summary & exports
  * ------------------------------------------------------------------ */
 function isHiroishoOpen() {
   return !$("modalHiroisho")?.classList.contains("hidden");
@@ -11025,7 +11025,7 @@ function exportExcel(opts = {}) {
   applyOneDecimal(ws2, [8, 9]);
   applyOneDecimal(ws3, [4, 5]);
   const safe = (state.project.name || "hiroisho").replace(/[\\/:*?"<>|]/g, "_");
-  const fileName = `${safe}_拾い書.xlsx`;
+  const fileName = `${safe}_ตารางสรุป.xlsx`;
   let raw;
   try { raw = XLSX.write(wb, { bookType: "xlsx", type: "array" }); }
   catch (_) { XLSX.writeFile(wb, fileName); showToast("สร้างไฟล์ Excel แล้ว", "success"); return; }
@@ -13023,7 +13023,7 @@ function setupHeaderMore() {
   slot.appendChild(folded);
   const actions = [
     ["folder-kanban", "โครงการ", () => { renderSavedProjects(); openModal("modalProjects"); }],
-    ["clipboard-list", "拾い書", () => openHiroisho()],
+    ["clipboard-list", "ตารางสรุป", () => openHiroisho()],
     // These two fold into this menu below 1100px; the rows above are the
     // always-present shortcuts, so the real buttons are reached by id.
     ["sparkles", "ผู้ช่วย AI", () => $("btnOpenAiAssistant")?.click()],
