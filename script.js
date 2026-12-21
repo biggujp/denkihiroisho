@@ -9447,7 +9447,7 @@ function renderSpecExtras(item) {
       <div class="rounded-lg bg-emerald-50 border border-emerald-200 px-1.5 py-1 space-y-1" data-extra-card="${i}">
         <div class="flex items-center justify-between">
           <span class="text-[9.5px] font-bold text-emerald-300">สายรอง #${i + 1}</span>
-          <button type="button" data-extra-remove="${i}" class="w-6 h-6 flex items-center justify-center rounded bg-gray-100 hover:bg-rose-100 text-rose-700 hover:text-white text-[11px] font-bold" title="ลบสายรองเส้นนี้">✕</button>
+          <button type="button" data-extra-remove="${i}" class="w-6 h-6 flex items-center justify-center rounded bg-gray-100 hover:bg-rose-100 text-rose-700 hover:text-rose-900 text-[11px] font-bold" title="ลบสายรองเส้นนี้">✕</button>
         </div>
         <div class="grid grid-cols-3 gap-1">
           <select data-extra-field="wireType" data-extra-index="${i}" class="min-w-0 bg-white border border-gray-300 rounded px-1 py-1 text-[10px] text-gray-900 font-gothic">${specOptionsHtml(state.masterDb.wireTypes, e.wireType)}</select>
