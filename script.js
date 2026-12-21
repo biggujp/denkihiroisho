@@ -455,6 +455,8 @@ const state = {
   rooms: { id: null, isHost: false, unsub: null, members: {}, heartbeat: null, sentAt: 0 },
   firebase: { app: null, auth: null, db: null },
   masterDb: JSON.parse(JSON.stringify(DEFAULT_MASTER_DB)),
+  dbFallback: {},
+  dbSelectDesired: {},
   drive: { token: null, expiresAt: 0, clientId: "", folderId: "", files: [] },
   sheets: { spreadsheetId: "", webAppUrl: "", lastPushAt: 0, lastPullAt: 0, status: "idle", statusText: "", refreshPending: false },
   aiState: { busy: false },
@@ -610,26 +612,52 @@ function refreshCatalogSelects() {
   const catSel = $("selectCountEquipment");
   if (!filter || !catSel) return;
   sortCatalog();
+  const aiSel = $("selectAiTargetEquipment");
   const prevFilter = filter.value;
+  const filterChanged = filter.__lastValue !== undefined && filter.__lastValue !== prevFilter;
   const prevItem = catSel.value;
+  const prevItemList = Array.isArray(catSel.__optionIds) ? catSel.__optionIds : null;
+  const prevAi = aiSel ? aiSel.value : "";
+  const prevAiList = aiSel && Array.isArray(aiSel.__optionIds) ? aiSel.__optionIds : null;
   const cats = sortedCatalogCategories();
   filter.innerHTML = `<option value="">ทั้งหมด (All)</option>` +
     cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
   filter.value = cats.includes(prevFilter) ? prevFilter : "";
+  filter.__lastValue = filter.value;
 
   const list = state.masterDb.catalog.filter(c => !filter.value || c.category === filter.value);
-  catSel.innerHTML = list.map(c =>
-    `<option value="${c.id}">${escapeHtml(catalogOptionText(c))}</option>`
-  ).join("");
-  if (list.some(c => c.id === prevItem)) catSel.value = prevItem;
-  if (!list.length) catSel.innerHTML = `<option value="">-- ไม่มีอุปกรณ์ในหมวดนี้ --</option>`;
-
-  const aiSel = $("selectAiTargetEquipment");
-  if (aiSel) {
-    aiSel.innerHTML = state.masterDb.catalog.map(c =>
+  // Keep an existing choice, and switch to a newly imported item when the
+  // previous value was only the untouched default (or nothing was selected).
+  const applyChoice = (sel, items, prev, prevList, allowAutoNew) => {
+    if (!sel) return;
+    const ids = items.map(c => c.id);
+    sel.innerHTML = items.map(c =>
       `<option value="${c.id}">${escapeHtml(catalogOptionText(c))}</option>`
     ).join("");
-  }
+    if (!items.length) sel.innerHTML = `<option value="">-- ไม่มีอุปกรณ์ในหมวดนี้ --</option>`;
+    const prevSet = new Set(prevList || []);
+    const fresh = prevList ? items.filter(c => !prevSet.has(c.id)) : [];
+    const newest = fresh.length
+      ? fresh.reduce((a, b) => (Number(b.updatedAt) || 0) >= (Number(a.updatedAt) || 0) ? b : a)
+      : null;
+    const hasPrev = items.some(c => c.id === prev);
+    const picked = sel.dataset.userPicked === "1";
+    if (hasPrev) {
+      const prevWasAuto = prevList && (prevList.includes(prev) || prev === "");
+      if (!picked && allowAutoNew && newest && prevWasAuto) sel.value = newest.id;
+      else sel.value = prev;
+    } else if (allowAutoNew && newest) {
+      sel.value = newest.id;
+    } else if (ids.length) {
+      sel.value = ids[0];
+    } else {
+      sel.value = "";
+    }
+    sel.__optionIds = ids;
+  };
+  // A category filter change is an explicit navigation, not an import.
+  applyChoice(catSel, list, prevItem, prevItemList, !filterChanged);
+  applyChoice(aiSel, state.masterDb.catalog, prevAi, prevAiList, true);
 }
 function renderMasterCatalogTable() {
   const body = $("masterCatalogTableBody");
@@ -781,6 +809,13 @@ const DB_ITEM_FIELDS = {
   conduitTypes: ["conduitType"],
   rackSpecs: ["spec"],
   rackFittings: ["fitting"]
+};
+const DB_SELECT_IDS = {
+  wireTypes: "selectWireType",
+  wireSizes: "selectWireSize",
+  conduitTypes: "selectConduitType",
+  rackSpecs: "selectRackSpec",
+  rackFittings: "selectRackFitting"
 };
 
 // Every item that references a value, counted the honest way: an item with the
@@ -940,6 +975,8 @@ async function commitInlineEdit(field, oldValue, rawValue) {
   // later pull (and stops the old value from reappearing on another device).
   state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && (d.k === oldValue || d.k === value)));
   state.masterDb.deletions.push({ f: field, k: oldValue, at: Date.now() });
+  const mainSel = $(DB_SELECT_IDS[field] || "");
+  if (mainSel && mainSel.value === oldValue) state.dbSelectDesired[field] = value;
   let touched = 0;
   if (mode === "all") touched = renameDbValueEverywhere(field, oldValue, value);
   inlineEdit = null;
@@ -960,7 +997,7 @@ function addDbValuesBulk(field, raw) {
     const cur = state.masterDb[field];
     if (cur.some(x => dbKey(x) === dbKey(v))) { dup++; continue; }
     cur.push(v);
-    state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && d.k === v));
+    state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && dbKey(d.k) === dbKey(v)));
     added++;
   }
   commitMasterDb(true);
@@ -1004,7 +1041,7 @@ function addDbValue(field, value) {
   if (!Array.isArray(state.masterDb[field])) state.masterDb[field] = [];
   if (state.masterDb[field].some(x => dbKey(x) === dbKey(v))) { showToast("มีค่านี้อยู่แล้ว", "warn"); return false; }
   state.masterDb[field].push(v);
-  state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && d.k === v));
+  state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && dbKey(d.k) === dbKey(v)));
   saveMasterDb();
   refreshMasterDbUI();
   return true;
@@ -1119,6 +1156,8 @@ function saveDbValue(field, inputId) {
       if (state.masterDb[field].some(x => x !== old && dbKey(x) === dbKey(value))) { showToast("มีค่านี้อยู่แล้ว", "warn"); return; }
       state.masterDb[field] = state.masterDb[field].map(v => v === old ? value : v);
       state.masterDb.deletions.push({ f: field, k: old, at: Date.now() });
+      const mainSel = $(DB_SELECT_IDS[field] || "");
+      if (mainSel && mainSel.value === old) state.dbSelectDesired[field] = value;
       saveMasterDb();
       refreshMasterDbUI();
       showToast("แก้ไขค่าแล้ว", "success");
@@ -1129,59 +1168,84 @@ function saveDbValue(field, inputId) {
   }
   input.value = "";
 }
-function refreshMasterDbUI() {
-  renderDbLists();
+function refreshMasterDbUI(opts = {}) {
+  if (!opts.skipLists) renderDbLists();
   renderMasterCatalogTable();
   refreshCatalogSelects();
   rebuildWirePresetSelects();
   rebuildRackSelects();
+  refreshSpecEditorSelects();
+}
+// Rebuild the selected run's spec selects too, so values imported while a run
+// is selected become usable immediately without reselecting the run.
+function refreshSpecEditorSelects() {
+  const wrap = $("itemSpecEditor");
+  if (!wrap || wrap.classList.contains("hidden")) return;
+  const item = typeof selectedItem === "function" ? selectedItem() : null;
+  if (!item || !["wire", "riser", "rack"].includes(item.type)) return;
+  const active = document.activeElement;
+  wrap.__sig = "";
+  // Do not steal focus from a field the user is editing right now.
+  if (active && wrap.contains(active)) return;
+  const prevForce = wrap.__force;
+  wrap.__force = true;
+  syncItemSpecEditor(item);
+  wrap.__force = prevForce;
+}
+// One rebuild for every master-DB dropdown. US-52.6: a value removed from the
+// list but still selected / still used by a line stays selectable (dbFallback +
+// dbValuesInUse). A newly imported value becomes the selected value when the
+// previous selection was only the untouched default.
+function rebuildDbSelect(sel, list, field, opts = {}) {
+  if (!sel) return;
+  const source = Array.isArray(list) ? list : [];
+  const prev = sel.value;
+  const prevList = Array.isArray(sel.__dbList) ? sel.__dbList : null;
+  const fb = state.dbFallback && state.dbFallback[field];
+  const extra = [];
+  if (prev !== "" && !source.includes(prev)) extra.push(prev);
+  if (fb && !source.includes(fb) && fb !== prev) extra.push(fb);
+  for (const v of dbValuesInUse(field)) {
+    if (v && !source.includes(v) && !extra.includes(v) && v !== prev) extra.push(v);
+  }
+  const blankLabel = opts.blankLabel == null ? null : opts.blankLabel;
+  const head = blankLabel != null ? `<option value="">${escapeHtml(blankLabel)}</option>` : "";
+  const all = [...source, ...extra];
+  sel.innerHTML = head + all.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+  const hasOption = (v) => all.includes(v) || (blankLabel != null && v === "");
+  const prevSet = new Set(prevList || []);
+  const newValues = prevList ? source.filter(v => !prevSet.has(v)) : [];
+  const picked = sel.dataset.userPicked === "1";
+  const desired = state.dbSelectDesired && state.dbSelectDesired[field];
+  let chosen;
+  if (desired != null && hasOption(desired)) {
+    chosen = desired;
+    delete state.dbSelectDesired[field];
+    sel.dataset.userPicked = "1";
+  } else if (hasOption(prev)) {
+    const prevWasAuto = prevList && (prevList.includes(prev) || (blankLabel != null && prev === ""));
+    if (!picked && newValues.length && prevWasAuto) chosen = newValues[newValues.length - 1];
+    else chosen = prev;
+  } else if (newValues.length) {
+    chosen = newValues[newValues.length - 1];
+  } else if (source.length) {
+    chosen = source[0];
+  } else if (blankLabel != null) {
+    chosen = "";
+  } else {
+    chosen = extra[0] ?? "";
+  }
+  if (chosen !== undefined && hasOption(chosen)) sel.value = String(chosen);
+  sel.__dbList = [...source];
 }
 function rebuildWirePresetSelects() {
-  const typeSel = $("selectWireType");
-  const sizeSel = $("selectWireSize");
-  const conduitSel = $("selectConduitType");
-  // US-52.6: a value that was removed from the list but is still selected (or
-  // still used by a line) stays selectable, so the dropdown never blanks out and
-  // the current choice is never silently lost.
-  const keep = (sel, list, field) => {
-    if (!sel) return;
-    const prev = sel.value;
-    const fb = state.dbFallback && state.dbFallback[field];
-    const extra = [];
-    if (prev && !list.includes(prev)) extra.push(prev);
-    if (fb && !list.includes(fb) && fb !== prev) extra.push(fb);
-    // US-52.6: anything the drawn lines still reference stays selectable, so
-    // editing one line can never force a silent change on the others.
-    for (const v of dbValuesInUse(field)) {
-      if (v && !list.includes(v) && !extra.includes(v) && v !== prev) extra.push(v);
-    }
-    sel.innerHTML = [...list, ...extra].map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
-    if (list.includes(prev) || extra.includes(prev)) sel.value = prev;
-    else if (list.length) sel.value = list[0];
-  };
-  keep(typeSel, state.masterDb.wireTypes, "wireTypes");
-  keep(sizeSel, state.masterDb.wireSizes, "wireSizes");
-  keep(conduitSel, state.masterDb.conduitTypes, "conduitTypes");
+  rebuildDbSelect($("selectWireType"), state.masterDb.wireTypes, "wireTypes");
+  rebuildDbSelect($("selectWireSize"), state.masterDb.wireSizes, "wireSizes");
+  rebuildDbSelect($("selectConduitType"), state.masterDb.conduitTypes, "conduitTypes");
 }
 function rebuildRackSelects() {
-  const specSel = $("selectRackSpec");
-  const fitSel = $("selectRackFitting");
-  const keepSel = (sel, list, field, blankLabel) => {
-    if (!sel) return;
-    const prev = sel.value;
-    const fb = state.dbFallback && state.dbFallback[field];
-    const extra = [];
-    if (prev && prev !== "" && !list.includes(prev)) extra.push(prev);
-    if (fb && !list.includes(fb) && fb !== prev) extra.push(fb);
-    for (const v of dbValuesInUse(field)) {
-      if (v && !list.includes(v) && !extra.includes(v) && v !== prev) extra.push(v);
-    }
-    const head = blankLabel ? `<option value="">${escapeHtml(blankLabel)}</option>` : "";
-    sel.innerHTML = head + [...list, ...extra].map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
-    if (prev && (list.includes(prev) || extra.includes(prev) || prev === "")) sel.value = prev;
-  };
-  keepSel(specSel, state.masterDb.rackSpecs, "rackSpecs", null);
-  keepSel(fitSel, state.masterDb.rackFittings, "rackFittings", "-- ไม่มีข้อต่อ --");
+  rebuildDbSelect($("selectRackSpec"), state.masterDb.rackSpecs, "rackSpecs");
+  rebuildDbSelect($("selectRackFitting"), state.masterDb.rackFittings, "rackFittings", { blankLabel: "-- ไม่มีข้อต่อ --" });
 }
 
 /* CSV helpers */
@@ -1240,12 +1304,23 @@ function importWireCsv(file) {
   handleFileText(file, text => {
     const rows = parseCsv(text);
     let n = 0;
+    const seen = {};
+    for (const field of ["wireTypes", "wireSizes", "conduitTypes"]) {
+      if (!Array.isArray(state.masterDb[field])) state.masterDb[field] = [];
+      seen[field] = new Set(state.masterDb[field].map(dbKey));
+    }
     for (const r of rows) {
       if ((r[0] === "電線種別" || String(r[0]).toLowerCase() === "wire type") && (r[1] === "サイズ" || String(r[1]).toLowerCase() === "size")) continue;
       [r[0], r[1], r[2]].forEach((v, i) => {
         const field = ["wireTypes", "wireSizes", "conduitTypes"][i];
         const val = String(v || "").trim();
-        if (val && !state.masterDb[field].includes(val)) { state.masterDb[field].push(val); n++; }
+        const key = dbKey(val);
+        if (val && !seen[field].has(key)) {
+          state.masterDb[field].push(val);
+          seen[field].add(key);
+          state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && dbKey(d.k) === key));
+          n++;
+        }
       });
     }
     saveMasterDb(); refreshMasterDbUI();
@@ -1264,12 +1339,26 @@ function importRackCsv(file) {
   handleFileText(file, text => {
     const rows = parseCsv(text);
     let n = 0;
+    const seen = {
+      rackSpecs: new Set((state.masterDb.rackSpecs || []).map(dbKey)),
+      rackFittings: new Set((state.masterDb.rackFittings || []).map(dbKey))
+    };
+    const addImported = (field, raw) => {
+      const val = String(raw || "").trim();
+      const key = dbKey(val);
+      if (!val || seen[field].has(key)) return;
+      if (!Array.isArray(state.masterDb[field])) state.masterDb[field] = [];
+      state.masterDb[field].push(val);
+      seen[field].add(key);
+      state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && dbKey(d.k) === key));
+      n++;
+    };
     for (const r of rows) {
       const spec = String(r[0] || "").trim();
       const fit = String(r[1] || "").trim();
       if ((spec === "ﾗｯｸ種別・幅" || spec === "ラック種別・幅" || spec.toLowerCase() === "rack spec") && (fit === "継手・ﾌｨｯﾃｨﾝｸﾞ" || fit === "継手・フィッティング" || fit.toLowerCase() === "fitting")) continue;
-      if (spec && !state.masterDb.rackSpecs.includes(spec)) { state.masterDb.rackSpecs.push(spec); n++; }
-      if (fit && !state.masterDb.rackFittings.includes(fit)) { state.masterDb.rackFittings.push(fit); n++; }
+      addImported("rackSpecs", spec);
+      addImported("rackFittings", fit);
     }
     saveMasterDb(); refreshMasterDbUI();
     showToast(`นำเข้าข้อมูลราง/ข้อต่อ ${n} ค่า`, n ? "success" : "warn");
@@ -11663,6 +11752,29 @@ function scheduleGDriveAutoSave() {
 /* ------------------------------------------------------------------ *
  * 15. Firebase: collaboration rooms only (master DB uses Apps Script below)
  * ------------------------------------------------------------------ */
+const FIREBASE_CONFIG_KEY = "hiroisho_firebase_config";
+const DEFAULT_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
+  authDomain: "hiroisho-collab.firebaseapp.com",
+  projectId: "hiroisho-collab",
+  storageBucket: "hiroisho-collab.firebasestorage.app",
+  messagingSenderId: "797549581309",
+  appId: "1:797549581309:web:d91807232df6aefe27bf94"
+};
+function getFirebaseConfig() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(FIREBASE_CONFIG_KEY) || "null"); } catch (_) {}
+  if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+    const merged = { ...DEFAULT_FIREBASE_CONFIG, ...saved };
+    if (merged.apiKey && merged.authDomain && merged.projectId && merged.appId) return merged;
+  }
+  return { ...DEFAULT_FIREBASE_CONFIG };
+}
+function syncFirebaseConfigUI() {
+  const ta = $("firebaseConfigTextarea");
+  if (!ta) return;
+  ta.value = JSON.stringify(getFirebaseConfig(), null, 2);
+}
 async function ensureFirebase() {
   if (state.firebase.db) return state.firebase.db;
   if (state.firebase.loading) return state.firebase.loading;
@@ -11672,15 +11784,7 @@ async function ensureFirebase() {
       import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js"),
       import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js")
     ]);
-    const cfg = {
-      apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
-      authDomain: "hiroisho-collab.firebaseapp.com",
-      projectId: "hiroisho-collab",
-      storageBucket: "hiroisho-collab.firebasestorage.app",
-      messagingSenderId: "797549581309",
-      appId: "1:797549581309:web:d91807232df6aefe27bf94",
-      measurementId: "G-0EEV3K4D97"
-    };
+    const cfg = getFirebaseConfig();
     const app = getApps().length ? getApps()[0] : initializeApp(cfg);
     state.firebase.app = app;
     fsMod.setLogLevel("error");
@@ -11741,19 +11845,35 @@ function sanitizeSheetId(raw) {
 function sanitizeWebAppUrl(raw) {
   return String(raw == null ? "" : raw).trim();
 }
-function loadSheetsConfig() {
+function readStoredSheetsConfig() {
   let cfg = null;
   try { cfg = JSON.parse(localStorage.getItem(SHEETS_CONFIG_KEY) || "null"); } catch (_) {}
-  const sid = sanitizeSheetId(cfg && cfg.spreadsheetId) || DEFAULT_SHEETS_CONFIG.spreadsheetId;
-  const url = sanitizeWebAppUrl(cfg && cfg.webAppUrl) || DEFAULT_SHEETS_CONFIG.webAppUrl;
-  state.sheets.spreadsheetId = sid;
-  state.sheets.webAppUrl = url;
+  return {
+    spreadsheetId: sanitizeSheetId(cfg && cfg.spreadsheetId) || DEFAULT_SHEETS_CONFIG.spreadsheetId,
+    webAppUrl: sanitizeWebAppUrl(cfg && cfg.webAppUrl) || DEFAULT_SHEETS_CONFIG.webAppUrl
+  };
+}
+function syncSheetsConfigUI() {
+  const stored = readStoredSheetsConfig();
+  const sid = state.sheets.spreadsheetId || stored.spreadsheetId;
+  const url = state.sheets.webAppUrl || stored.webAppUrl;
   const inp = $("inputSheetId");
-  if (inp && !inp.value) inp.value = sid;
+  if (inp) inp.value = sid;
   const urlInp = $("inputSheetWebAppUrl");
-  if (urlInp && !urlInp.value) urlInp.value = url;
+  if (urlInp) urlInp.value = url;
   const st = $("sheetsConfigStatus");
-  if (st && url) st.textContent = "ตั้งค่า Apps Script Web App แล้ว — กดทดสอบเชื่อมต่อหรือรีเฟรชฐานข้อมูลได้";
+  if (st) {
+    const showStatus = state.sheets.statusText && ["ok", "warn", "error"].includes(state.sheets.status);
+    st.textContent = showStatus
+      ? state.sheets.statusText
+      : (url ? "ตั้งค่า Apps Script Web App แล้ว — กดทดสอบเชื่อมต่อหรือรีเฟรชฐานข้อมูลได้" : "ยังไม่ได้ตั้งค่า Apps Script Web App");
+  }
+}
+function loadSheetsConfig() {
+  const cfg = readStoredSheetsConfig();
+  state.sheets.spreadsheetId = cfg.spreadsheetId;
+  state.sheets.webAppUrl = cfg.webAppUrl;
+  syncSheetsConfigUI();
 }
 function saveSheetsConfigFromUI() {
   const sid = sanitizeSheetId($("inputSheetId")?.value || "");
@@ -12064,8 +12184,12 @@ async function doPullMasterDb(opts = {}) {
     state.masterDb.lastSyncedAt = now;
     state.sheets.lastPullAt = now;
     writeJSON("hiroisho_master_db", state.masterDb);
-    if (isEditingMasterDbInput()) state.sheets.refreshPending = true;
-    else refreshMasterDbUI();
+    if (isEditingMasterDbInput()) {
+      state.sheets.refreshPending = true;
+      // Still refresh every dropdown/report immediately; only the inline-edit
+      // row list waits so a field being typed in is not replaced.
+      refreshMasterDbUI({ skipLists: true });
+    } else refreshMasterDbUI();
     setMasterDbSyncStatus("ok", "✔ ข้อมูลตรงกับ Google Sheet");
     return true;
   } catch (e) {
@@ -13943,6 +14067,25 @@ function bindUI() {
   $("btnTestSheets")?.addEventListener("click", testSheetsConnection);
   $("btnRefreshSheetsMasterDb")?.addEventListener("click", refreshMasterDbFromSheets);
   $("btnRefreshSheetsRackDb")?.addEventListener("click", refreshMasterDbFromSheets);
+  // Unified "ตั้งค่าการเชื่อมต่อ" modal: refresh both groups from saved config
+  // every time it opens, and keep every old id/listener working after the move.
+  document.querySelectorAll("[data-open-connection-settings]").forEach(btn => {
+    if (btn.dataset.connSettingsBound) return;
+    btn.dataset.connSettingsBound = "1";
+    btn.addEventListener("click", () => {
+      syncSheetsConfigUI();
+      syncFirebaseConfigUI();
+      openModal("modalConnectionSettings");
+    });
+  });
+  $("btnCloseConnectionSettings")?.addEventListener("click", () => closeModal("modalConnectionSettings"));
+  // A real pick by the user must be preserved on later master-DB refreshes.
+  for (const id of ["selectWireType", "selectWireSize", "selectConduitType", "selectRackSpec", "selectRackFitting", "selectCountEquipment", "selectAiTargetEquipment"]) {
+    const el = $(id);
+    if (!el || el.dataset.dbPickBound) continue;
+    el.dataset.dbPickBound = "1";
+    el.addEventListener("change", () => { el.dataset.userPicked = "1"; });
+  }
   document.addEventListener("focusout", () => {
     if (state.sheets.refreshPending && !isEditingMasterDbInput()) {
       state.sheets.refreshPending = false;
@@ -14243,8 +14386,9 @@ function bindUI() {
   $("btnSaveFirebaseConfig")?.addEventListener("click", () => {
     try {
       const cfg = JSON.parse($("firebaseConfigTextarea").value);
-      localStorage.setItem("hiroisho_firebase_config", JSON.stringify(cfg));
+      localStorage.setItem(FIREBASE_CONFIG_KEY, JSON.stringify(cfg));
       state.firebase.db = null;
+      state.firebase.loading = null;
       ensureFirebase().then(() => showToast("บันทึกและเชื่อมต่อ Firebase ใหม่แล้ว", "success"));
     } catch (e) {
       showToast("JSON ไม่ถูกต้อง: " + e.message, "error");
@@ -14366,10 +14510,13 @@ function confirmQuickAdd() {
   if (!value) return;
   if (!state.masterDb[qa.field].includes(value)) {
     state.masterDb[qa.field].push(value);
+    state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === qa.field && dbKey(d.k) === dbKey(value)));
     saveMasterDb();
     refreshMasterDbUI();
   }
-  setSelectValue($(qa.selectId), value);
+  const quickSel = $(qa.selectId);
+  setSelectValue(quickSel, value);
+  if (quickSel) quickSel.dataset.userPicked = "1";
   closeModal("modalQuickAddWireDb");
   showToast(`เพิ่ม "${value}" แล้ว`, "success");
   state.quickAdd = null;
@@ -14751,14 +14898,7 @@ async function boot() {
   if (!$("newProjectSystemsChips").querySelector(".system-chip")) {
     ["強電", "弱電"].forEach(addSystemChip);
   }
-  $("firebaseConfigTextarea").value = JSON.stringify({
-    apiKey: "AIzaSyC5B4CiCmgdldhGFo53dM40Iryk-04OEHU",
-    authDomain: "hiroisho-collab.firebaseapp.com",
-    projectId: "hiroisho-collab",
-    storageBucket: "hiroisho-collab.firebasestorage.app",
-    messagingSenderId: "797549581309",
-    appId: "1:797549581309:web:d91807232df6aefe27bf94"
-  }, null, 2);
+  syncFirebaseConfigUI();
 
   // resume room from link
   const room = new URLSearchParams(location.search).get("room");
