@@ -740,6 +740,24 @@
           </button>
           <div id="trayBody-tool" class="tray-body" data-tray-body="tool">
             <div id="trayToolSettingsEmpty" class="text-[11px] text-gray-500 py-2 text-center">เลือกเครื่องมือ นับ / สาย / ราง เพื่อตั้งค่า</div>
+            <!-- Global pen thickness: applies to wires and racks in the current
+                 project immediately (default = thinnest 0.20 mm). Hidden only
+                 for annotation tools, which have their own thickness slider. -->
+            <div id="panelLineWeight" class="p-2 rounded-lg bg-gray-100/90 border border-rose-300 space-y-1">
+              <div class="flex items-center justify-between gap-1">
+                <label for="inputWireWidthMm" class="text-[10px] font-bold text-rose-700">ความหนาเส้น (เส้น/ราง)</label>
+                <span id="wireWidthValueLabel" class="text-[10px] font-mono text-gray-600">0.20 mm · 0.5669 pt</span>
+              </div>
+              <input type="range" id="inputWireWidthMm" min="0.2" max="2" step="0.05" value="0.2"
+                     class="w-full accent-rose-500"
+                     title="ปรับความหนา/ความบางของเส้นและราง · ค่าเริ่มต้นแบบบาง 0.20 mm" />
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-[9.5px] leading-tight text-gray-500">
+                  ค่าเริ่มต้นแบบบาง 0.20 มม. · ปรับแล้วมีผลกับเส้นและรางทันที
+                </div>
+                <button type="button" id="btnResetLineWidth" class="shrink-0 px-2 py-0.5 rounded bg-white hover:bg-gray-100 border border-gray-300 text-[10px] font-semibold text-gray-700" title="กลับค่าเริ่มต้นแบบบาง 0.20 mm">รีเซ็ตบาง</button>
+              </div>
+            </div>
 <!-- Annotation tool settings: colour / thickness / text size -->
       <div id="panelAnnotSettings" class="hidden text-xs space-y-2">
         <div class="flex items-center justify-between">
@@ -905,20 +923,6 @@
                       <button id="btnOpenWireMasterDb" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-sky-300 text-[11px] font-semibold">
                         ฐานข้อมูลสาย/ท่อ
                       </button>
-                    </div>
-
-                    <!-- US-38: thickness of NEW horizontal wires. 0.5 mm default. -->
-                    <div class="p-2 rounded-lg bg-gray-100/90 border border-sky-500/30 space-y-1">
-                      <div class="flex items-center justify-between gap-1">
-                        <label for="inputWireWidthMm" class="text-[10px] font-bold text-sky-300">ความหนาเส้นแนวราบ</label>
-                        <span id="wireWidthValueLabel" class="text-[10px] font-mono text-gray-600">0.20 mm · 0.5669 pt</span>
-                      </div>
-                      <input type="range" id="inputWireWidthMm" min="0.2" max="2" step="0.05" value="0.2"
-                             class="w-full accent-sky-500"
-                             title="มีผลกับเส้นแนวราบใหม่เท่านั้น · เส้นที่วางแล้วคงความหนาเดิม · ค่าเริ่มต้น 0.5 mm" />
-                      <div class="text-[9.5px] leading-tight text-gray-400">
-                        ค่าเริ่มต้น 0.20 มม. (0.5669 pt) · จำค่าไว้ใช้กับงานถัดไป · เส้นที่วางแล้วไม่เปลี่ยน
-                      </div>
                     </div>
 
                     <!-- 1次側 / 回路 Separation -->
@@ -2122,6 +2126,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261218s74"></script>
+  <script type="module" src="script.js?v=20261218s75"></script>
 </body>
 </html>

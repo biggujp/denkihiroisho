@@ -243,8 +243,22 @@ function normalizeCountItemShapes(items) {
   if (!Array.isArray(items)) return items;
   for (const item of items) {
     if (item?.type === "count") item.shape = normalizeCountShape(item.shape);
+    if (item && typeof item.color === "string") item.color = normalizeLegacyPenColor(item.color);
   }
   return items;
+}
+// Bright red-pen ink used for wire lines, racks, tags and vertical-point
+// markers. Older projects stored the dark red #B91C1C default; it is upgraded
+// on load and at draw time so existing drawings also read as bright red.
+const PEN_RED = "#EF4444";
+const LEGACY_DEFAULT_REDS = new Set(["#b91c1c", "#dc2626"]);
+function normalizeLegacyPenColor(c) {
+  return (typeof c === "string" && LEGACY_DEFAULT_REDS.has(c.trim().toLowerCase())) ? PEN_RED : c;
+}
+function penItemColor(item, fallback = PEN_RED) {
+  const c = item && item.color;
+  if (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)) return normalizeLegacyPenColor(c);
+  return fallback;
 }
 const state = {
   tool: "select",
@@ -252,7 +266,7 @@ const state = {
   // CAD crosshair and the right-click menu are purely screen-side state.
   crosshairShown: false,
   ctxMenuOpen: false,
-  selectedColor: "#B91C1C",
+  selectedColor: PEN_RED,
   // US-34: the vertical-run direction and length are real UI state now. They
   // used to live only in the buttons, so placeRiser() always fell back to ↑
   // and the length box was never reachable.
@@ -261,7 +275,13 @@ const state = {
   // boot / whenever the riser tool is entered; 3.0 only when nothing valid is
   // stored. It is a browser preference, never part of a project or export.
   riserMeters: 3,
-  favoriteColors: readJSON("hiroisho_fav_colors", ["#B91C1C", "#059669", "#059669", "#B91C1C", "#a855f7", "#B91C1C"]),
+  favoriteColors: (() => {
+    const def = [PEN_RED, "#059669", "#059669", PEN_RED, "#a855f7", PEN_RED];
+    const raw = readJSON("hiroisho_fav_colors", null);
+    if (!Array.isArray(raw)) return def;
+    const mapped = [...new Set(raw.filter(c => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)).map(normalizeLegacyPenColor))];
+    return mapped.length ? mapped : def;
+  })(),
   // Visibility is one object with seven independent layers. Older builds kept
   // three shared flags, so the old values seed the new keys once; after that
   // the layer panel is the only source of truth.
@@ -3482,13 +3502,14 @@ function strokeWidthFor(item) {
   // not 2.5 pt. A wire saved before US-38 has no width of its own and also
   // gets the 0.20 mm default; a wire that already stored a width keeps it, and
   // that includes any wire saved while the default was the old 2.5 pt.
-  if (item && item.type === "rack") return clamp(PEN_TIP_PT * RACK_WEIGHT, 0.25, 12);
-  if (item && item.type === "wire") {
+  // Wires and racks share one adjustable pen thickness (default thin 0.20 mm).
+  // The item keeps its own lineWidthPt so each project/line stays stable when
+  // reopened; moving the slider updates every wire/rack in the open project.
+  if (item && (item.type === "wire" || item.type === "rack")) {
     const own = Number(item.lineWidthPt);
     if (Number.isFinite(own) && own > 0) return clamp(own, WIRE_WIDTH_MIN_MM * PT_PER_MM, 12);
-    return wireWidthPt(WIRE_WIDTH_DEFAULT_MM);
   }
-  return wireWidthPt(WIRE_WIDTH_DEFAULT_MM);
+  return wireWidthPt(state.wireWidthMm);
 }
 
 /* ---- US-38: horizontal wire thickness ------------------------------- *
@@ -3520,6 +3541,18 @@ function setWireWidthMm(mm, { persist = true } = {}) {
   state.wireWidthMm = Math.round(m * 100) / 100;
   if (persist) {
     try { localStorage.setItem(WIRE_WIDTH_LS_KEY, String(state.wireWidthMm)); } catch (_) {}
+  }
+  const pt = wireWidthPt(state.wireWidthMm);
+  if (state.project && Array.isArray(state.project.items)) {
+    let touched = false;
+    for (const item of state.project.items) {
+      if (item && (item.type === "wire" || item.type === "rack")) {
+        item.lineWidthPt = pt;
+        item.updatedAt = Date.now();
+        touched = true;
+      }
+    }
+    if (touched && typeof schedulePersist === "function") schedulePersist();
   }
   syncWireWidthUI();
   drawOverlayNow();
@@ -3822,9 +3855,9 @@ function markerRadius(item) {
 // Wire and rack endpoints follow the marker size instead of a fixed 2.4px dot,
 // which ignored the slider completely.
 function endpointRadius(item) {
-  // Locked to the line tip, with a minimum so the dot marks where a run
-  // starts and ends clearly and keeps its circular shape.
-  return Math.max(ENDPOINT_RADIUS_PT, ENDPOINT_RADIUS_MIN_PT, 2.0);
+  // Follows the adjustable pen width on thick settings, with a floor so the
+  // dot marks where a run starts and ends clearly and stays circular.
+  return Math.max(ENDPOINT_RADIUS_PT, ENDPOINT_RADIUS_MIN_PT, 2.0, strokeWidthFor(item) * 0.85);
 }
 function tagSizePx() {
   return clamp(Number(state.tagSize) || 10, TAG_MIN_PX, TAG_MAX_PX);
@@ -3952,7 +3985,7 @@ function labelBox(ctx, cx, cy, text, opts) {
     ctx.strokeStyle = "rgba(255,255,255,0.82)";
     ctx.strokeText(text, cx, cy);
   }
-  ctx.fillStyle = opt.fill || "#B91C1C";
+  ctx.fillStyle = opt.fill || PEN_RED;
   ctx.fillText(text, cx, cy);
   ctx.restore();
   return w;
@@ -4041,7 +4074,7 @@ function drawMarkerItem(ctx, item, showSelection) {
   if (item.type === "count" && shapeVisible(item)) {
     const p = toBase(item.x, item.y);
     const r = markerRadius(item);
-    const color = item.color || "#B91C1C";
+    const color = penItemColor(item);
     ctx.beginPath();
     ctx.fillStyle = hexA(color, 0.42);
     ctx.strokeStyle = color;
@@ -4071,7 +4104,7 @@ function drawMarkerItem(ctx, item, showSelection) {
   // to skip the whole polyline, so turning tags off made every wire vanish
   // from the sheet.
   if (item.type === "wire" || item.type === "rack") {
-    const color = item.color || "#B91C1C";
+    const color = penItemColor(item);
     if (shapeVisible(item)) drawPolyLine(ctx, item.points, color, item);
     drawPolyTag(ctx, item);
   }
@@ -4079,16 +4112,14 @@ function drawMarkerItem(ctx, item, showSelection) {
   // labels erased the arrow as well. Its marker and its label are separate now.
   if (item.type === "riser" && shapeVisible(item)) {
     const p = toBase(item.x, item.y);
-    const color = item.color || "#B91C1C";
+    const color = penItemColor(item);
     const rr = markerRadius(item);
-    // US-70: hollow circle — stroke only, never fill the disc (old 35% tint is
-    // gone) so the plan symbols underneath stay visible at every state and in
-    // every export path. Radius, stroke colour/width stay s64a.
+    // US-70 follow-up: a plain filled circle (bright red pen dot), not a hollow
+    // ring. Screen overlay and every PDF export path share this painter.
     ctx.beginPath();
     ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fill();
     if (selected) {
       ctx.strokeStyle = "#facc15";
       ctx.setLineDash([3, 3]);
@@ -4272,7 +4303,7 @@ function drawOverlayNow() {
   }
 }
 function hexA(hex, a) {
-  const h = String(hex || "#B91C1C").replace("#", "");
+  const h = String(hex || PEN_RED).replace("#", "");
   const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
@@ -4475,8 +4506,8 @@ function tagTextColor(item) {
   // US-65 + US-69 R1: wire and riser tag text uses #B91C1C (red-800) for better contrast:
   // 6.47:1 against white, 6.18:1 against #F8FAFC (WCAG AAA for normal text).
   // Only the tag glyphs change: the riser circle stroke still uses item.color || "#B91C1C" in drawMarkerItem (US-70). rack, count and hub keep the original red.
-  if (item && (item.type === "wire" || item.type === "riser")) return "#B91C1C";
-  return "#B91C1C";
+  // Bright red-pen ink for every tag (wire, rack, riser, count, hub, remark).
+  return PEN_RED;
 }
 // The point the leader line points back to: the centre of the line or marker
 // the tag belongs to, never the tag itself. US-65: new/moved wire tags point
@@ -4518,8 +4549,7 @@ function drawLeaderLine(ctx, item, shifted) {
   ctx.restore();
 }
 function tagLeaderColor(item) {
-  const c = item && item.color;
-  return typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : "#B91C1C";
+  return penItemColor(item);
 }
 // Draw one tag at its anchor plus any user shift. Shifted tags always use the
 // halo (no filled plate) so a moved label can never hide the plan underneath.
@@ -5871,13 +5901,9 @@ function drawDraft(ctx) {
   const u = 1 / (state.zoom || 1);
   ctx.save();
   ctx.strokeStyle = d.type === "rack" ? "#f97316" : "#38bdf8";
-  // US-48: the blue draft line is drawn at exactly the width the wire will
-  // have once it is placed, so what the user sees while dragging matches the
-  // finished line at every slider setting. A rack draft is not a wire and
-  // keeps its old preview thickness.
-  ctx.lineWidth = d.type === "wire"
-    ? Math.max(0.4, wireWidthPt(state.wireWidthMm))
-    : 2;
+  // Both wire and rack previews match the finished line at the current slider
+  // setting, so what the user sees while dragging is the final thin/thick look.
+  ctx.lineWidth = Math.max(0.4, wireWidthPt(state.wireWidthMm));
   // Preview line is continuous too, so the drawn line looks the same as the preview.
   ctx.setLineDash([]);
   ctx.beginPath();
@@ -6252,7 +6278,8 @@ function finishDraft() {
       points: d.points.map(p => ({ x: p.x, y: p.y })),
       meters: rackMeters(d.points, mode),
       spec, count, fitting, fittingQty, mode,
-      color: state.selectedColor || "#B91C1C",
+      lineWidthPt: wireWidthPt(state.wireWidthMm),
+      color: state.selectedColor || PEN_RED,
       area: { ...state.project.activeArea },
       system: state.project.activeSystem,
       updatedAt: Date.now()
@@ -12089,6 +12116,8 @@ function followToolInTray(tool) {
     || (tool === "rack" && rack) || (typeof isAnnotTool === "function" && isAnnotTool(tool) && annot);
   const empty = $("trayToolSettingsEmpty");
   if (empty) empty.classList.toggle("hidden", !!own);
+  const lineWeight = $("panelLineWeight");
+  if (lineWeight) lineWeight.classList.toggle("hidden", typeof isAnnotTool === "function" && isAnnotTool(tool));
   if (own && trayExpanded() && tool !== state.us30LastTool) ensureTraySectionOpen("tool");
   state.us30LastTool = tool;
 }
@@ -13104,6 +13133,7 @@ function bindUI() {
   $("quickVerticalPresetInput")?.addEventListener("change", onQuickRiserInput);
   // US-38: wire thickness slider (new wires only, remembered across projects).
   $("inputWireWidthMm")?.addEventListener("input", (e) => setWireWidthMm(e.target.value));
+  $("btnResetLineWidth")?.addEventListener("click", () => setWireWidthMm(WIRE_WIDTH_DEFAULT_MM));
   syncWireWidthUI();
   $("btnRiserCancel")?.addEventListener("click", () => {
     state.draft = null;
