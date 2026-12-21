@@ -252,7 +252,7 @@ const state = {
   // CAD crosshair and the right-click menu are purely screen-side state.
   crosshairShown: false,
   ctxMenuOpen: false,
-  selectedColor: "#ef4444",
+  selectedColor: "#B91C1C",
   // US-34: the vertical-run direction and length are real UI state now. They
   // used to live only in the buttons, so placeRiser() always fell back to ↑
   // and the length box was never reachable.
@@ -261,7 +261,7 @@ const state = {
   // boot / whenever the riser tool is entered; 3.0 only when nothing valid is
   // stored. It is a browser preference, never part of a project or export.
   riserMeters: 3,
-  favoriteColors: readJSON("hiroisho_fav_colors", ["#ef4444", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
+  favoriteColors: readJSON("hiroisho_fav_colors", ["#B91C1C", "#0ea5e9", "#10b981", "#f59e0b", "#a855f7", "#ec4899"]),
   // Visibility is one object with seven independent layers. Older builds kept
   // three shared flags, so the old values seed the new keys once; after that
   // the layer panel is the only source of truth.
@@ -270,7 +270,7 @@ const state = {
   pdfComments: {},
   showPdfComments: readJSON("hiroisho_pdf_comments", true),
   // Style applied to the next annotation, remembered between sessions.
-  annotStyle: readJSON("hiroisho_annot_style", { color: "#ef4444", fontSize: 14, strokeWidth: 2,
+  annotStyle: readJSON("hiroisho_annot_style", { color: "#B91C1C", fontSize: 14, strokeWidth: 2,
     opacity: 1, fontFamily: "'Noto Sans Thai', Inter, sans-serif" }),
   selectedAnnotId: null,
   annotDraft: null,
@@ -2361,7 +2361,7 @@ function annotationNumber() {
 function annotStyle() {
   const s = state.annotStyle || {};
   return {
-    color: s.color || "#ef4444",
+    color: s.color || "#B91C1C",
     fontSize: clamp(Number(s.fontSize) || 14, 6, 96),
     strokeWidth: clamp(Number(s.strokeWidth) || 2, 0.5, 20),
     fontFamily: s.fontFamily || "'Noto Sans Thai', Inter, sans-serif",
@@ -2399,7 +2399,7 @@ function makeAnnotation(type, patch) {
   // a translucent yellow default so it does not hide the linework beneath it;
   // every other type is created fully opaque, regardless of saved style.
   if (type === "highlight") {
-    if (patch?.color === undefined && (!state.annotStyle?.color || state.annotStyle.color === "#ef4444")) {
+    if (patch?.color === undefined && (!state.annotStyle?.color || state.annotStyle.color === "#B91C1C")) {
       base.color = "#facc15";
     }
     if (patch?.opacity === undefined && (state.annotStyle?.opacity ?? 1) >= 0.9) {
@@ -2657,7 +2657,7 @@ function annotFontString(a, sizePx) {
   return `${style} ${weight} ${sizePx}px ${a.fontFamily || "'Noto Sans Thai', Inter, sans-serif"}`;
 }
 function drawAnnotation(ctx, a) {
-  const color = a.color || "#ef4444";
+  const color = a.color || "#B91C1C";
   const opacity = effectiveAnnotOpacity(a);
   ctx.save();
   // Rotate around the box centre. Only box-shaped marks carry a rotation, so
@@ -2987,7 +2987,7 @@ function normalizeImportedAnnotation(item, errors) {
     type,
     pdfId: item.pdfId ? String(item.pdfId) : null,
     page: Math.max(1, Math.round(num(item.page, 1))),
-    color: /^#[0-9a-f]{6}$/i.test(String(item.color || "")) ? item.color : "#ef4444",
+    color: /^#[0-9a-f]{6}$/i.test(String(item.color || "")) ? item.color : "#B91C1C",
     fontSize: clamp(num(item.fontSize, 14), 6, 96),
     strokeWidth: clamp(num(item.strokeWidth, 2), 0.5, 20),
     fontFamily: String(item.fontFamily || "'Noto Sans Thai', Inter, sans-serif"),
@@ -3952,7 +3952,7 @@ function labelBox(ctx, cx, cy, text, opts) {
     ctx.strokeStyle = "rgba(255,255,255,0.82)";
     ctx.strokeText(text, cx, cy);
   }
-  ctx.fillStyle = opt.fill || "#ef4444";
+  ctx.fillStyle = opt.fill || "#B91C1C";
   ctx.fillText(text, cx, cy);
   ctx.restore();
   return w;
@@ -4041,7 +4041,7 @@ function drawMarkerItem(ctx, item, showSelection) {
   if (item.type === "count" && shapeVisible(item)) {
     const p = toBase(item.x, item.y);
     const r = markerRadius(item);
-    const color = item.color || "#ef4444";
+    const color = item.color || "#B91C1C";
     ctx.beginPath();
     ctx.fillStyle = hexA(color, 0.42);
     ctx.strokeStyle = color;
@@ -4071,7 +4071,7 @@ function drawMarkerItem(ctx, item, showSelection) {
   // to skip the whole polyline, so turning tags off made every wire vanish
   // from the sheet.
   if (item.type === "wire" || item.type === "rack") {
-    const c = item.color || "#ef4444";
+    const color = item.color || "#B91C1C";
     if (shapeVisible(item)) drawPolyLine(ctx, item.points, c, item);
     drawPolyTag(ctx, item);
   }
@@ -4079,7 +4079,7 @@ function drawMarkerItem(ctx, item, showSelection) {
   // labels erased the arrow as well. Its marker and its label are separate now.
   if (item.type === "riser" && shapeVisible(item)) {
     const p = toBase(item.x, item.y);
-    const color = item.color || "#ef4444";
+    const color = item.color || "#B91C1C";
     const rr = markerRadius(item);
     // US-70: hollow circle — stroke only, never fill the disc (old 35% tint is
     // gone) so the plan symbols underneath stay visible at every state and in
@@ -4272,7 +4272,7 @@ function drawOverlayNow() {
   }
 }
 function hexA(hex, a) {
-  const h = String(hex || "#ef4444").replace("#", "");
+  const h = String(hex || "#B91C1C").replace("#", "");
   const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
@@ -4474,9 +4474,9 @@ function wireTagUsesLegacyMid(item) {
 function tagTextColor(item) {
   // US-65 + US-69 R1: wire and riser tag text uses #B91C1C (red-800) for better contrast:
   // 6.47:1 against white, 6.18:1 against #F8FAFC (WCAG AAA for normal text).
-  // Only the tag glyphs change: the riser circle stroke still uses item.color || "#ef4444" in drawMarkerItem (US-70). rack, count and hub keep the original red.
+  // Only the tag glyphs change: the riser circle stroke still uses item.color || "#B91C1C" in drawMarkerItem (US-70). rack, count and hub keep the original red.
   if (item && (item.type === "wire" || item.type === "riser")) return "#B91C1C";
-  return "#ef4444";
+  return "#B91C1C";
 }
 // The point the leader line points back to: the centre of the line or marker
 // the tag belongs to, never the tag itself. US-65: new/moved wire tags point
@@ -4519,7 +4519,7 @@ function drawLeaderLine(ctx, item, shifted) {
 }
 function tagLeaderColor(item) {
   const c = item && item.color;
-  return typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : "#ef4444";
+  return typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : "#B91C1C";
 }
 // Draw one tag at its anchor plus any user shift. Shifted tags always use the
 // halo (no filled plate) so a moved label can never hide the plan underneath.
@@ -6252,7 +6252,7 @@ function finishDraft() {
       points: d.points.map(p => ({ x: p.x, y: p.y })),
       meters: rackMeters(d.points, mode),
       spec, count, fitting, fittingQty, mode,
-      color: state.selectedColor || "#ef4444",
+      color: state.selectedColor || "#B91C1C",
       area: { ...state.project.activeArea },
       system: state.project.activeSystem,
       updatedAt: Date.now()
@@ -6370,7 +6370,11 @@ function riserTagAnchor(item, ctx) {
   let cy = item.y * H + 2 * r + 6;  // below circle by 2*radius + 6px (safe gap)
   // Move tag based on direction: down-left for down, up-right for up
   if (item.dir === "↓") { cx -= 4; cy += 4; }
-  else if (item.dir === "↑") { cx += 4; cy -= 4; }
+  else if (item.dir === "↑") {
+    // top-right of the riser circle's bounding box
+    cx = item.x * W + r;
+    cy = item.y * H - r;
+  }
   if (W < w + 8) cx = W / 2;
   else cx = clamp(cx, 4 + w / 2, W - 4 - w / 2);
   cy = clamp(cy, 4 + size, H - 4);
@@ -7708,7 +7712,7 @@ function renderAnnotList() {
       : `${Math.round((a.w || 0) * 100)}×${Math.round((a.h || 0) * 100)}%`;
     const sel = a.id === state.selectedAnnotId;
     return `<div class="annot-row flex items-center gap-2 px-2 py-1 rounded cursor-pointer ${sel ? "bg-amber-500/20 text-amber-200" : "hover:bg-gray-800 text-gray-300"}" data-annot-row="${a.id}">
-      <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(a.color || "#ef4444")}"></span>
+      <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(a.color || "#B91C1C")}"></span>
       <span class="font-semibold shrink-0">${name}</span>
       <span class="truncate text-gray-400 flex-1">${detail}</span>
       <button class="px-1 text-rose-300 hover:text-rose-200 shrink-0" data-annot-del="${a.id}" title="ลบ">×</button>
