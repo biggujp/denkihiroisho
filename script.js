@@ -6449,30 +6449,67 @@ function countTagAnchor(item) {
   const text = (item.qty || 1) > 1 ? `×${item.qty}` : "";
   return { cx: item.x * state.baseW, cy: item.y * state.baseH - r - 3, text };
 }
+// Half extents (page px) of the actual riser marker shape, including the
+// 2.5 px stroke carried by rect / square / arrow markers. The old tag anchor
+// assumed a radius-sized circle for every shape, so on square/rect/arrow
+// markers the up tag (baseline at the shape's top-right corner, centred on the
+// radius) sat right on top of the marker.
+function riserShapeExtents(item, r) {
+  const shape = normalizeRiserShape(item && item.shape);
+  if (shape === "rect") return { hw: r * 1.35, hh: r * 0.8 };
+  if (shape === "up" || shape === "down") return { hw: r * 0.4 + 2, hh: r + 2 };
+  return { hw: r, hh: r };
+}
 function riserTagAnchor(item, ctx) {
-  // US-69: the longer "method + length" label sits above the circle as before,
-  // clamped inside the same 4 px page margin wire tags use so a riser near an
-  // edge cannot push its text off the sheet. tagOffset is applied later by
-  // drawMovableTag/tagHitAnchor exactly like every other tag.
+  // US-69 / US-71: the "method + length" label is placed outside the marker's
+  // real shape bounding box with a 6 px clear gap, and the whole text plate is
+  // kept inside the 4 px page margin. Up goes top-right of the shape; Down
+  // stays below the shape, nudged left, with its top edge clear of the shape.
+  // tagOffset is applied later by drawMovableTag/tagHitAnchor exactly like
+  // every other tag.
   const W = state.baseW || 1, H = state.baseH || 1;
   const r = markerRadius(item);
   const text = wireMethodLabel(item);
   const mctx = ctx || hitCanvasCtx();
   const m = tagMetrics(mctx, 0, 0, text);
   const w = m.w, size = m.size;
-  let cx = item.x * W;
-  let cy = item.y * H + 2 * r + 6;  // below circle by 2*radius + 6px (safe gap)
-  // Move tag based on direction: down-left for down, up-right for up
-  if (item.dir === "↓") { cx -= 4; cy += 4; }
-  else if (item.dir === "↑") {
-    // top-right of the riser circle's bounding box
-    cx = item.x * W + r;
-    cy = item.y * H - r;
+  const ext = riserShapeExtents(item, r);
+  const pad = TAG_BG_PAD, gap = 6;
+  const x = item.x * W, y = item.y * H;
+  // Text plate spans [cx - w/2 - pad, cx + w/2 + pad] x [cy - size - pad/2, cy + pad].
+  const minCx = 4 + pad + w / 2, maxCx = W - 4 - pad - w / 2;
+  const fitsCx = (cx) => W < w + 8 || (cx >= minCx && cx <= maxCx);
+  const fitsCy = (cy) => cy >= 4 + pad * 0.5 + size && cy <= H - 4 - pad;
+  const topCy = y - ext.hh - gap - pad;                 // plate bottom = shape top - gap
+  const bottomCy = y + ext.hh + gap + pad * 0.5 + size; // plate top = shape bottom + gap
+  const placeClamped = (cx, cy) => {
+    const outCx = W < w + 8 ? W / 2 : clamp(cx, minCx, Math.max(minCx, maxCx));
+    const minCy = 4 + pad * 0.5 + size;
+    const outCy = clamp(cy, minCy, Math.max(minCy, H - 4 - pad));
+    return { cx: outCx, cy: outCy };
+  };
+  let pos;
+  if (item.dir === "↑") {
+    const right = x + ext.hw + gap + pad + w / 2; // plate left = shape right + gap
+    const left = x - ext.hw - gap - pad - w / 2;   // plate right = shape left - gap
+    // Top-right is the default; near the right/top sheet edge fall back to
+    // another side so clamping can never push the label back over the marker.
+    const candidates = [
+      { cx: right, cy: topCy }, { cx: left, cy: topCy },
+      { cx: right, cy: bottomCy }, { cx: left, cy: bottomCy },
+      { cx: x, cy: topCy }, { cx: x, cy: bottomCy },
+    ];
+    const pick = candidates.find(c => fitsCx(c.cx) && fitsCy(c.cy)) || candidates[0];
+    pos = placeClamped(pick.cx, pick.cy);
+  } else {
+    // Down: below the marker (same slight left nudge as before) and clear of
+    // the shape's bottom edge; near the bottom sheet edge move above it.
+    const below = { cx: x - 4, cy: bottomCy };
+    const above = { cx: x - 4, cy: topCy };
+    const pick = fitsCy(below.cy) ? below : (fitsCy(above.cy) ? above : below);
+    pos = placeClamped(pick.cx, pick.cy);
   }
-  if (W < w + 8) cx = W / 2;
-  else cx = clamp(cx, 4 + w / 2, W - 4 - w / 2);
-  cy = clamp(cy, 4 + size, H - 4);
-  return { cx, cy, text };
+  return { cx: pos.cx, cy: pos.cy, text };
 }
 // US-65: does segment a→b touch/intersect the axis-aligned rectangle r?
 // Liang-Barsky clipping with inclusive edges so a leg grazing the 2 px
