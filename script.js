@@ -12186,7 +12186,7 @@ function bindUI() {
   // header
   // US-30: the old left sidebar is retired; this button now folds the tool rail.
   $("btnToggleLeftSidebar")?.addEventListener("click", () => { setLeftRailCollapsed(!leftRailCollapsed()); syncShellForWidth(); });
-  // US-30: the tray collapses to a 40px icon rail instead of hiding.
+  // US-30: the tray collapses to a 48px icon rail instead of hiding.
   $("btnToggleRightSidebar")?.addEventListener("click", () => { toggleTray(); syncShellForWidth(); });
   const openProjectHub = () => {
     renderSavedProjects();
