@@ -12304,7 +12304,7 @@ function bindUI() {
   // Choosing a stamp kind also sets its colour, so the choice reads at a glance.
   $("selectStampKind")?.addEventListener("change", (e) => {
     const kind = e.target.value;
-    applyAnnotStyle({ stampKind: kind, color: STAMP_KINDS[kind]?.color || "#10b34a"
+    applyAnnotStyle({ stampKind: kind, color: STAMP_KINDS[kind]?.color || "#059669" });
     syncAnnotSettingsInputs();
   });
   $("selectStampShape")?.addEventListener("change", (e) => applyAnnotStyle({ stampShape: e.target.value }));
