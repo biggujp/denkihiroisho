@@ -14067,6 +14067,7 @@ function bindUI() {
   $("btnTestSheets")?.addEventListener("click", testSheetsConnection);
   $("btnRefreshSheetsMasterDb")?.addEventListener("click", refreshMasterDbFromSheets);
   $("btnRefreshSheetsRackDb")?.addEventListener("click", refreshMasterDbFromSheets);
+  $("btnRefreshSheetsCatalog")?.addEventListener("click", refreshMasterDbFromSheets);
   // Unified "ตั้งค่าการเชื่อมต่อ" modal: refresh both groups from saved config
   // every time it opens, and keep every old id/listener working after the move.
   document.querySelectorAll("[data-open-connection-settings]").forEach(btn => {
