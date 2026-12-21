@@ -947,7 +947,11 @@ body.rail-collapsed #railHandle { display: flex; }
   scrollbar-gutter: stable;
 }
 .tray-body { padding-bottom: 12px; }
-.tray-section { border-bottom: 1px solid var(--ws-border); }
+/* Never let an accordion header shrink inside the scrolling tray. Without
+   flex: none, collapsing one section while others stay open squeezed it to
+   a few pixels (flex-shrink: 1) and its 30px title painted over the next
+   section's title. Sections keep their height; the tray scrolls instead. */
+.tray-section { flex: 0 0 auto; border-bottom: 1px solid var(--ws-border); }
 .tray-section-grow { display: flex; flex-direction: column; min-height: 0; }
 .tray-head {
   display: flex;
@@ -981,7 +985,7 @@ body.rail-collapsed #railHandle { display: flex; }
 .tray-head[aria-expanded="true"] .tray-chevron { transform: rotate(180deg); }
 .tray-body { display: none; padding: 8px; min-height: 0; }
 .tray-section.is-open > .tray-body { display: block; }
-.tray-section.is-open.tray-section-grow { flex: 1 1 auto; min-height: 120px; }
+.tray-section.is-open.tray-section-grow { flex: 1 0 auto; min-height: 120px; }
 .tray-section.is-open.tray-section-grow > .tray-body {
   display: flex;
   flex-direction: column;
