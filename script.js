@@ -1312,13 +1312,13 @@ function renderSavedProjects() {
   body.innerHTML = list.map(p => `
     <tr class="hover:bg-gray-100">
       <td class="py-2 px-3 text-gray-900 font-semibold">${escapeHtml(p.name)}</td>
-      <td class="py-2 px-3 text-center">${p.password ? "🔒" : "—"}</td>
+      <td class="py-2 px-3 text-center text-gray-700">${p.password ? "🔒" : "—"}</td>
       <td class="py-2 px-3 text-gray-400">${escapeHtml((p.systems || []).join(", "))}</td>
-      <td class="py-2 px-3 text-center font-mono">${p.pdfCount || 0}</td>
+      <td class="py-2 px-3 text-center font-mono text-gray-700">${p.pdfCount || 0}</td>
       <td class="py-2 px-3 text-gray-400">${new Date(p.updatedAt || 0).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })}</td>
       <td class="py-2 px-3 text-right whitespace-nowrap">
-        <button type="button" class="px-2 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1" data-proj-open="${p.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button>
-        <button type="button" class="px-2 py-1 rounded bg-rose-600/70 hover:bg-rose-500 text-white inline-flex items-center gap-1" data-proj-del="${p.id}" title="ลบโครงการ"><i data-lucide="trash-2" class="w-3 h-3"></i>ลบ</button>
+        <button type="button" class="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold inline-flex items-center gap-1" data-proj-open="${p.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button>
+        <button type="button" class="px-2 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white inline-flex items-center gap-1" data-proj-del="${p.id}" title="ลบโครงการ"><i data-lucide="trash-2" class="w-3 h-3"></i>ลบ</button>
       </td>
     </tr>`).join("");
   if (window.lucide?.createIcons) window.lucide.createIcons();
@@ -10639,7 +10639,7 @@ async function listDriveProjects() {
             <td class="py-2 px-3 text-gray-900">${escapeHtml(f.name)}</td>
             <td class="py-2 px-3 text-center text-gray-400">${f.size ? (Number(f.size) / 1024).toFixed(0) + " KB" : "—"}</td>
             <td class="py-2 px-3 text-gray-400">${formatDriveDate(f.modifiedTime)}</td>
-            <td class="py-2 px-3 text-right whitespace-nowrap"><button type="button" class="px-2 py-1 rounded bg-sky-600/80 hover:bg-sky-500 text-white inline-flex items-center gap-1" data-drive-open="${f.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button> <button type="button" class="px-2 py-1 rounded bg-rose-600/70 hover:bg-rose-500 text-white inline-flex items-center gap-1" data-drive-del="${f.id}" title="ลบไฟล์บน Drive"><i data-lucide="trash-2" class="w-3 h-3"></i>ลบ</button></td>
+            <td class="py-2 px-3 text-right whitespace-nowrap"><button type="button" class="px-2 py-1 rounded bg-sky-700 hover:bg-sky-800 text-white inline-flex items-center gap-1" data-drive-open="${f.id}"><i data-lucide="folder-open" class="w-3 h-3"></i>เปิด</button> <button type="button" class="px-2 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white inline-flex items-center gap-1" data-drive-del="${f.id}" title="ลบไฟล์บน Drive"><i data-lucide="trash-2" class="w-3 h-3"></i>ลบ</button></td>
           </tr>`).join("")
         : `<tr><td colspan="4" class="py-4 text-center text-gray-500">ไม่พบไฟล์โครงการในโฟลเดอร์นี้</td></tr>`;
       wireDriveTableActions(body);

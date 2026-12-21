@@ -1950,19 +1950,19 @@ body.mobile-sheet-open { overscroll-behavior: none; }
 #rightSidebar#rightSidebar :is([class~="bg-slate-900/70"], [class~="bg-slate-900/80"], [class~="bg-slate-900/90"], [class~="bg-slate-900/95"], [class~="bg-slate-950/80"], [class~="bg-slate-950/95"])[class*="text-rose-"] { color: #FECACA !important; }
 #rightSidebar#rightSidebar :is([class~="bg-slate-900/70"], [class~="bg-slate-900/80"], [class~="bg-slate-900/90"], [class~="bg-slate-900/95"], [class~="bg-slate-950/80"], [class~="bg-slate-950/95"])[class*="text-orange-"] { color: #FED7AA !important; }
 
-/* Dark modals outside the tray inherit the light body text unless told
-   otherwise; give them the light-on-dark base and lift slate-500. */
+/* All modals are light surfaces now: inherited text must be dark ink, not
+   the old dark-theme pale grey (which made plain table cells invisible). */
 #modalProjects, #modalWireMasterDb, #modalMasterCatalog, #modalRackMasterDb,
 #modalHiroisho, #modalCollab, #modalManageSystems, #modalAreaSetup,
 #modalScaleInput, #modalFloorWarning, #modalQuickAddWireDb, #modalPasswordConfirm {
-  color: #E2E8F0;
+  color: #111827;
 }
 #modalProjects .text-slate-500, #modalWireMasterDb .text-slate-500,
 #modalMasterCatalog .text-slate-500, #modalRackMasterDb .text-slate-500,
 #modalHiroisho .text-slate-500, #modalCollab .text-slate-500,
 #modalManageSystems .text-slate-500, #modalAreaSetup .text-slate-500,
 #modalQuickAddWireDb .text-slate-500, #modalPasswordConfirm .text-slate-500,
-#aiChatDrawer .text-slate-500 { color: #94A3B8 !important; }
+#aiChatDrawer .text-slate-500 { color: #4B5563 !important; }
 
 /* Coloured solid buttons: white text needs a darker fill than Tailwind 500/600
    to clear 4.5:1 (sky-600 was 4.10, emerald-600 3.77, orange-600 3.56,
