@@ -261,7 +261,7 @@ const state = {
   // boot / whenever the riser tool is entered; 3.0 only when nothing valid is
   // stored. It is a browser preference, never part of a project or export.
   riserMeters: 3,
-  favoriteColors: readJSON("hiroisho_fav_colors", ["#B91C1C", "#0ea5e9", "#059669", "#B91C1C", "#a855f7", "#B91C1C"]),
+  favoriteColors: readJSON("hiroisho_fav_colors", ["#B91C1C", "#059669", "#059669", "#B91C1C", "#a855f7", "#B91C1C"]),
   // Visibility is one object with seven independent layers. Older builds kept
   // three shared flags, so the old values seed the new keys once; after that
   // the layer panel is the only source of truth.
@@ -2811,13 +2811,13 @@ function drawSelectionFrame(ctx, a) {
       ctx.setLineDash([]);
       ctx.beginPath();
       ctx.arc(hdl.x, hdl.y, half * 0.55, 0, Math.PI * 2);
-      ctx.fillStyle = "#0ea5e9";
+      ctx.fillStyle = "#059669";
       ctx.fill();
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 1.5;
       ctx.stroke();
     } else {
-      ctx.fillStyle = "#0ea5e9";
+      ctx.fillStyle = "#059669";
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 1.5;
       const s = HANDLE_SIZE_PX * 0.5;
@@ -6928,7 +6928,7 @@ function drawPenPick(ctx) {
   ctx.strokeStyle = "#22d3ee";
   ctx.lineWidth = 1.2;
   ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = "#0ea5e9";
+  ctx.strokeStyle = "#059669";
   ctx.lineWidth = 1;
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     ctx.beginPath();
@@ -12304,7 +12304,7 @@ function bindUI() {
   // Choosing a stamp kind also sets its colour, so the choice reads at a glance.
   $("selectStampKind")?.addEventListener("change", (e) => {
     const kind = e.target.value;
-    applyAnnotStyle({ stampKind: kind, color: STAMP_KINDS[kind]?.color || "#16a34a" });
+    applyAnnotStyle({ stampKind: kind, color: STAMP_KINDS[kind]?.color || "#10b34a"
     syncAnnotSettingsInputs();
   });
   $("selectStampShape")?.addEventListener("change", (e) => applyAnnotStyle({ stampShape: e.target.value }));
