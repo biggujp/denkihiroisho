@@ -161,6 +161,40 @@ async function idbGetPdf(id) {
     });
   } catch (_) { return null; }
 }
+// US-71 (feature 6): the same IndexedDB store also holds background-image
+// blobs under a "bgimg:" key prefix, so large JPG/PNG files never hit the
+// localStorage quota and PDF bytes are untouched.
+async function idbPutFile(key, value) {
+  const db = await openIdb();
+  await new Promise((res, rej) => {
+    const tx = db.transaction("pdfs", "readwrite");
+    tx.objectStore("pdfs").put(value, key);
+    tx.oncomplete = res;
+    tx.onerror = () => rej(tx.error);
+  });
+}
+async function idbGetFile(key) {
+  try {
+    const db = await openIdb();
+    return await new Promise((res, rej) => {
+      const tx = db.transaction("pdfs", "readonly");
+      const rq = tx.objectStore("pdfs").get(key);
+      rq.onsuccess = () => res(rq.result || null);
+      rq.onerror = () => rej(rq.error);
+    });
+  } catch (_) { return null; }
+}
+async function idbDeleteFile(key) {
+  try {
+    const db = await openIdb();
+    await new Promise((res, rej) => {
+      const tx = db.transaction("pdfs", "readwrite");
+      tx.objectStore("pdfs").delete(key);
+      tx.oncomplete = res;
+      tx.onerror = () => rej(tx.error);
+    });
+  } catch (_) {}
+}
 
 /* ------------------------------------------------------------------ *
  * 2. Default data & state
@@ -343,6 +377,9 @@ const state = {
   baseW: 0,
   baseH: 0,
   fittedFor: null,
+  // US-71 (feature 6): object URL/token for the current page's background image.
+  bgImageUrl: null,
+  bgImageToken: 0,
   // 1 = exactly screen pixels (fastest), 2 = supersampled (crisper, heavier)
   renderScale: clamp(Number(localStorage.getItem("hiroisho_pdf_render_scale")) || 1.5, 1, 2),
   // Which slice of the sheet is currently rasterised, see viewRegion().
@@ -1828,6 +1865,8 @@ async function addPdfFiles(fileList, { revision = false } = {}) {
     return;
   }
   const target = revision ? currentPdf() : null;
+  // Keep the outgoing page's zoom before an added PDF becomes the active one.
+  if (!revision) rememberCurrentZoomPreset();
   for (const file of files) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
@@ -1871,7 +1910,8 @@ async function addPdfFiles(fileList, { revision = false } = {}) {
   rebuildPdfSelect();
   syncScaleSelect();
   schedulePersist();
-  await renderPdfPage(true);
+  // A new PDF has no preset yet (fits); a revision restores the page's view.
+  await renderPdfPage(false);
   renderAll();
 }
 /* ------------------------------------------------------------------ *
@@ -2141,6 +2181,8 @@ async function renderPdfPage(refit = false) {
     state.baseW = 0; state.baseH = 0;
     state.viewRegion = null;
     state.project.activePage = 1;
+    clearBackgroundImageLayer();
+    syncBackgroundImageUI();
     rebuildPdfSelect();
     drawOverlay();
     return;
@@ -2174,13 +2216,18 @@ async function renderPdfPage(refit = false) {
     prompt?.classList.add("hidden");
     layer?.classList.remove("hidden");
     layer?.classList.add("absolute");
-    const key = `${pdf.id}:${state.project.activePage}`;
-    if (refit || state.fittedFor !== key) {
+    // US-71 (feature 5): remember the view per PDF page. A page with a saved
+    // preset restores its own zoom/pan; a page seen for the first time fits.
+    const key = zoomPresetKey(pdf.id, state.project.activePage);
+    if (!refit && restoreZoomPreset(pdf, state.project.activePage)) {
+      state.fittedFor = key;
+    } else if (refit || state.fittedFor !== key) {
       fitToScreen();
       state.fittedFor = key;
     } else {
       applyTransformNow();
     }
+    applyPageBackgroundImage();
     drawOverlay();
     await renderViewNow();
     refreshPageItemsList();
@@ -2191,10 +2238,185 @@ async function renderPdfPage(refit = false) {
     showToast(`แสดงแบบแปลนไม่สำเร็จ: ${e.message}`, "error");
   }
 }
+/* ---- US-71 (feature 5): per-page zoom preset ----------------------- *
+ * Each PDF page keeps its own zoom + pan under pdf.zoomPresets[page].
+ * Switching pages saves the outgoing view and restores the incoming one;
+ * "พอดีจอ" (fitToScreen) overwrites the preset for the current page. -------- */
+function zoomPresetKey(pdfId = state.project.activePdfId, page = pageNumber()) {
+  return `${pdfId || ""}:${Number(page) || 1}`;
+}
+function zoomPresetFor(pdf, page) {
+  const p = pdf?.zoomPresets?.[String(Number(page) || 1)];
+  const z = Number(p?.zoom);
+  return p && Number.isFinite(z) && z > 0 ? p : null;
+}
+function restoreZoomPreset(pdf, page) {
+  const p = zoomPresetFor(pdf, page);
+  if (!p) return false;
+  state.zoom = clamp(Number(p.zoom), 0.03, 8);
+  if (Number.isFinite(Number(p.panX))) state.panX = Number(p.panX);
+  if (Number.isFinite(Number(p.panY))) state.panY = Number(p.panY);
+  applyTransformNow();
+  return true;
+}
+function rememberCurrentZoomPreset() {
+  const pdf = currentPdf();
+  if (!pdf || !state.baseW || !state.baseH || !Number.isFinite(Number(state.zoom))) return;
+  const page = String(pageNumber());
+  const prev = pdf.zoomPresets?.[page];
+  const next = { zoom: Number(state.zoom), panX: Number(state.panX), panY: Number(state.panY) };
+  if (prev && Math.abs(Number(prev.zoom) - next.zoom) < 1e-6 &&
+      Math.abs(Number(prev.panX) - next.panX) < 0.01 && Math.abs(Number(prev.panY) - next.panY) < 0.01) return;
+  pdf.zoomPresets = pdf.zoomPresets || {};
+  pdf.zoomPresets[page] = next;
+  schedulePersist();
+}
+
+/* ---- US-71 (feature 6): page background image --------------------- *
+ * JPG/PNG is stored in IndexedDB (key "bgimg:<pdfId>:<page>") and painted
+ * inside the sheet transform layer, BELOW the PDF canvas and the marker
+ * overlay. When present the PDF canvas blends with multiply so the image
+ * also remains visible beneath white-backed PDFs. ------------------------- */
+function bgImageStoreKey(pdfId = state.project.activePdfId, page = pageNumber()) {
+  return `bgimg:${pdfId || ""}:${Number(page) || 1}`;
+}
+function currentBgImageMeta(pdf = currentPdf(), page = pageNumber()) {
+  return pdf?.bgImages?.[String(Number(page) || 1)] || null;
+}
+function clearBackgroundImageLayer() {
+  state.bgImageToken = (state.bgImageToken || 0) + 1;
+  const img = $("bgImageLayer");
+  const layer = $("canvasTransformLayer");
+  if (img) {
+    img.onload = null;
+    img.onerror = null;
+    img.classList.add("hidden");
+    img.removeAttribute("src");
+  }
+  layer?.classList.remove("has-bg-image");
+  if (state.bgImageUrl) {
+    try { URL.revokeObjectURL(state.bgImageUrl); } catch (_) {}
+    state.bgImageUrl = null;
+  }
+}
+function syncBackgroundImageUI() {
+  const status = $("bgImageStatus");
+  if (!status) return;
+  const pdf = currentPdf();
+  const meta = currentBgImageMeta(pdf);
+  const chk = $("chkBgImageVisible");
+  const del = $("btnRemoveBgImage");
+  if (!pdf) {
+    status.textContent = "เปิด PDF ก่อนจึงอัปโหลดภาพพื้นหลังได้";
+  } else if (!meta) {
+    status.textContent = `ยังไม่ได้อัปโหลดภาพพื้นหลังสำหรับหน้า ${pageNumber()}`;
+  } else {
+    const kb = Math.max(1, Math.round((Number(meta.size) || 0) / 1024));
+    status.textContent = `${meta.name || "ภาพพื้นหลัง"} • ${kb} KB • ${meta.visible === false ? "ซ่อนอยู่" : "แสดงใต้แบบ"}${meta.missing ? " • ไม่พบไฟล์ในเครื่องนี้" : ""}`;
+  }
+  if (chk) {
+    chk.checked = !!meta && meta.visible !== false;
+    chk.disabled = !meta;
+  }
+  if (del) del.disabled = !meta;
+}
+async function applyPageBackgroundImage() {
+  const pdf = currentPdf();
+  const page = pageNumber();
+  const meta = currentBgImageMeta(pdf, page);
+  clearBackgroundImageLayer();
+  syncBackgroundImageUI();
+  if (!pdf || !meta || meta.visible === false) return;
+  const token = state.bgImageToken;
+  const blob = await idbGetFile(bgImageStoreKey(pdf.id, page));
+  if (token !== state.bgImageToken) return;
+  if (!blob) {
+    meta.missing = true;
+    syncBackgroundImageUI();
+    return;
+  }
+  if (meta.missing) { delete meta.missing; syncBackgroundImageUI(); }
+  const img = $("bgImageLayer");
+  const layer = $("canvasTransformLayer");
+  if (!img || !layer) return;
+  const url = URL.createObjectURL(blob);
+  state.bgImageUrl = url;
+  img.onload = () => {
+    if (token !== state.bgImageToken) return;
+    img.classList.remove("hidden");
+    layer.classList.add("has-bg-image");
+  };
+  img.onerror = () => {
+    if (token !== state.bgImageToken) return;
+    clearBackgroundImageLayer();
+    syncBackgroundImageUI();
+    showToast("แสดงภาพพื้นหลังไม่สำเร็จ", "error");
+  };
+  img.src = url;
+}
+async function uploadBackgroundImage(file) {
+  const pdf = currentPdf();
+  if (!pdf) { showToast("เปิด PDF ก่อนอัปโหลดภาพพื้นหลัง", "warn"); return; }
+  if (!file) return;
+  const okType = /^image\/(jpeg|png)$/i.test(file.type || "") || /\.(jpe?g|png)$/i.test(file.name || "");
+  if (!okType) { showToast("รองรับเฉพาะไฟล์ JPG หรือ PNG", "warn"); return; }
+  const page = pageNumber();
+  try {
+    // Decode once before saving so a renamed text file never becomes a broken layer.
+    const probeUrl = URL.createObjectURL(file);
+    try {
+      await new Promise((res, rej) => {
+        const probe = new Image();
+        probe.onload = res;
+        probe.onerror = () => rej(new Error("decode"));
+        probe.src = probeUrl;
+      });
+    } finally { URL.revokeObjectURL(probeUrl); }
+    await idbPutFile(bgImageStoreKey(pdf.id, page), file);
+    pdf.bgImages = pdf.bgImages || {};
+    pdf.bgImages[String(page)] = {
+      name: file.name || `background-${page}`,
+      type: file.type || (/\.png$/i.test(file.name || "") ? "image/png" : "image/jpeg"),
+      size: Number(file.size) || 0,
+      visible: true,
+      updatedAt: Date.now()
+    };
+    schedulePersist();
+    await applyPageBackgroundImage();
+    showToast(`อัปโหลดภาพพื้นหลังหน้า ${page} แล้ว`, "success");
+  } catch (e) {
+    console.error(e);
+    showToast("อัปโหลดภาพพื้นหลังไม่สำเร็จ: ตรวจว่าเป็นไฟล์ JPG/PNG ที่เปิดได้", "error");
+  }
+}
+async function removeBackgroundImage() {
+  const pdf = currentPdf();
+  const meta = currentBgImageMeta(pdf);
+  if (!pdf || !meta) return;
+  if (!confirm(`ลบภาพพื้นหลังของหน้า ${pageNumber()}?`)) return;
+  await idbDeleteFile(bgImageStoreKey(pdf.id, pageNumber()));
+  if (pdf.bgImages) delete pdf.bgImages[String(pageNumber())];
+  schedulePersist();
+  await applyPageBackgroundImage();
+  showToast(`ลบภาพพื้นหลังหน้า ${pageNumber()} แล้ว`, "info");
+}
+async function toggleBackgroundImage(visible) {
+  const pdf = currentPdf();
+  const meta = currentBgImageMeta(pdf);
+  if (!pdf || !meta) return;
+  meta.visible = !!visible;
+  schedulePersist();
+  await applyPageBackgroundImage();
+}
+
 // Smallest breathing room between the sheet and the rail/tray edges.
 const SHEET_GUTTER = 8;
 const SHEET_HUG = 0;
-function fitToScreen() {
+function fitToScreen(opts = {}) {
+  // Layout-triggered refits pass { remember: false } so a boot/shell resize
+  // never overwrites a saved per-page zoom preset. A real button click passes
+  // a MouseEvent (no .remember) and therefore does save the new fit preset.
+  const shouldRemember = !(opts && opts.remember === false);
   const ws = $("canvasWorkspace");
   if (!ws || !state.baseW || !state.baseH) return;
   // The sheet is placed by panX/panY from the workspace's padding edge, so the
@@ -2227,6 +2449,7 @@ function fitToScreen() {
   state.panX = padL + Math.max(0, freeW) / 2;
   state.panY = padT + Math.max(0, freeH) / 2;
   applyTransform();
+  if (shouldRemember) rememberCurrentZoomPreset();
 }
 // Apply pan/zoom once per animation frame (pan fires a pointermove per pixel).
 let transformTimer = 0;
@@ -2280,6 +2503,7 @@ function zoomAt(clientX, clientY, factor) {
   state.panY = my - (my - state.panY) * ratio;
   state.zoom = next;
   applyTransform();
+  rememberCurrentZoomPreset();
 }
 function setPage(n) {
   const pdf = currentPdf();
@@ -2288,6 +2512,8 @@ function setPage(n) {
     showToast("ยังไม่มีไฟล์ PDF ในโครงการนี้", "info");
     return;
   }
+  // Save the outgoing page's view before moving to the next page preset.
+  rememberCurrentZoomPreset();
   state.project.activePage = clamp(n, 1, pdf.pageCount);
   state.selectedId = null;
   // US-58: a page switch clears any armed/live guide capture with the gesture.
@@ -8600,6 +8826,7 @@ function bindCanvas() {
       state.pinchMoved = true;
       state.pointers.forEach(p => { p.pinched = true; });
       applyTransform();
+      rememberCurrentZoomPreset();
       return;
     }
     // A refused palm (or the first finger held for a possible pinch) never
@@ -8963,6 +9190,16 @@ function bindKeyboard() {
     const editingTarget = !!(ce && ce.getAttribute("contenteditable") !== "false");
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable || editingTarget) return;
     const lower = key.toLowerCase();
+    // US-71: never fire canvas shortcuts behind an open dialog. Esc closes the
+    // dialog through its own close button so its existing cleanup still runs.
+    const topModal = [...document.querySelectorAll('[id^="modal"]')].filter(el => !el.classList.contains("hidden")).pop();
+    if (topModal) {
+      if (key === "Escape") {
+        const closeBtn = topModal.querySelector('[id^="btnClose"], [id^="btnCancel"]');
+        if (closeBtn) { e.preventDefault(); closeBtn.click(); }
+      }
+      return;
+    }
     if (e.ctrlKey || e.metaKey) {
       if (lower === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       if (lower === "y") { e.preventDefault(); redo(); }
@@ -9040,10 +9277,15 @@ function bindKeyboard() {
       // Esc also clears a finished selection
       else if (state.selectedAnnotId) { state.selectedAnnotId = null; syncAnnotPanelToSelection(); drawOverlay(); }
       if (state.ai.mode) { state.ai.mode = null; closeAiBar(); }
+      // US-71: Esc also clears a selected takeoff item and its inspector.
+      if (state.selectedId) state.selectedId = null;
+      state.drag = null;
       // Escape also leaves the measurement mode, so drop the crosshair with it.
       // When Esc is pressed inside count/wire/riser/rack, switch to select tool immediately
       if (state.tool !== "select") setTool("select");
-      drawOverlay();
+      else drawOverlay();
+      updateInspector();
+      return;
     }
     if (key === "Enter") {
       if (guideChainActive()) { e.preventDefault(); finishGuideChainDraft(); }
@@ -9121,6 +9363,13 @@ function bindKeyboard() {
       const c = $("overlayRenderCanvas");
       if (c && !state.drag) c.style.cursor = "";
     }
+  });
+  // Releasing Space after alt-tab must not leave the canvas stuck in pan mode.
+  window.addEventListener("blur", () => {
+    if (!state.spaceKey) return;
+    state.spaceKey = false;
+    const c = $("overlayRenderCanvas");
+    if (c && !state.drag) c.style.cursor = "";
   });
 }
 function closeAiBar() {
@@ -9963,9 +10212,14 @@ function conduitSpecLabel(type, count) {
   const n = Math.max(0, Number(count) || 0);
   return n > 1 ? `${bare}x${n}` : bare;
 }
-function hiroishoData() {
-  const sys = $("selectHiroishoSystemFilter")?.value || "__ALL__";
-  const pg = $("selectHiroishoPageFilter")?.value || "__ALL_PAGES__";
+function hiroishoData(opts = {}) {
+  // US-71: one filter pipeline for the table, single exports and Export All.
+  // opts.all === true ignores the quick filters so Export All always contains
+  // every page/system/status.
+  const all = !!(opts && opts.all);
+  const sys = all ? "__ALL__" : ($("selectHiroishoSystemFilter")?.value || "__ALL__");
+  const pg = all ? "__ALL_PAGES__" : ($("selectHiroishoPageFilter")?.value || "__ALL_PAGES__");
+  const st = all ? "__ALL__" : ($("selectHiroishoStatusFilter")?.value || "__ALL__");
   const match = (i) => {
     if (sys !== "__ALL__" && i.system !== sys) return false;
     if (pg !== "__ALL_PAGES__") {
@@ -10019,11 +10273,11 @@ function hiroishoData() {
         extras: extraList,
         conduitCount: Math.max(0, Number(item.conduitCount) || 0),
         conduit: item.conduitType, method: `${item.wiringMethod || ""}${item.conduitMethod ? "/" + item.conduitMethod : ""}`,
-        meters: 0, risers: 0, points: 0, metersVals: [], riserVals: []
+        meters: 0, risers: 0, points: 0, wirePoints: 0, riserPoints: 0, metersVals: [], riserVals: []
       };
       if (item.type === "wire") {
         const mm = Number(item.meters) || 0;
-        row.meters += mm; row.metersVals.push(mm); row.points++;
+        row.meters += mm; row.metersVals.push(mm); row.points++; row.wirePoints = (row.wirePoints || 0) + 1;
         // US-51: every hub this run lands on adds its vertical metres to THIS
         // run's own row, next to this run's own cable and conduit spec. Two
         // circuits sharing one hub each get +1.5m in their own line; the hub's
@@ -10031,7 +10285,7 @@ function hiroishoData() {
         const vert = hubVerticalForWire(item, hubs);
         if (vert > 0) { row.risers += vert; row.riserVals.push(vert); }
       }
-      if (item.type === "riser") { const rr = Number(item.meters) || 0; row.risers += rr; row.riserVals.push(rr); row.points++; }
+      if (item.type === "riser") { const rr = Number(item.meters) || 0; row.risers += rr; row.riserVals.push(rr); row.points++; row.riserPoints = (row.riserPoints || 0) + 1; }
       wires.set(key, row);
     }
     if (item.type === "rack") {
@@ -10114,21 +10368,33 @@ function hiroishoData() {
   const sortRacks = (a, b) =>
     byCommon(a, b) ||
     jaCmp(a.spec, b.spec);
-  return {
-    counts: [...counts.values()].sort(sortCounts),
-    wires: [...wires.values()].sort(sortWires),
-    racks: [...racks.values()].sort(sortRacks)
-  };
+  const allCounts = [...counts.values()].sort(sortCounts);
+  const allWires = [...wires.values()].sort(sortWires);
+  const allRacks = [...racks.values()].sort(sortRacks);
+  // US-71 (feature 9): status filter. A wire row may contain both measured
+  // runs and vertical risers, so each has its own point counter.
+  let outCounts = allCounts, outWires = allWires, outRacks = allRacks;
+  if (st === "count") { outWires = []; outRacks = []; }
+  else if (st === "wire") { outCounts = []; outRacks = []; outWires = allWires.filter(r => (r.wirePoints || 0) > 0); }
+  else if (st === "riser") { outCounts = []; outRacks = []; outWires = allWires.filter(r => (r.riserPoints || 0) > 0); }
+  else if (st === "rack") { outCounts = []; outWires = []; }
+  return { counts: outCounts, wires: outWires, racks: outRacks };
+}
+function hiroishoFilterActive() {
+  return ($("selectHiroishoSystemFilter")?.value || "__ALL__") !== "__ALL__"
+    || ($("selectHiroishoPageFilter")?.value || "__ALL_PAGES__") !== "__ALL_PAGES__"
+    || ($("selectHiroishoStatusFilter")?.value || "__ALL__") !== "__ALL__";
 }
 function totalRow(cols, label) {
   return `<tr class="bg-amber-50 font-bold text-amber-800"><td colspan="${cols - 1}" class="py-2 px-2 text-right">${label}</td><td class="py-2 px-2 text-right"></td></tr>`;
 }
 function renderHiroishoTable() {
   const data = hiroishoData();
+  const filtered = hiroishoFilterActive();
   const countBody = $("hiroishoCountTableBody");
   if (countBody) {
     if (!data.counts.length) {
-      countBody.innerHTML = `<tr><td colspan="7" class="py-5 text-center text-gray-400">ยังไม่มีรายการนับอุปกรณ์</td></tr>`;
+      countBody.innerHTML = `<tr><td colspan="7" class="py-5 text-center text-gray-400">${filtered ? "ไม่พบรายการที่ตรงกับตัวกรอง" : "ยังไม่มีรายการนับอุปกรณ์"}</td></tr>`;
     } else {
       countBody.innerHTML = data.counts.map(r => `
         <tr class="hover:bg-gray-100">
@@ -10145,7 +10411,7 @@ function renderHiroishoTable() {
   const wireBody = $("hiroishoWireTableBody");
   if (wireBody) {
     if (!data.wires.length) {
-      wireBody.innerHTML = `<tr><td colspan="11" class="py-5 text-center text-gray-400">ยังไม่มีรายการเดินสาย/ท่อ</td></tr>`;
+      wireBody.innerHTML = `<tr><td colspan="11" class="py-5 text-center text-gray-400">${filtered ? "ไม่พบรายการที่ตรงกับตัวกรอง" : "ยังไม่มีรายการเดินสาย/ท่อ"}</td></tr>`;
     } else {
       wireBody.innerHTML = data.wires.map(r => `
         <tr class="hover:bg-gray-100">
@@ -10167,7 +10433,7 @@ function renderHiroishoTable() {
   const rackBody = $("hiroishoRackTableBody");
   if (rackBody) {
     if (!data.racks.length) {
-      rackBody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-gray-400">ยังไม่มีรายการราง CR/RW</td></tr>`;
+      rackBody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-gray-400">${filtered ? "ไม่พบรายการที่ตรงกับตัวกรอง" : "ยังไม่มีรายการราง CR/RW"}</td></tr>`;
     } else {
       rackBody.innerHTML = data.racks.map(r => {
         const fit = [...r.fittings.entries()].map(([k, v]) => `${k}x${v}`).join(", ");
@@ -10317,8 +10583,10 @@ async function patchHiroishoWorkbook(raw) {
   for (const c of [...chunks, ...central, new Uint8Array(end)]) { out.set(c, pos); pos += c.length; }
   return out;
 }
-function exportExcel() {
-  const data = hiroishoData();
+function exportExcel(opts = {}) {
+  // Called with { all: true } by Export All so quick filters never trim the
+  // batch workbook. A normal click passes a MouseEvent without .all.
+  const data = hiroishoData(opts && opts.all === true ? { all: true } : {});
   const wb = XLSX.utils.book_new();
 
   const countAoa = [["ระบบ", "棟/階/区分け", "หน้า PDF", "工種", "名称", "仕様1 / 2 / 3", "รวม (個)"]];
@@ -10375,6 +10643,45 @@ function exportExcel() {
     showToast("สร้างไฟล์ Excel แล้ว", "success");
   };
   patchHiroishoWorkbook(raw).then(finish).catch(() => finish(raw));
+}
+// US-71 (feature 2): one click = one unfiltered Excel workbook + one PDF that
+// merges every marked page from every source PDF. Both builders reuse the
+// existing exporters so there is a single definition of each file.
+let hiroishoExportAllBusy = false;
+async function exportAllHiroisho() {
+  if (hiroishoExportAllBusy) return;
+  hiroishoExportAllBusy = true;
+  const btn = $("btnExportAllHiroisho");
+  const originalHtml = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add("opacity-60", "cursor-wait");
+    btn.textContent = "กำลังสร้าง Excel + PDF...";
+  }
+  try {
+    let pdfFile = null;
+    if (state.project.pdfs.length) {
+      if (!window.PDFLib) { showToast("pdf-lib ยังโหลดไม่เสร็จ", "error"); return; }
+      showToast("กำลังสร้าง Excel + PDF ทุกหน้า...", "info");
+      pdfFile = await buildCombinedPdfFile();
+    }
+    if (pdfFile) downloadBlob(pdfFile.blob, pdfFile.name);
+    exportExcel({ all: true });
+    if (pdfFile) showToast(`Export All แล้ว: Excel + PDF ${pdfFile.pageCount} หน้า`, "success");
+    else if (!state.project.pdfs.length) showToast("Export Excel แล้ว (ยังไม่มีไฟล์ PDF สำหรับ PDF รวม)", "info");
+    else showToast("Export Excel แล้ว แต่ไม่มีหน้าที่มี Mark สำหรับ PDF", "warn");
+  } catch (e) {
+    console.error(e);
+    showToast("Export All ไม่สำเร็จ: " + e.message, "error");
+  } finally {
+    hiroishoExportAllBusy = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.classList.remove("opacity-60", "cursor-wait");
+      btn.innerHTML = originalHtml;
+      if (window.lucide?.createIcons) { try { window.lucide.createIcons(); } catch (_) {} }
+    }
+  }
 }
 // US-46: one definition of "marked page" and one overlay raster builder,
 // shared by the per-page export and the combined all-pages export so the
@@ -10607,7 +10914,10 @@ async function buildProjectExport({ includePdfs = true } = {}) {
   for (const pdf of state.project.pdfs) {
     const meta = {
       id: pdf.id, name: pdf.name, pageCount: pdf.pageCount, rev: pdf.rev || 0,
-      scales: pdf.scales || {}, pageFloors: pdf.pageFloors || {}
+      scales: pdf.scales || {}, pageFloors: pdf.pageFloors || {},
+      // US-71: per-page view presets and background-image metadata travel
+      // with the project JSON. (Blobs stay in IndexedDB on this device.)
+      zoomPresets: pdf.zoomPresets || {}, bgImages: pdf.bgImages || {}
     };
     // Drive auto-save sends the drawing list without the drawing bytes.
     // Encoding every PDF to base64 on every auto-save blocked the main thread
@@ -10674,7 +10984,7 @@ async function importProjectFile(file) {
     closeModal("modalProjects");
     refreshProjectUI();
     rebuildPdfSelect();
-    await renderPdfPage(true);
+    await renderPdfPage(false);
     renderAll();
     showToast(`นำเข้าโครงการ "${state.project.name}" สำเร็จ`, "success");
   } catch (e) {
@@ -11979,6 +12289,7 @@ function renderAll() {
   syncScaleSelect();
   refreshProjectUI();
   renderWirePresetBox();
+  syncBackgroundImageUI();
   setRackMode(state.rackMode || "horizontal");
 }
 
@@ -12064,7 +12375,7 @@ function setTrayExpanded(expand) {
   document.body.classList.toggle("tray-open-overlay", want && window.innerWidth < 1024);
   us30Store("tray_expanded", want ? "1" : "0");
   // A drawer that grows back needs the sheet re-fitted to the new size.
-  requestAnimationFrame(() => { try { fitToScreen(); } catch (_) {} });
+  requestAnimationFrame(() => { try { fitToScreen({ remember: false }); } catch (_) {} });
   if (window.lucide?.createIcons) window.lucide.createIcons();
 }
 function toggleTray() { setTrayExpanded(!trayExpanded()); }
@@ -12083,7 +12394,7 @@ function leftRailCollapsed() {
 function setLeftRailCollapsed(collapsed) {
   document.body.classList.toggle("rail-collapsed", !!collapsed);
   us30Store("rail_collapsed", collapsed ? "1" : "0");
-  requestAnimationFrame(() => { try { fitToScreen(); } catch (_) {} });
+  requestAnimationFrame(() => { try { fitToScreen({ remember: false }); } catch (_) {} });
 }
 
 /* ---- Moving the controls (never cloning) --------------------------- */
@@ -12277,7 +12588,7 @@ function syncShellForWidth() {
   // cover the drawing for no reason.
   if (window.innerWidth >= 1024) setMobileSheetOpen(false);
   syncDockActive();
-  requestAnimationFrame(() => { try { fitToScreen(); } catch (_) {} });
+  requestAnimationFrame(() => { try { fitToScreen({ remember: false }); } catch (_) {} });
 }
 
 /* ---- Section followers: selection, tool, records ------------------- */
@@ -12413,6 +12724,9 @@ function bindUI() {
   // Brand lockup (icon + wordmark) is the "home" button: back to the project hub.
   $("btnBrandHome")?.addEventListener("click", openProjectHub);
   $("btnManageSystems")?.addEventListener("click", () => { renderManageSystems(); openModal("modalManageSystems"); });
+  // US-71: keyboard shortcuts (tools, undo/redo, Esc, Space-pan) are handled
+  // once in bindKeyboard(). The earlier duplicate listener here mapped
+  // "3"/"4" to non-existent tool names and made Space a no-op.
   $("selectActiveSystem")?.addEventListener("change", (e) => {
     state.project.activeSystem = e.target.value;
     schedulePersist();
@@ -12795,11 +13109,13 @@ function bindUI() {
     e.target.value = "";
   });
   $("selectActivePdf")?.addEventListener("change", async (e) => {
+    rememberCurrentZoomPreset();
     state.project.activePdfId = e.target.value;
     state.project.activePage = 1;
     state.selectedId = null;
     schedulePersist();
-    await renderPdfPage(true);
+    // false = restore page 1's zoom preset when one exists, otherwise fit.
+    await renderPdfPage(false);
     renderAll();
   });
   $("btnPrevPage")?.addEventListener("click", () => setPage(pageNumber() - 1));
@@ -12995,6 +13311,15 @@ function bindUI() {
   $("btnZoomIn")?.addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2));
   $("btnZoomOut")?.addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 0.83));
   $("btnZoomFit")?.addEventListener("click", fitToScreen);
+
+  // US-71 (feature 6): background image under the PDF + marker layers.
+  $("inputBgImageFile")?.addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (file) await uploadBackgroundImage(file);
+  });
+  $("chkBgImageVisible")?.addEventListener("change", (e) => toggleBackgroundImage(e.target.checked));
+  $("btnRemoveBgImage")?.addEventListener("click", removeBackgroundImage);
 
   // right sidebar
   $("chkSelectAllPageItems")?.addEventListener("change", (e) => {
@@ -13226,9 +13551,17 @@ function bindUI() {
   $("btnCloseHiroisho")?.addEventListener("click", () => closeModal("modalHiroisho"));
   $("selectHiroishoSystemFilter")?.addEventListener("change", renderHiroishoTable);
   $("selectHiroishoPageFilter")?.addEventListener("change", renderHiroishoTable);
-  $("btnExportExcelHiroisho")?.addEventListener("click", exportExcel);
+  $("selectHiroishoStatusFilter")?.addEventListener("change", renderHiroishoTable);
+  $("btnResetHiroishoFilters")?.addEventListener("click", () => {
+    const sys = $("selectHiroishoSystemFilter"); if (sys) sys.value = "__ALL__";
+    const pg = $("selectHiroishoPageFilter"); if (pg) pg.value = "__ALL_PAGES__";
+    const st = $("selectHiroishoStatusFilter"); if (st) st.value = "__ALL__";
+    renderHiroishoTable();
+  });
+  $("btnExportExcelHiroisho")?.addEventListener("click", () => exportExcel());
   $("btnExportNonFlattenPdf")?.addEventListener("click", exportOverlayPdf);
   $("btnExportCombinedPdf")?.addEventListener("click", exportCombinedPdf);
+  $("btnExportAllHiroisho")?.addEventListener("click", exportAllHiroisho);
 
   // collab
   $("btnCloseCollab")?.addEventListener("click", () => closeModal("modalCollab"));
@@ -13541,7 +13874,8 @@ async function boot() {
   updateConduitVisibility();
   renderWirePresetBox();
   rebuildPdfSelect();
-  await renderPdfPage(true);
+  // Restore the active page's saved zoom preset on reload (fits if none).
+  await renderPdfPage(false);
   renderAll();
   updatePageFloorHint();
   // US-30 shell: move the tools into rail/shelf, restore tray state.
@@ -13549,6 +13883,15 @@ async function boot() {
   bindShellUI();
   applyRiserMemo();
   setTool(state.tool);
+  // US-71: bootShell/syncShellForWidth schedule a layout refit on the next
+  // frame. Re-apply the active page's saved zoom after that refit so a reload
+  // lands on the user's preset instead of the fit view.
+  if (currentPdf() && zoomPresetFor(currentPdf(), pageNumber())) {
+    requestAnimationFrame(() => {
+      const pdf = currentPdf();
+      if (pdf && zoomPresetFor(pdf, pageNumber())) restoreZoomPreset(pdf, pageNumber());
+    });
+  }
 
   window.__hiroishoBooted = true;
   window.__hiroishoState = state;
@@ -13714,7 +14057,12 @@ async function boot() {
         overlayMegapixels: +(o.width * o.height / 1e6).toFixed(2),
         region: reg ? { x0: Math.round(reg.x0), y0: Math.round(reg.y0), w: Math.round(reg.w), h: Math.round(reg.h), s: +reg.s.toFixed(3) } : null
       };
-    }
+    },
+    // US-71: feature-level probes for zoom presets, background images,
+    // quick filtering and Export All.
+    us71: { zoomPresetKey, zoomPresetFor, restoreZoomPreset, rememberCurrentZoomPreset,
+            currentBgImageMeta, applyPageBackgroundImage, uploadBackgroundImage, syncBackgroundImageUI,
+            hiroishoData, renderHiroishoTable, exportAllHiroisho }
   };
   // US-69: also expose the read-only label helper directly on window so unit
   // probes can call window.wireMethodLabel(item) without touching app state.

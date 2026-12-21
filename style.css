@@ -2571,3 +2571,22 @@ select.text-white,
 textarea.text-white { color: #111827 !important; }
 input::placeholder,
 textarea::placeholder { color: #555B63 !important; opacity: 1 !important; }
+
+/* US-71 (feature 6): background image layer.
+   The JPG/PNG fills the sheet, sits under the PDF canvas, and the PDF canvas
+   blends with multiply while a background is active so white-backed PDFs stay
+   readable on top of the photo without hiding it. Overlay markers stay above. */
+#canvasTransformLayer > #bgImageLayer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  z-index: 0;
+  background: #ffffff;
+}
+#canvasTransformLayer > #pdfRenderCanvas { z-index: 1; }
+#canvasTransformLayer.has-bg-image > #pdfRenderCanvas {
+  background: transparent !important;
+  mix-blend-mode: multiply;
+}

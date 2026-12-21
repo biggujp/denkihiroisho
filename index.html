@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261218s72" />
+  <link rel="stylesheet" href="style.css?v=20261221s79" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#FFFFFF" />
 </head>
@@ -275,6 +275,8 @@
 
       <!-- Transform Layer for PDF + Overlay Canvas -->
       <div id="canvasTransformLayer" class="hidden absolute top-0 left-0 origin-top-left">
+        <!-- US-71: background JPG/PNG sits under the PDF canvas and marker overlay -->
+        <img id="bgImageLayer" class="hidden pointer-events-none select-none" alt="" aria-hidden="true" draggable="false" />
         <canvas id="pdfRenderCanvas" class="block bg-white"></canvas>
       </div>
       <!-- US-54: the overlay canvas is drawn at real device resolution and
@@ -562,6 +564,27 @@
                         <option value="1.5" selected>1.5x สมดุล</option>
                         <option value="2">2x คมชัดสูง</option>
                       </select>
+                    </div>
+
+                    <!-- US-71 feature 6: background JPG/PNG for the current PDF page -->
+                    <div class="space-y-1.5 rounded-xl border border-gray-700 bg-gray-100/60 p-2">
+                      <div class="flex items-center justify-between gap-1">
+                        <span class="font-bold text-gray-700 flex items-center gap-1">
+                          <i data-lucide="image" class="w-3.5 h-3.5 text-sky-400"></i> ภาพพื้นหลัง (JPG/PNG)
+                        </span>
+                        <div class="flex items-center gap-1">
+                          <label class="cursor-pointer px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px]" title="อัปโหลดภาพพื้นหลังของหน้า PDF ปัจจุบัน (แสดงใต้เลเยอร์ PDF)">
+                            <i data-lucide="upload" class="w-3 h-3 inline-block align-[-2px] mr-0.5"></i> อัปโหลด
+                            <input type="file" id="inputBgImageFile" accept="image/jpeg,image/png,.jpg,.jpeg,.png" class="hidden" />
+                          </label>
+                          <button id="btnRemoveBgImage" type="button" disabled class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 border border-gray-300 text-rose-600 font-semibold text-[11px] disabled:opacity-40 disabled:pointer-events-none" title="ลบภาพพื้นหลังของหน้านี้">ลบ</button>
+                        </div>
+                      </div>
+                      <div id="bgImageStatus" class="text-[10.5px] leading-snug text-gray-500 break-words" title="ภาพพื้นหลังจะถูกบันทึกแยกตามหน้า PDF">เปิด PDF ก่อนจึงอัปโหลดภาพพื้นหลังได้</div>
+                      <label class="flex items-center gap-1.5 text-[11px] text-gray-600 cursor-pointer select-none">
+                        <input id="chkBgImageVisible" type="checkbox" disabled class="rounded border-gray-300 text-sky-600 focus:ring-0" />
+                        แสดงภาพพื้นหลังใต้เลเยอร์ PDF และจุดนับ
+                      </label>
                     </div>
                   </div><!-- 2. Site Area Setup -->
                   <div class="space-y-1.5">
@@ -1885,11 +1908,22 @@
             <select id="selectHiroishoPageFilter" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1 text-xs text-sky-300 font-bold">
               <option value="__ALL_PAGES__">ทุกหน้า PDF</option>
             </select>
+            <select id="selectHiroishoStatusFilter" class="bg-gray-100 border border-gray-700 rounded-lg px-2.5 py-1 text-xs text-violet-700 font-bold" title="กรองตามสถานะรายการ: นับอุปกรณ์ / เดินสาย / แนวดิ่ง / ราง">
+              <option value="__ALL__">ทุกสถานะ</option>
+              <option value="count">นับอุปกรณ์</option>
+              <option value="wire">เดินสาย / ท่อ</option>
+              <option value="riser">แนวดิ่ง (Riser)</option>
+              <option value="rack">ราง CR/RW</option>
+            </select>
+            <button id="btnResetHiroishoFilters" type="button" class="px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-300 text-gray-600 text-[11px] font-semibold" title="ล้างตัวกรองทั้งหมด กลับไปแสดงทุกรายการ">ล้างตัวกรอง</button>
           </div>
           <button id="btnCloseHiroisho" class="shrink-0 self-start p-1.5 -mr-1 rounded-lg hover:bg-gray-100 text-gray-400" title="ปิดตารางสรุป" aria-label="ปิดตารางสรุปงานถอดแบบ"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
         <!-- Row 2: export actions -->
         <div class="flex flex-wrap items-center gap-2">
+          <button id="btnExportAllHiroisho" title="ดาวน์โหลด Excel ทุกแถว + PDF รวมทุกหน้าที่มี Mark ในคลิกเดียว (ไม่สนตัวกรอง)" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="download" class="w-4 h-4"></i> Export All (Excel + PDF)
+          </button>
           <button id="btnExportExcelHiroisho" class="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5">
             <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export Excel (.xlsx)
           </button>
@@ -2140,6 +2174,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261218s78"></script>
+  <script type="module" src="script.js?v=20261221s79"></script>
 </body>
 </html>
