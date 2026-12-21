@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261221s81" />
+  <link rel="stylesheet" href="style.css?v=20261221s82" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#FFFFFF" />
 </head>
@@ -129,6 +129,10 @@
       <button id="btnSaveProjectJson" data-more-item="1" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-amber-300 text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap" title="บันทึกโปรเจกต์ (.hiroisho.json)">
         <i data-lucide="save" class="w-3.5 h-3.5 shrink-0"></i>
         <span class="hidden lg:inline">บันทึก</span>
+      </button>
+      <button id="btnOpenConnectionSettings" type="button" data-more-item="1" data-open-connection-settings="1" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 border border-gray-700 text-gray-700 text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap" title="ตั้งค่าการเชื่อมต่อ (Google Sheet / Firebase)" onclick="document.getElementById('modalConnectionSettings').classList.remove('hidden')">
+        <i data-lucide="settings-2" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i>
+        <span class="hidden 2xl:inline">ตั้งค่าการเชื่อมต่อ</span>
       </button>
       <button id="btnToggleRightSidebar" class="p-1.5 rounded-lg bg-gray-100 hover:bg-gray-100 border border-gray-700 text-gray-700 shrink-0" title="พับ/เปิดรายการด้านขวา">
         <i data-lucide="panel-right" class="w-4 h-4"></i>
@@ -1879,9 +1883,6 @@
       <div class="px-4 py-2.5 border-b border-gray-800 bg-white/60 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span class="text-gray-400 text-[11px]">รูปแบบ CSV: <code class="text-sky-300">電線種別,サイズ,管種</code></span>
         <div class="flex items-center gap-2">
-          <button id="btnRefreshSheetsMasterDb" type="button" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
-            <i data-lucide="refresh-cw" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> รีเฟรชจาก Google Sheets
-          </button>
           <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
             <i data-lucide="upload" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Import CSV (สาย/ท่อ)
             <input type="file" id="inputImportWireDbCsv" accept=".csv" class="hidden" />
@@ -1891,20 +1892,12 @@
           </button>
         </div>
       </div>
-      <details id="sheetsConfigDetails" class="px-4 py-2 border-b border-gray-800 bg-white/60 text-[11px] text-gray-700">
-        <summary class="cursor-pointer font-semibold">ตั้งค่า Google Sheet ผ่าน Apps Script Web App (Master DB 7 แท็บ)</summary>
-        <div class="mt-2 flex flex-wrap items-center gap-2">
-          <label for="inputSheetId" class="shrink-0">Google Sheet ID</label>
-          <input type="text" id="inputSheetId" placeholder="วาง Google Sheet ID หรือลิงก์ Google Sheets" class="min-w-[160px] flex-1 bg-white border border-gray-400 rounded px-2 py-1 font-mono text-[11px] text-gray-900" />
-        </div>
-        <div class="mt-1.5 flex flex-wrap items-center gap-2">
-          <label for="inputSheetWebAppUrl" class="shrink-0">Web App URL</label>
-          <input type="text" id="inputSheetWebAppUrl" placeholder="https://script.google.com/macros/s/.../exec" class="min-w-[180px] flex-1 bg-white border border-gray-400 rounded px-2 py-1 font-mono text-[11px] text-gray-900" />
-          <button id="btnSaveSheetsConfig" type="button" class="px-2.5 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium border border-gray-300">บันทึก</button>
-          <button id="btnTestSheets" type="button" class="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-medium">ทดสอบเชื่อมต่อ</button>
-        </div>
-        <div id="sheetsConfigStatus" class="mt-1 text-gray-500">ไม่ต้องใช้ OAuth หรือ Google API — ใช้ Apps Script (doGet/doPost) ที่ผูกกับ Google Sheet นี้ หากยังไม่ตั้งค่า ข้อมูลจะเก็บในเครื่องก่อน</div>
-      </details>
+      <div class="px-4 py-2 border-b border-gray-800 bg-white/60 text-[11px] text-gray-700 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-gray-500 leading-snug">ตั้งค่า Google Sheet (Sheet ID / Web App URL) และ Firebase ย้ายไปอยู่ที่เมนู “ตั้งค่าการเชื่อมต่อ” แล้ว</span>
+        <button id="btnOpenConnectionFromWireDb" type="button" data-open-connection-settings="1" class="conn-link-btn" onclick="var m=this.closest('[id^=modal]'); if(m&&m.id!=='modalConnectionSettings')m.classList.add('hidden'); document.getElementById('modalConnectionSettings').classList.remove('hidden');">
+          <i data-lucide="settings-2" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i><span>ตั้งค่าการเชื่อมต่อ</span>
+        </button>
+      </div>
       <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 overflow-y-auto text-xs">
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="font-bold text-gray-700">ชนิดสาย (電線種別)</div>
@@ -2081,9 +2074,9 @@
       </div>
       <div class="px-4 py-2.5 border-b border-gray-800 bg-white/60 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span class="text-gray-400 text-[11px]">รูปแบบ CSV: <code class="text-orange-300">ﾗｯｸ種別・幅,継手・ﾌｨｯﾃｨﾝｸﾞ</code></span>
-        <div class="flex items-center gap-2">
-          <button id="btnRefreshSheetsRackDb" type="button" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
-            <i data-lucide="refresh-cw" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> รีเฟรชจาก Google Sheets
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="btnOpenConnectionFromRackDb" type="button" data-open-connection-settings="1" class="conn-link-btn" onclick="var m=this.closest('[id^=modal]'); if(m&&m.id!=='modalConnectionSettings')m.classList.add('hidden'); document.getElementById('modalConnectionSettings').classList.remove('hidden');">
+            <i data-lucide="settings-2" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i><span>ตั้งค่าการเชื่อมต่อ</span>
           </button>
           <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
             <i data-lucide="upload" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Import CSV (ราง/ข้อต่อ)
@@ -2181,13 +2174,84 @@
           </div>
         </div>
 
-        <details class="bg-white border border-gray-800 rounded-xl p-3">
-          <summary class="cursor-pointer text-gray-600 font-semibold flex items-center gap-1.5"><i data-lucide="settings-2" class="w-3.5 h-3.5"></i> ตั้งค่า / ทดสอบการเชื่อมต่อ Firebase Config</summary>
-          <div class="mt-2.5 space-y-2">
-            <textarea id="firebaseConfigTextarea" rows="5" class="w-full bg-gray-100 border border-gray-700 rounded-lg p-2 font-mono text-[11px] text-emerald-300"></textarea>
-            <button id="btnSaveFirebaseConfig" type="button" class="w-full py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-amber-300 font-bold">
-              บันทึกและทดสอบการเชื่อมต่อใหม่
-            </button>
+        <div class="bg-white border border-gray-800 rounded-xl p-3 space-y-2">
+          <div class="text-[11px] font-semibold text-gray-600 flex items-center gap-1.5"><i data-lucide="settings-2" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i> ตั้งค่า / ทดสอบการเชื่อมต่อ Firebase Config</div>
+          <div class="text-[11px] text-gray-500 leading-snug">Firebase ใช้สำหรับแชร์ห้องทำงานร่วมกันเท่านั้น — ย้ายการตั้งค่า Firebase Config ไปไว้ที่เมนู “ตั้งค่าการเชื่อมต่อ” แล้ว</div>
+          <button id="btnOpenConnectionFromCollab" type="button" data-open-connection-settings="1" class="conn-link-btn w-full" onclick="var m=this.closest('[id^=modal]'); if(m&&m.id!=='modalConnectionSettings')m.classList.add('hidden'); document.getElementById('modalConnectionSettings').classList.remove('hidden');">
+            <i data-lucide="settings-2" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i><span>ตั้งค่าการเชื่อมต่อ (Firebase)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9C. CONNECTION SETTINGS MODAL (Google Sheet master DB + Firebase collab) -->
+  <div id="modalConnectionSettings" class="hidden fixed inset-0 z-[70] bg-white/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="connSettingsTitle">
+    <div class="conn-dialog bg-gray-100 border border-gray-700 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden text-gray-700">
+      <div class="conn-head px-4 sm:px-5 py-3.5 border-b border-gray-800 flex items-start justify-between gap-3 bg-white">
+        <div class="min-w-0">
+          <h3 id="connSettingsTitle" class="text-sm font-bold text-sky-400 flex items-center gap-1.5 leading-tight">
+            <i data-lucide="settings-2" class="w-4 h-4 shrink-0" aria-hidden="true"></i><span>ตั้งค่าการเชื่อมต่อ</span>
+          </h3>
+          <p class="text-[11px] text-gray-500 mt-1 leading-snug">รวมการตั้งค่าฐานข้อมูลหลัก (Google Sheet) และการทำงานร่วมกัน (Firebase) ไว้ที่เดียว — ค่าที่บันทึกเก็บไว้ในเบราว์เซอร์นี้</p>
+        </div>
+        <button id="btnCloseConnectionSettings" type="button" class="conn-icon-btn shrink-0 rounded-lg hover:bg-gray-100 text-gray-600" title="ปิด" aria-label="ปิดหน้าต่างตั้งค่าการเชื่อมต่อ" onclick="document.getElementById('modalConnectionSettings').classList.add('hidden')">
+          <i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div id="connectionSettingsBody" class="conn-scroll p-3 sm:p-4 space-y-3 overflow-y-auto text-xs">
+        <details id="connSheetDetails" class="conn-group" open>
+          <summary class="conn-summary">
+            <span class="conn-summary-icon conn-summary-icon-sheet" aria-hidden="true"><i data-lucide="database" class="w-4 h-4"></i></span>
+            <span class="min-w-0 flex-1">
+              <span class="conn-summary-title">ฐานข้อมูลหลัก (Google Sheet)</span>
+              <span class="conn-summary-sub">ซิงก์ฐานข้อมูลสาย/ท่อและอุปกรณ์ ผ่าน Apps Script Web App (7 แท็บ)</span>
+            </span>
+            <i data-lucide="chevron-down" class="conn-chevron w-4 h-4 shrink-0" aria-hidden="true"></i>
+          </summary>
+          <div class="conn-body space-y-2.5">
+            <div class="conn-field">
+              <label for="inputSheetId" class="conn-label">Google Sheet ID</label>
+              <input type="text" id="inputSheetId" value="1h87_ukcu7rUT1_QXmPpDyiXpixIaE5m5foUwb9nTkbU" placeholder="วาง Google Sheet ID หรือลิงก์ Google Sheets" class="conn-input font-mono" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="conn-field">
+              <label for="inputSheetWebAppUrl" class="conn-label">Web App URL (Apps Script)</label>
+              <input type="text" id="inputSheetWebAppUrl" value="https://script.google.com/macros/s/AKfycbzRmT3_RLY_RI2TuoZyvxX6ccIlVOK0Z62fR4SAE9MMnOeQZHjwmF3GFWkmCMLLhtcd/exec" placeholder="https://script.google.com/macros/s/.../exec" class="conn-input font-mono" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="conn-actions">
+              <button id="btnSaveSheetsConfig" type="button" class="conn-btn conn-btn-neutral">บันทึกค่า</button>
+              <button id="btnTestSheets" type="button" class="conn-btn conn-btn-primary">ทดสอบเชื่อมต่อ</button>
+              <button id="btnRefreshSheetsMasterDb" type="button" class="conn-btn conn-btn-neutral">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i><span>รีเฟรชสาย/ท่อ</span>
+              </button>
+              <button id="btnRefreshSheetsRackDb" type="button" class="conn-btn conn-btn-neutral">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></i><span>รีเฟรชราง/ข้อต่อ</span>
+              </button>
+            </div>
+            <div id="sheetsConfigStatus" class="conn-note">ไม่ต้องใช้ OAuth หรือ Google API — ใช้ Apps Script (doGet/doPost) ที่ผูกกับ Google Sheet นี้ หากยังไม่ตั้งค่า ข้อมูลจะเก็บในเครื่องก่อน</div>
+            <div class="conn-note conn-note-info">
+              <b class="font-semibold text-gray-900">วิธีเชื่อมต่อ:</b> ค่าเริ่มต้นคือชีตและ Web App ที่ตั้งใช้งานไว้แล้ว กด “ทดสอบเชื่อมต่อ” เพื่อตรวจสอบ หรือวาง URL <span class="font-mono">/exec</span> ใหม่เมื่อ deploy ใหม่
+            </div>
+          </div>
+        </details>
+        <details id="connFirebaseDetails" class="conn-group" open>
+          <summary class="conn-summary">
+            <span class="conn-summary-icon conn-summary-icon-firebase" aria-hidden="true"><i data-lucide="users" class="w-4 h-4"></i></span>
+            <span class="min-w-0 flex-1">
+              <span class="conn-summary-title">การทำงานร่วมกัน (Firebase)</span>
+              <span class="conn-summary-sub">ใช้สำหรับแชร์ห้องทำงานร่วมกันเท่านั้น ไม่ใช่ฐานข้อมูลหลัก</span>
+            </span>
+            <i data-lucide="chevron-down" class="conn-chevron w-4 h-4 shrink-0" aria-hidden="true"></i>
+          </summary>
+          <div class="conn-body space-y-2.5">
+            <div class="conn-field">
+              <label for="firebaseConfigTextarea" class="conn-label">Firebase Config (JSON)</label>
+              <textarea id="firebaseConfigTextarea" rows="5" class="conn-textarea font-mono" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' spellcheck="false"></textarea>
+            </div>
+            <div class="conn-actions">
+              <button id="btnSaveFirebaseConfig" type="button" class="conn-btn conn-btn-firebase">บันทึกและทดสอบการเชื่อมต่อใหม่</button>
+            </div>
+            <div class="conn-note">Firebase ใช้สำหรับแชร์ห้องทำงานร่วมกัน (room) เท่านั้น — ฐานข้อมูลสาย/ท่อและอุปกรณ์ย้ายไปใช้ Google Sheet ด้านบนแล้ว</div>
           </div>
         </details>
       </div>
@@ -2238,6 +2302,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261221s82"></script>
+  <script type="module" src="script.js?v=20261221s83"></script>
 </body>
 </html>
