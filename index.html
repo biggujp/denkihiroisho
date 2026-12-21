@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261221s80" />
+  <link rel="stylesheet" href="style.css?v=20261221s81" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#FFFFFF" />
 </head>
@@ -113,8 +113,8 @@
       <button id="btnOpenAiAssistant" data-more-item="1" class="px-2.5 py-1 rounded-lg bg-purple-600/90 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1 shadow shrink-0" title="ผู้ช่วย AI ถอดแบบอัจฉริยะ">
         <i data-lucide="sparkles" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden 2xl:inline">ผู้ช่วย AI</span>
       </button>
-      <button id="btnOpenHiroisho" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 shadow shrink-0 whitespace-nowrap">
-        <i data-lucide="clipboard-list" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden lg:inline">拾い書</span>
+      <button id="btnOpenHiroisho" title="ตารางสรุปงานถอดแบบ" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 shadow shrink-0 whitespace-nowrap">
+        <i data-lucide="clipboard-list" class="w-3.5 h-3.5 shrink-0"></i><span class="hidden lg:inline">ตารางถอดแบบ</span>
       </button>
       <!-- Secondary buttons fold into the overflow menu below 1100px so the
            bar can never push its rightmost control off the screen. -->
@@ -1879,6 +1879,9 @@
       <div class="px-4 py-2.5 border-b border-gray-800 bg-white/60 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span class="text-gray-400 text-[11px]">รูปแบบ CSV: <code class="text-sky-300">電線種別,サイズ,管種</code></span>
         <div class="flex items-center gap-2">
+          <button id="btnRefreshSheetsMasterDb" type="button" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
+            <i data-lucide="refresh-cw" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> รีเฟรชจาก Google Sheets
+          </button>
           <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
             <i data-lucide="upload" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Import CSV (สาย/ท่อ)
             <input type="file" id="inputImportWireDbCsv" accept=".csv" class="hidden" />
@@ -1888,6 +1891,20 @@
           </button>
         </div>
       </div>
+      <details id="sheetsConfigDetails" class="px-4 py-2 border-b border-gray-800 bg-white/60 text-[11px] text-gray-700">
+        <summary class="cursor-pointer font-semibold">ตั้งค่า Google Sheet ผ่าน Apps Script Web App (Master DB 7 แท็บ)</summary>
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          <label for="inputSheetId" class="shrink-0">Google Sheet ID</label>
+          <input type="text" id="inputSheetId" placeholder="วาง Google Sheet ID หรือลิงก์ Google Sheets" class="min-w-[160px] flex-1 bg-white border border-gray-400 rounded px-2 py-1 font-mono text-[11px] text-gray-900" />
+        </div>
+        <div class="mt-1.5 flex flex-wrap items-center gap-2">
+          <label for="inputSheetWebAppUrl" class="shrink-0">Web App URL</label>
+          <input type="text" id="inputSheetWebAppUrl" placeholder="https://script.google.com/macros/s/.../exec" class="min-w-[180px] flex-1 bg-white border border-gray-400 rounded px-2 py-1 font-mono text-[11px] text-gray-900" />
+          <button id="btnSaveSheetsConfig" type="button" class="px-2.5 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium border border-gray-300">บันทึก</button>
+          <button id="btnTestSheets" type="button" class="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-medium">ทดสอบเชื่อมต่อ</button>
+        </div>
+        <div id="sheetsConfigStatus" class="mt-1 text-gray-500">ไม่ต้องใช้ OAuth หรือ Google API — ใช้ Apps Script (doGet/doPost) ที่ผูกกับ Google Sheet นี้ หากยังไม่ตั้งค่า ข้อมูลจะเก็บในเครื่องก่อน</div>
+      </details>
       <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 overflow-y-auto text-xs">
         <div class="p-3 rounded-xl bg-white border border-gray-800 space-y-2">
           <div class="font-bold text-gray-700">ชนิดสาย (電線種別)</div>
@@ -2057,13 +2074,17 @@
       <div class="px-5 py-3.5 border-b border-gray-800 flex items-center justify-between bg-white">
         <div>
           <h3 class="text-sm font-bold text-orange-400">ฐานข้อมูลกลางรางเดินสายไฟ (ｹｰﾌﾞﾙﾗｯｸ/ﾚｰｽｳｪｲ = CR/RW) และข้อต่อราง</h3>
-          <p class="text-[11px] text-gray-400">เพิ่ม/แก้ไข/ลบ, Import/Export .csv, แปลงเป็น 半角カタカナ อัตโนมัติ & ซิงค์ Cloud</p>
+          <p class="text-[11px] text-gray-400">เพิ่ม/แก้ไข/ลบ, Import/Export .csv, แปลงเป็น 半角カタカナ อัตโนมัติ & ซิงค์ Google Sheets</p>
+          <div id="masterDbSyncStatusRack" class="master-db-sync-status text-[11px] mt-1 text-gray-500">กำลังตรวจสอบสถานะการซิงก์…</div>
         </div>
         <button id="btnCloseRackMasterDb" class="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <div class="px-4 py-2.5 border-b border-gray-800 bg-white/60 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span class="text-gray-400 text-[11px]">รูปแบบ CSV: <code class="text-orange-300">ﾗｯｸ種別・幅,継手・ﾌｨｯﾃｨﾝｸﾞ</code></span>
         <div class="flex items-center gap-2">
+          <button id="btnRefreshSheetsRackDb" type="button" class="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
+            <i data-lucide="refresh-cw" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> รีเฟรชจาก Google Sheets
+          </button>
           <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium">
             <i data-lucide="upload" class="w-3 h-3 inline-block align-[-2px] mr-1"></i> Import CSV (ราง/ข้อต่อ)
             <input type="file" id="inputImportRackDbCsv" accept=".csv" class="hidden" />
@@ -2217,6 +2238,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261221s80"></script>
+  <script type="module" src="script.js?v=20261221s82"></script>
 </body>
 </html>

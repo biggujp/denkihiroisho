@@ -456,6 +456,7 @@ const state = {
   firebase: { app: null, auth: null, db: null, unsubscribeMaster: null },
   masterDb: JSON.parse(JSON.stringify(DEFAULT_MASTER_DB)),
   drive: { token: null, expiresAt: 0, clientId: "", folderId: "", files: [] },
+  sheets: { spreadsheetId: "", webAppUrl: "", lastPushAt: 0, lastPullAt: 0, status: "idle", statusText: "", refreshPending: false },
   aiState: { busy: false },
   pendingFloorCheck: null,
   pendingScale: null
@@ -934,7 +935,11 @@ async function commitInlineEdit(field, oldValue, rawValue) {
   state.masterDb[field] = current.includes(oldValue)
     ? current.map(v => (v === oldValue ? value : v))
     : (current.some(v => dbKey(v) === dbKey(value)) ? current : [...current, value]);
-  state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && d.k === oldValue));
+  // A rename is an add of the new spelling plus a tombstone for the old one:
+  // Sheets list tabs keep old rows, so the tombstone is what hides them on a
+  // later pull (and stops the old value from reappearing on another device).
+  state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && (d.k === oldValue || d.k === value)));
+  state.masterDb.deletions.push({ f: field, k: oldValue, at: Date.now() });
   let touched = 0;
   if (mode === "all") touched = renameDbValueEverywhere(field, oldValue, value);
   inlineEdit = null;
@@ -960,7 +965,8 @@ function addDbValuesBulk(field, raw) {
   }
   commitMasterDb(true);
   const tail = dup ? ` (ข้ามซ้ำ ${dup})` : "";
-  showToast(added ? `เพิ่ม ${added} รายการ${tail}` : `ไม่มีรายการใหม่ (ซ้ำ ${dup})`, added ? "success" : "warn");
+  if (!added && dup === 1 && list.length === 1) showToast("มีค่านี้อยู่แล้ว", "warn");
+  else showToast(added ? `เพิ่ม ${added} รายการ${tail}` : `ไม่มีรายการใหม่ (ซ้ำ ${dup})`, added ? "success" : "warn");
   return added;
 }
 
@@ -993,10 +999,10 @@ function keepingFallback(field, value) {
 }
 
 function addDbValue(field, value) {
-  const v = value.trim();
+  const v = normalizeDbValue(value);
   if (!v) return false;
   if (!Array.isArray(state.masterDb[field])) state.masterDb[field] = [];
-  if (state.masterDb[field].includes(v)) { showToast("มีค่านี้อยู่แล้ว", "warn"); return false; }
+  if (state.masterDb[field].some(x => dbKey(x) === dbKey(v))) { showToast("มีค่านี้อยู่แล้ว", "warn"); return false; }
   state.masterDb[field].push(v);
   state.masterDb.deletions = (state.masterDb.deletions || []).filter(d => !(d.f === field && d.k === v));
   saveMasterDb();
@@ -1110,7 +1116,7 @@ function saveDbValue(field, inputId) {
   if (editingDb && editingDb.field === field) {
     const old = editingDb.value;
     if (value !== old) {
-      if (state.masterDb[field].includes(value)) { showToast("มีค่านี้อยู่แล้ว", "warn"); return; }
+      if (state.masterDb[field].some(x => x !== old && dbKey(x) === dbKey(value))) { showToast("มีค่านี้อยู่แล้ว", "warn"); return; }
       state.masterDb[field] = state.masterDb[field].map(v => v === old ? value : v);
       state.masterDb.deletions.push({ f: field, k: old, at: Date.now() });
       saveMasterDb();
@@ -11689,7 +11695,6 @@ async function ensureFirebase() {
       if (!auth.currentUser) await authMod.signInAnonymously(auth);
       state.firebase.uid = auth.currentUser?.uid || null;
     } catch (e) { console.warn("Firebase auth unavailable", e); }
-    subscribeMasterDb();
     const badge = $("firebaseConnStatusBadge");
     if (badge) { badge.textContent = "🟢 เชื่อมต่อคลาวด์แล้ว"; badge.className = "font-bold text-emerald-400"; }
     return db;
@@ -11703,79 +11708,421 @@ async function ensureFirebase() {
     return null;
   }
 }
-function masterDocRef() {
-  const fs = state.firebase.fs, db = state.firebase.db;
-  if (!db) return null;
-  return fs.doc(db, "artifacts", APP_ID, "public", "data", "global_master_db", "shared");
-}
+/* ------------------------------------------------------------------ *
+ * 15b. Google Apps Script Web App master DB sync
+ *      (replaces Firestore / Sheets API for the master DB)
+ * ------------------------------------------------------------------ */
+const SHEETS_CONFIG_KEY = "hiroisho_sheets_config";
+// Configuration, not secrets: the Google Sheet ID and the deployed Apps Script
+// Web App URL. Both are saved locally under hiroisho_sheets_config.
+const DEFAULT_SHEETS_CONFIG = { spreadsheetId: "1h87_ukcu7rUT1_QXmPpDyiXpixIaE5m5foUwb9nTkbU", webAppUrl: "" };
+const SHEETS_LIST_FIELDS = ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"];
+const SHEETS_TABS = ["catalog", ...SHEETS_LIST_FIELDS, "deletions"];
+const SHEETS_HEADERS = {
+  catalog: ["id", "category", "fields", "updatedAt"],
+  wireTypes: ["value", "updatedAt"],
+  wireSizes: ["value", "updatedAt"],
+  conduitTypes: ["value", "updatedAt"],
+  rackSpecs: ["value", "updatedAt"],
+  rackFittings: ["value", "updatedAt"],
+  deletions: ["f", "k", "at"]
+};
+const SHEETS_PUSH_DEBOUNCE_MS = 900;
+const APPS_SCRIPT_TIMEOUT_MS = 20000;
 let masterPushTimer = null;
-function scheduleMasterDbPush() {
-  if (!state.firebase.db) return;
-  clearTimeout(masterPushTimer);
-  masterPushTimer = setTimeout(pushMasterDb, 900);
+let masterSyncChain = Promise.resolve();
+
+function sanitizeSheetId(raw) {
+  const s = String(raw == null ? "" : raw).trim();
+  if (!s) return "";
+  const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  return m ? m[1] : s;
 }
-async function pushMasterDb() {
-  const ref = masterDocRef();
-  if (!ref) return;
-  const fs = state.firebase.fs;
-  try {
-    const payload = {
-      catalog: state.masterDb.catalog,
-      wireTypes: state.masterDb.wireTypes,
-      wireSizes: state.masterDb.wireSizes,
-      conduitTypes: state.masterDb.conduitTypes,
-      rackSpecs: state.masterDb.rackSpecs,
-      rackFittings: state.masterDb.rackFittings,
-      deletions: state.masterDb.deletions || [],
-      updatedAt: Date.now()
-    };
-    state.masterDb.updatedAt = payload.updatedAt;
-    await fs.setDoc(ref, payload, { merge: true });
-    state.masterDb.lastSyncedAt = payload.updatedAt;
-    writeJSON("hiroisho_master_db", state.masterDb);
-    const st = $("masterDbSyncStatus");
-    if (st) { st.textContent = `✔ ซิงก์ล่าสุด ${new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`; st.className = "text-[11px] mt-1 text-emerald-300"; }
-  } catch (e) {
-    console.warn("master db push failed", e);
-    const st = $("masterDbSyncStatus");
-    if (st) { st.textContent = `⚠ ซิงก์ไม่สำเร็จ (${e?.code || e?.message || "offline"}) — ข้อมูลยังอยู่ในเครื่อง`; st.className = "text-[11px] mt-1 text-rose-300"; }
+function sanitizeWebAppUrl(raw) {
+  return String(raw == null ? "" : raw).trim();
+}
+function loadSheetsConfig() {
+  let cfg = null;
+  try { cfg = JSON.parse(localStorage.getItem(SHEETS_CONFIG_KEY) || "null"); } catch (_) {}
+  const sid = sanitizeSheetId(cfg && cfg.spreadsheetId) || DEFAULT_SHEETS_CONFIG.spreadsheetId;
+  const url = sanitizeWebAppUrl(cfg && cfg.webAppUrl) || DEFAULT_SHEETS_CONFIG.webAppUrl;
+  state.sheets.spreadsheetId = sid;
+  state.sheets.webAppUrl = url;
+  const inp = $("inputSheetId");
+  if (inp && !inp.value) inp.value = sid;
+  const urlInp = $("inputSheetWebAppUrl");
+  if (urlInp && !urlInp.value) urlInp.value = url;
+  const st = $("sheetsConfigStatus");
+  if (st && url) st.textContent = "ตั้งค่า Apps Script Web App แล้ว — กดทดสอบเชื่อมต่อหรือรีเฟรชฐานข้อมูลได้";
+}
+function saveSheetsConfigFromUI() {
+  const sid = sanitizeSheetId($("inputSheetId")?.value || "");
+  const url = sanitizeWebAppUrl($("inputSheetWebAppUrl")?.value || "");
+  if (!sid) { showToast("กรุณากรอก Google Sheet ID", "warn"); return; }
+  if (!url || !/^https?:\/\//i.test(url)) { showToast("กรุณากรอก Apps Script Web App URL (ขึ้นต้นด้วย https://)", "warn"); return; }
+  state.sheets.spreadsheetId = sid;
+  state.sheets.webAppUrl = url;
+  try { localStorage.setItem(SHEETS_CONFIG_KEY, JSON.stringify({ spreadsheetId: sid, webAppUrl: url })); } catch (_) {}
+  if ($("inputSheetId")) $("inputSheetId").value = sid;
+  if ($("inputSheetWebAppUrl")) $("inputSheetWebAppUrl").value = url;
+  showToast("บันทึกการตั้งค่า Google Apps Script แล้ว", "success");
+  if (sheetsReady()) {
+    pullMasterDb({ reason: "config" }).then(() => pushMasterDb()).catch(() => {});
+  } else {
+    updateMasterDbSyncStatus();
   }
 }
-function subscribeMasterDb() {
-  const ref = masterDocRef();
-  if (!ref) return;
-  const fs = state.firebase.fs;
-  if (state.firebase.unsubscribeMaster) state.firebase.unsubscribeMaster();
-  state.firebase.unsubscribeMaster = fs.onSnapshot(ref, snap => {
-    if (!snap.exists()) { scheduleMasterDbPush(); return; }
-    const remote = snap.data();
-    const deletions = mergeDeletions(state.masterDb.deletions, remote.deletions);
-    const catalogMap = new Map();
-    for (const c of [...(remote.catalog || []), ...state.masterDb.catalog]) {
-      if (!c?.id) continue;
-      const prev = catalogMap.get(c.id);
-      if (!prev || (c.updatedAt || 0) > (prev.updatedAt || 0)) catalogMap.set(c.id, c);
-    }
-    const catalog = [...catalogMap.values()].filter(c => {
-      const del = latestDeletion(deletions, "catalog", c.id);
-      return !(del && del > (c.updatedAt || 0));
-    });
-    const mergeList = (field) => {
-      const set = new Set([...(state.masterDb[field] || []), ...(remote[field] || [])]);
-      return [...set].filter(v => !latestDeletion(deletions, field, v));
-    };
-    state.masterDb.catalog = catalog;
-    for (const f of ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"]) state.masterDb[f] = mergeList(f);
-    state.masterDb.deletions = deletions;
-    if (!state.masterDb.rackSpecs.includes("ﾚｰｽｳｪｲ")) state.masterDb.rackSpecs.push("ﾚｰｽｳｪｲ");
-    writeJSON("hiroisho_master_db", state.masterDb);
-    refreshMasterDbUI();
-    const st = $("masterDbSyncStatus");
-    if (st && !st.textContent.includes("ซิงก์ไม่สำเร็จ")) {
-      st.textContent = "✔ ข้อมูลตรงกับคลาวด์"; st.className = "text-[11px] mt-1 text-emerald-300";
-    }
-  }, err => console.warn("master db listener", err));
+function sheetsReady() {
+  return !!(state.sheets.webAppUrl && state.sheets.spreadsheetId);
 }
+function setMasterDbSyncStatus(kind, text) {
+  state.sheets.status = kind;
+  state.sheets.statusText = text;
+  const cls = kind === "ok" ? "text-emerald-700" : kind === "error" ? "text-rose-700" : kind === "warn" ? "text-amber-700" : "text-gray-500";
+  for (const id of ["masterDbSyncStatus", "masterDbSyncStatusRack"]) {
+    const st = $(id);
+    if (!st) continue;
+    st.textContent = text;
+    st.dataset.syncState = kind;
+    st.className = "master-db-sync-status text-[11px] mt-1 " + cls;
+  }
+}
+function updateMasterDbSyncStatus() {
+  if (!state.sheets.spreadsheetId) return setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Google Sheet ID — ข้อมูลยังอยู่ในเครื่อง");
+  if (!state.sheets.webAppUrl) return setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Apps Script Web App URL — ข้อมูลยังอยู่ในเครื่อง");
+  return setMasterDbSyncStatus("idle", "พร้อมซิงก์ Google Sheet");
+}
+// JSONP read: Apps Script doGet returns <callback>(<json>); this works without
+// OAuth, API keys or CORS preflight.
+function appsScriptGet(params, timeoutMs = APPS_SCRIPT_TIMEOUT_MS) {
+  return new Promise((resolve, reject) => {
+    if (!state.sheets.webAppUrl) {
+      const err = new Error("ยังไม่ได้ตั้งค่า Apps Script Web App URL");
+      err.code = "APPS_NO_CONFIG";
+      reject(err);
+      return;
+    }
+    const cb = "__hiroishoSheetsCb_" + Date.now() + "_" + Math.floor(Math.random() * 1e6);
+    const qs = new URLSearchParams({ ...params, callback: cb, _: String(Date.now()) });
+    const url = state.sheets.webAppUrl + (state.sheets.webAppUrl.includes("?") ? "&" : "?") + qs.toString();
+    const script = document.createElement("script");
+    let done = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      try { delete window[cb]; } catch (_) { window[cb] = undefined; }
+      script.onload = null;
+      script.onerror = null;
+      script.remove();
+    };
+    const finish = (fn, value) => { if (done) return; done = true; cleanup(); fn(value); };
+    const timer = setTimeout(() => {
+      const err = new Error("Apps Script Web App ไม่ตอบสนอง");
+      err.code = "APPS_TIMEOUT";
+      finish(reject, err);
+    }, timeoutMs);
+    window[cb] = (data) => {
+      if (data && data.ok) finish(resolve, data);
+      else {
+        const err = new Error((data && data.error) || "Apps Script Web App ตอบกลับไม่สำเร็จ");
+        err.code = "APPS_ERROR";
+        err.payload = data;
+        finish(reject, err);
+      }
+    };
+    script.onerror = () => {
+      const err = new Error("เชื่อมต่อ Apps Script Web App ไม่ได้");
+      err.code = "APPS_OFFLINE";
+      finish(reject, err);
+    };
+    script.async = true;
+    script.src = url;
+    document.head.appendChild(script);
+  });
+}
+// Plain text/plain POST avoids a CORS preflight. If the deployment blocks CORS
+// on the response, fall back to no-cors; the server-side merge is idempotent,
+// so a retry can never create duplicate rows.
+async function appsScriptPost(payload, timeoutMs = APPS_SCRIPT_TIMEOUT_MS) {
+  if (!state.sheets.webAppUrl) {
+    const err = new Error("ยังไม่ได้ตั้งค่า Apps Script Web App URL");
+    err.code = "APPS_NO_CONFIG";
+    throw err;
+  }
+  const ctrl = new AbortController();
+  const killer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const body = JSON.stringify(payload);
+  try {
+    let res;
+    try {
+      res = await fetch(state.sheets.webAppUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body,
+        redirect: "follow",
+        signal: ctrl.signal
+      });
+    } catch (netErr) {
+      if (ctrl.signal.aborted) {
+        const err = new Error("Apps Script Web App ไม่ตอบสนอง");
+        err.code = "APPS_TIMEOUT";
+        throw err;
+      }
+      // Last resort for a deployment that does not expose CORS headers.
+      const res2 = await fetch(state.sheets.webAppUrl, { method: "POST", mode: "no-cors", body, signal: ctrl.signal });
+      if (res2 && (res2.type === "opaque" || res2.ok)) return { ok: true, opaque: true };
+      throw netErr;
+    }
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch (_) {}
+    if (!res.ok) {
+      const err = new Error("Apps Script Web App HTTP " + res.status);
+      err.code = "APPS_HTTP";
+      throw err;
+    }
+    if (json == null) { const err = new Error("Apps Script Web App ตอบกลับไม่ใช่ JSON"); err.code = "APPS_BAD_RESPONSE"; throw err; }
+    if (json.ok === false) { const err = new Error(json.error || "Apps Script Web App ตอบกลับไม่สำเร็จ"); err.code = "APPS_ERROR"; throw err; }
+    return json;
+  } finally {
+    clearTimeout(killer);
+  }
+}
+function parseCatalogRows(values) {
+  const rows = [];
+  let hasHeader = false;
+  (values || []).forEach((r, i) => {
+    const cells = Array.isArray(r) ? r : [];
+    const c0 = String(cells[0] ?? "").trim();
+    if (i === 0 && c0.toLowerCase() === "id" && String(cells[1] ?? "").trim().toLowerCase() === "category") { hasHeader = true; return; }
+    if (!c0) return;
+    let extra = {};
+    const rawFields = cells[2];
+    if (rawFields != null && String(rawFields).trim() !== "") {
+      try {
+        const p = typeof rawFields === "object" ? rawFields : JSON.parse(String(rawFields));
+        if (p && typeof p === "object" && !Array.isArray(p)) extra = p;
+      } catch (_) {}
+    }
+    const rawAt = Number(cells[3]);
+    const at = Number.isFinite(rawAt) ? rawAt : 0;
+    rows.push({
+      rowNumber: i + 1,
+      id: c0,
+      category: String(cells[1] ?? ""),
+      fields: extra,
+      updatedAt: at,
+      entry: { id: c0, category: String(cells[1] ?? ""), ...extra, updatedAt: at }
+    });
+  });
+  return { hasHeader, rows };
+}
+function parseListRows(tab, values) {
+  const rows = [];
+  let hasHeader = false;
+  (values || []).forEach((r, i) => {
+    const cells = Array.isArray(r) ? r : [];
+    const val = String(cells[0] ?? "").trim();
+    if (i === 0 && val.toLowerCase() === "value" && String(cells[1] ?? "").trim().toLowerCase() === "updatedat") { hasHeader = true; return; }
+    if (!val) return;
+    const rawAt = Number(cells[1]);
+    rows.push({
+      rowNumber: i + 1,
+      value: val,
+      key: dbKey(val),
+      updatedAt: Number.isFinite(rawAt) ? rawAt : 0
+    });
+  });
+  return { hasHeader, rows };
+}
+function parseDeletionsRows(values) {
+  const rows = [];
+  let hasHeader = false;
+  (values || []).forEach((r, i) => {
+    const cells = Array.isArray(r) ? r : [];
+    const f = String(cells[0] ?? "").trim();
+    const k = String(cells[1] ?? "").trim();
+    if (i === 0 && f.toLowerCase() === "f" && k.toLowerCase() === "k") { hasHeader = true; return; }
+    if (!f || !k) return;
+    const rawAt = Number(cells[2]);
+    const at = Number.isFinite(rawAt) ? rawAt : 0;
+    rows.push({ rowNumber: i + 1, f, k, at, tombstone: { f, k, at } });
+  });
+  return { hasHeader, rows };
+}
+function dedupeListRows(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    const k = r.key || dbKey(r.value);
+    const prev = map.get(k);
+    if (!prev || (r.updatedAt || 0) > (prev.updatedAt || 0)) map.set(k, r);
+  }
+  return [...map.values()];
+}
+function dedupeCatalogRows(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    const prev = map.get(r.id);
+    if (!prev || (r.updatedAt || 0) > (prev.updatedAt || 0)) map.set(r.id, r);
+  }
+  return [...map.values()];
+}
+function appsScriptPushTab(tab) {
+  let data;
+  if (tab === "catalog") data = state.masterDb.catalog || [];
+  else if (tab === "deletions") data = mergeDeletions(state.masterDb.deletions || [], []);
+  else data = state.masterDb[tab] || [];
+  return appsScriptPost({ action: "push", sheetId: state.sheets.spreadsheetId, tab, data });
+}
+async function doPushMasterDb() {
+  if (!state.sheets.spreadsheetId) { setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Google Sheet ID — ข้อมูลยังอยู่ในเครื่อง"); return false; }
+  if (!state.sheets.webAppUrl) { setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Apps Script Web App URL — ข้อมูลยังอยู่ในเครื่อง"); return false; }
+  try {
+    setMasterDbSyncStatus("syncing", "กำลังซิงก์ Google Sheet…");
+    // Sequential, one tab at a time: never post the seven tabs in parallel.
+    for (const tab of SHEETS_TABS) await appsScriptPushTab(tab);
+    const now = Date.now();
+    state.masterDb.lastSyncedAt = now;
+    state.masterDb.updatedAt = now;
+    state.sheets.lastPushAt = now;
+    writeJSON("hiroisho_master_db", state.masterDb);
+    setMasterDbSyncStatus("ok", `✔ ซิงก์ Google Sheet ล่าสุด ${new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`);
+    return true;
+  } catch (e) {
+    console.warn("master db apps script push failed", e);
+    if (e?.code === "APPS_NO_CONFIG") setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Apps Script Web App URL — ข้อมูลยังอยู่ในเครื่อง");
+    else if (e?.code === "APPS_TIMEOUT" || e?.code === "APPS_OFFLINE") setMasterDbSyncStatus("error", "เชื่อมต่อ Apps Script ไม่ได้ — ข้อมูลยังอยู่ในเครื่อง");
+    else setMasterDbSyncStatus("error", "ซิงก์ Google Sheet ไม่สำเร็จ — ข้อมูลยังอยู่ในเครื่อง");
+    return false;
+  }
+}
+function pushMasterDb() {
+  const p = masterSyncChain.then(() => doPushMasterDb(), () => doPushMasterDb());
+  masterSyncChain = p.catch(() => false);
+  return p;
+}
+function scheduleMasterDbPush() {
+  clearTimeout(masterPushTimer);
+  masterPushTimer = setTimeout(() => { masterPushTimer = null; pushMasterDb().catch(() => {}); }, SHEETS_PUSH_DEBOUNCE_MS);
+}
+function scheduleSheetsPush() { return scheduleMasterDbPush(); }
+function isEditingMasterDbInput() {
+  if (typeof inlineEdit !== "undefined" && inlineEdit) return true;
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable === true;
+}
+function applyRemoteMasterDb(remote) {
+  const deletions = mergeDeletions(state.masterDb.deletions, remote.deletions);
+  const catalogMap = new Map();
+  for (const c of [...(remote.catalog || []), ...state.masterDb.catalog]) {
+    if (!c?.id) continue;
+    const prev = catalogMap.get(c.id);
+    if (!prev || (c.updatedAt || 0) > (prev.updatedAt || 0)) catalogMap.set(c.id, c);
+  }
+  const catalog = [...catalogMap.values()].filter(c => {
+    const del = latestDeletion(deletions, "catalog", c.id);
+    return !(del && del > (c.updatedAt || 0));
+  });
+  const mergeList = (field) => {
+    const local = state.masterDb[field] || [];
+    const localKeys = new Set(local.map(v => dbKey(v)));
+    // Normalized keys stop a differently-cased/width spelling of the same
+    // value from sneaking in beside the local one.
+    const fresh = (remote[field] || []).filter(v => !localKeys.has(dbKey(v)));
+    const set = new Set([...local, ...fresh]);
+    return [...set].filter(v => !latestDeletion(deletions, field, v));
+  };
+  state.masterDb.catalog = catalog;
+  for (const f of SHEETS_LIST_FIELDS) state.masterDb[f] = mergeList(f);
+  state.masterDb.deletions = deletions;
+  if (!state.masterDb.rackSpecs.includes("ﾚｰｽｳｪｲ")) state.masterDb.rackSpecs.push("ﾚｰｽｳｪｲ");
+  return state.masterDb;
+}
+async function doPullMasterDb(opts = {}) {
+  if (!state.sheets.spreadsheetId) {
+    if (!opts.silent) setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Google Sheet ID — ข้อมูลยังอยู่ในเครื่อง");
+    return false;
+  }
+  if (!state.sheets.webAppUrl) {
+    if (!opts.silent) setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Apps Script Web App URL — ข้อมูลยังอยู่ในเครื่อง");
+    return false;
+  }
+  try {
+    setMasterDbSyncStatus("syncing", "กำลังดึงข้อมูลจาก Google Sheet…");
+    const resp = await appsScriptGet({ action: "pull", sheetId: state.sheets.spreadsheetId });
+    const tabs = resp.tabs || {};
+    const remote = { catalog: [], wireTypes: [], wireSizes: [], conduitTypes: [], rackSpecs: [], rackFittings: [], deletions: [] };
+    for (const tab of SHEETS_TABS) {
+      const values = Array.isArray(tabs[tab]) ? tabs[tab] : [];
+      if (tab === "catalog") remote.catalog = dedupeCatalogRows(parseCatalogRows(values).rows).map(r => r.entry);
+      else if (tab === "deletions") remote.deletions = mergeDeletions(parseDeletionsRows(values).rows.map(r => r.tombstone), []);
+      else remote[tab] = dedupeListRows(parseListRows(tab, values).rows).map(r => r.value);
+    }
+    applyRemoteMasterDb(remote);
+    const now = Date.now();
+    state.masterDb.lastSyncedAt = now;
+    state.sheets.lastPullAt = now;
+    writeJSON("hiroisho_master_db", state.masterDb);
+    if (isEditingMasterDbInput()) state.sheets.refreshPending = true;
+    else refreshMasterDbUI();
+    setMasterDbSyncStatus("ok", "✔ ข้อมูลตรงกับ Google Sheet");
+    return true;
+  } catch (e) {
+    console.warn("master db apps script pull failed", e);
+    if (e?.code === "APPS_NO_CONFIG") setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Apps Script Web App URL — ข้อมูลยังอยู่ในเครื่อง");
+    else if (e?.code === "APPS_TIMEOUT" || e?.code === "APPS_OFFLINE") setMasterDbSyncStatus("error", "เชื่อมต่อ Apps Script ไม่ได้ — ข้อมูลยังอยู่ในเครื่อง");
+    else setMasterDbSyncStatus("error", "ดึงข้อมูล Google Sheet ไม่สำเร็จ — ข้อมูลยังอยู่ในเครื่อง");
+    return false;
+  }
+}
+function pullMasterDb(opts = {}) {
+  const p = masterSyncChain.then(() => doPullMasterDb(opts), () => doPullMasterDb(opts));
+  masterSyncChain = p.catch(() => false);
+  return p;
+}
+async function testSheetsConnection() {
+  if (!state.sheets.spreadsheetId) { showToast("กรุณากรอก Google Sheet ID ก่อน", "warn"); return false; }
+  if (!state.sheets.webAppUrl) {
+    const msg = "กรุณากรอก Apps Script Web App URL ก่อน";
+    if ($("sheetsConfigStatus")) $("sheetsConfigStatus").textContent = msg;
+    setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Apps Script Web App URL — ข้อมูลยังอยู่ในเครื่อง");
+    showToast(msg, "warn");
+    return false;
+  }
+  try {
+    const meta = await appsScriptGet({ action: "ping", sheetId: state.sheets.spreadsheetId });
+    const have = new Set(meta.tabs || []);
+    const ok = SHEETS_TABS.every(t => have.has(t));
+    const text = `เชื่อมต่อ "${meta.title || state.sheets.spreadsheetId}" สำเร็จ (${SHEETS_TABS.length} แท็บ${ok ? "ครบ" : "ไม่ครบ"})`;
+    if ($("sheetsConfigStatus")) $("sheetsConfigStatus").textContent = text;
+    setMasterDbSyncStatus(ok ? "ok" : "warn", (ok ? "✔ " : "⚠ ") + text);
+    showToast(text, ok ? "success" : "warn");
+    return ok;
+  } catch (e) {
+    const text = "ทดสอบ Apps Script ไม่สำเร็จ: " + (e?.message || "offline");
+    if ($("sheetsConfigStatus")) $("sheetsConfigStatus").textContent = text;
+    setMasterDbSyncStatus("error", "เชื่อมต่อ Apps Script ไม่ได้ — ข้อมูลยังอยู่ในเครื่อง");
+    showToast(text, "error");
+    return false;
+  }
+}
+function refreshMasterDbFromSheets() {
+  if (!sheetsReady()) {
+    showToast("กรุณาตั้งค่า Google Sheet ID และ Apps Script Web App URL ก่อน", "warn");
+    updateMasterDbSyncStatus();
+    return Promise.resolve(false);
+  }
+  return pullMasterDb({ reason: "manual" }).then(ok => {
+    if (ok) showToast("รีเฟรชฐานข้อมูลจาก Google Sheet แล้ว", "success");
+    return ok;
+  });
+}
+function ensureSheetsMasterDbModal() {
+  if (sheetsReady()) pullMasterDb({ reason: "open", silent: true }).catch(() => {});
+  else updateMasterDbSyncStatus();
+}
+
 function mergeDeletions(a, b) {
   const map = new Map();
   for (const d of [...(a || []), ...(b || [])]) {
@@ -13523,6 +13870,7 @@ function bindUI() {
     refreshCatalogSelects();
     renderMasterCatalogTable();
     openModal("modalMasterCatalog");
+    ensureSheetsMasterDbModal();
   });
   $("selectCatalogCategoryFilter")?.addEventListener("change", refreshCatalogSelects);
   $("inputCountPerClick")?.addEventListener("change", (e) => { state.countPerClick = clamp(Number(e.target.value) || 1, 1, 999); });
@@ -13590,7 +13938,17 @@ function bindUI() {
   for (const id of ["editSelBuilding", "editSelFloor", "editSelZone", "editSelSystem"]) $(id)?.addEventListener("change", updateSelectedArea);
 
   // wire panel
-  $("btnOpenWireMasterDb")?.addEventListener("click", () => { refreshMasterDbUI(); openModal("modalWireMasterDb"); ensureFirebase(); });
+  $("btnOpenWireMasterDb")?.addEventListener("click", () => { refreshMasterDbUI(); openModal("modalWireMasterDb"); ensureSheetsMasterDbModal(); });
+  $("btnSaveSheetsConfig")?.addEventListener("click", saveSheetsConfigFromUI);
+  $("btnTestSheets")?.addEventListener("click", testSheetsConnection);
+  $("btnRefreshSheetsMasterDb")?.addEventListener("click", refreshMasterDbFromSheets);
+  $("btnRefreshSheetsRackDb")?.addEventListener("click", refreshMasterDbFromSheets);
+  document.addEventListener("focusout", () => {
+    if (state.sheets.refreshPending && !isEditingMasterDbInput()) {
+      state.sheets.refreshPending = false;
+      refreshMasterDbUI();
+    }
+  });
   for (const id of ["selectWireType", "selectWireSize", "selectConduitType", "selectWiringMethod", "selectConduitMethod", "selectWireSideType", "inputWireCircuitName", "inputWireCount", "inputConduitCount"]) {
     $(id)?.addEventListener("change", invalidateWirePreset);
     $(id)?.addEventListener("input", invalidateWirePreset);
@@ -13606,7 +13964,7 @@ function bindUI() {
   });
 
   // rack panel
-  $("btnOpenRackMasterDb")?.addEventListener("click", () => { refreshMasterDbUI(); openModal("modalRackMasterDb"); ensureFirebase(); });
+  $("btnOpenRackMasterDb")?.addEventListener("click", () => { refreshMasterDbUI(); openModal("modalRackMasterDb"); ensureSheetsMasterDbModal(); });
   $("btnRackModeHoriz")?.addEventListener("click", () => setRackMode("horizontal"));
   $("btnRackModeVert")?.addEventListener("click", () => setRackMode("vertical"));
 
@@ -14151,6 +14509,8 @@ async function boot() {
   state.checkedItemIds = new Set();
   loadAiSettings();
   loadDriveConfig();
+  loadSheetsConfig();
+  updateMasterDbSyncStatus();
   // Cloud auto-save keeps running while connected to Google Drive (independent of room host).
   setInterval(() => { if ($("chkGDriveAutoSave")?.checked && driveReady()) saveToDrive(true); }, 180000);
   document.addEventListener("visibilitychange", () => {
@@ -14172,6 +14532,9 @@ async function boot() {
   setTool("select");
   renderFavorites();
   refreshMasterDbUI();
+  // Pull on boot only when an OAuth token is already available. Opening the app
+  // never forces a Google login; localStorage remains fully usable offline.
+  if (sheetsReady()) pullMasterDb({ reason: "boot", silent: true }).catch(() => {});
   refreshProjectUI();
   setRackMode(state.rackMode);
   updateConduitVisibility();
@@ -14258,10 +14621,21 @@ async function boot() {
             hasConduit: specMethodHasConduit, extras: renderSpecExtras },
     // US-52: master DB editing, exposed for acceptance runs.
     master: { normalize: normalizeDbValue, toHalf: toHalfWidth, split: splitDbBulk,
-              bulkAdd: addDbValuesBulk, inline: startInlineEdit, commitInline: commitInlineEdit,
+              add: addDbValue, bulkAdd: addDbValuesBulk, inline: startInlineEdit, commitInline: commitInlineEdit,
               used: itemsUsingDbValue, renameAll: renameDbValueEverywhere,
               delSafe: deleteDbValueSafe, lists: () => masterDbSnapshot(),
-              rows: renderDbLists, rebuild: refreshMasterDbUI, list: (f) => [...(state.masterDb[f]||[])] },
+              rows: renderDbLists, rebuild: refreshMasterDbUI, list: (f) => [...(state.masterDb[f]||[])],
+              sheets: { tabs: SHEETS_TABS, listFields: SHEETS_LIST_FIELDS, headers: SHEETS_HEADERS,
+                        push: pushMasterDb, pull: pullMasterDb, schedule: scheduleMasterDbPush,
+                        test: testSheetsConnection, saveConfig: saveSheetsConfigFromUI,
+                        config: () => ({ ...state.sheets }), status: () => state.sheets.statusText,
+                        setConfig: (webAppUrl, spreadsheetId) => {
+                          state.sheets.webAppUrl = sanitizeWebAppUrl(webAppUrl);
+                          if (spreadsheetId) state.sheets.spreadsheetId = sanitizeSheetId(spreadsheetId);
+                        },
+                        clearConfig: () => { state.sheets.webAppUrl = ""; },
+                        applyRemote: applyRemoteMasterDb, parseList: parseListRows, parseCatalog: parseCatalogRows,
+                        parseDeletions: parseDeletionsRows, dbKey } },
     hub: { items: hubPanelItems, place: placeHub, snap: snapToHub, hit: hubHitTest,
            at: hubAtPoint, boundary: hubBoundaryOf, contains: hubContainsPoint,
            wiresAt: wiresAtHub, count: hubWireCount, draw: drawRiserHub,
