@@ -276,7 +276,7 @@ function normalizeCountShape(shape) {
 // US-71: riser (vertical-point) shapes. The requested set is rect (▬ สี่เหลี่ยมผืนผ้า),
 // square (■ สี่เหลี่ยมด้านเท่า) and the two arrows (▲ ลูกศรขึ้น / ▼ ลูกศรลง).
 // "circle" stays the default so existing risers keep rendering as before.
-const RISER_SHAPES = new Set(["circle", "rect", "square", "up", "down"]);
+const RISER_SHAPES = new Set(["circle", "rect", "square", "up", "down", "cross"]);
 function normalizeRiserShape(shape) {
   return RISER_SHAPES.has(shape) ? shape : "circle";
 }
@@ -8185,12 +8185,13 @@ function finishThenRiser(dir) {
   state.riserDir = dir === "↓" ? "↓" : "↑";
   state.riserMeters = clamp(Number($("quickVerticalPresetInput")?.value) || 3, 0.1, 999);
   saveRiserMemo(state.riserMeters);
-  if (end) placeRiser({ x: end.x, y: end.y });
+  if (end) state.mouse = { x: end.x, y: end.y };
+  else state.mouse = null;
   setTool("riser");
   // setTool hides the floating bar; the vertical panel is the follow-up UI.
   syncRiserUI();
   showToast(end
-    ? `จบแนวราบ + วางแนวดิ่ง${state.riserDir === "↓" ? "ลง" : "ขึ้น"} ${formatMeters(state.riserMeters)}m ที่ปลายเส้น`
+    ? `จบแนวราบ + วางแนวดิ่ง${state.riserDir === "↓" ? "ลง" : "ขึ้น"} — ตั้งระยะแนวดิ่ง แล้วกด บันทึกแนวดิ่ง`
     : `โหมดแนวดิ่ง${state.riserDir === "↓" ? "ลง" : "ขึ้น"} — แตะบนแบบเพื่อวางจุด`);
 }
 
