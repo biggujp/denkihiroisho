@@ -2684,30 +2684,10 @@ function polyMeters(points) {
   for (let i = 1; i < points.length; i++) m += segMeters(points[i - 1], points[i]);
   return m;
 }
-function detectRackMode(points) {
-  // A rack run counts metres along the axis with the greater total
-  // displacement; use it unless the user picked the other direction.
-  let totalDx = 0;
-  let totalDy = 0;
-  for (let i = 1; i < points.length; i++) {
-    totalDx += Math.abs(points[i].x - points[i - 1].x) * state.baseW;
-    totalDy += Math.abs(points[i].y - points[i - 1].y) * state.baseH;
-  }
-  return totalDy > totalDx ? "vertical" : "horizontal";
-}
 function rackMeters(points, mode) {
-  // Auto-detect the run direction when no explicit vertical mode was chosen:
-  // use the axis with the greater total displacement.
-  if (!mode || mode === "horizontal") mode = detectRackMode(points);
-  let m = 0;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1], b = points[i];
-    const dx = Math.abs(b.x - a.x) * state.baseW;
-    const dy = Math.abs(b.y - a.y) * state.baseH;
-    const px = mode === "vertical" ? dy : dx;
-    m += px * MM_PER_PT / 1000 * pageScale();
-  }
-  return m;
+  // The rack distance is the total length of the dragged line,
+  // the same as a wire (เส้นแนวราบ) measured with polyMeters.
+  return polyMeters(points);
 }
 function toBase(x, y) {
   return { x: x * state.baseW, y: y * state.baseH };
@@ -6982,7 +6962,7 @@ function finishDraft() {
     const count = clamp(Number($("inputRackCount")?.value) || 1, 1, 99);
     const fitting = $("selectRackFitting")?.value || "";
     const fittingQty = clamp(Number($("inputRackFittingQty")?.value) || 0, 0, 99);
-    const mode = state.rackMode === "vertical" ? "vertical" : detectRackMode(d.points);
+    const mode = state.rackMode || "horizontal";
     state.project.items.push({
       id: uid("rack"),
       type: "rack",
