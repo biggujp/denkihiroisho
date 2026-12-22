@@ -665,9 +665,9 @@
                     <div id="selectedMarkerSizeEditor" class="hidden pt-1.5 border-t border-amber-500/25 space-y-1">
                       <div class="flex items-center justify-between gap-2">
                         <span class="text-[10px] font-bold text-amber-200">ขนาดของจุดนี้:</span>
-                        <span id="selectedMarkerSizeValue" class="text-[10px] font-mono text-amber-300">9px</span>
+                        <span id="selectedMarkerSizeValue" class="text-[10px] font-mono text-amber-300">1px</span>
                       </div>
-                      <input type="range" id="inputSelectedMarkerSize" min="1" max="40" step="0.5" value="9" class="w-full accent-amber-400" />
+                      <input type="range" id="inputSelectedMarkerSize" min="1" max="40" step="0.5" value="1" class="w-full accent-amber-400" />
                     </div>
                     <div id="itemSpecEditor" class="hidden pt-1.5 border-t border-sky-500/25 space-y-1.5">
                       <div class="text-[10px] font-bold text-sky-300">แก้ไขสเปกของเส้นนี้ (ไม่กระทบเส้นอื่น):</div>
@@ -1307,9 +1307,18 @@
                           <option value="1.0">1.0 (หนามาก)</option>
                         </select>
                       </label>
-                      <label class="block text-[10px] text-gray-400">ขนาดจุดนับ/จุดสายไฟ
-                        <input type="range" id="inputMarkerSize" min="1" max="40" step="0.5" value="9" class="w-full accent-amber-500" />
-                      </label>
+                      <div class="col-span-2 space-y-1 rounded-lg border border-gray-300 p-1.5">
+                        <div class="text-[10px] text-gray-400">ขนาดจุดเริ่มต้น (ค่าเริ่มต้นเล็กสุด 1px · จำค่าล่าสุดแยกตามชนิด)</div>
+                        <label class="block text-[10px] text-gray-600">จุดนับอุปกรณ์ <span id="markerSizeCountValue" class="float-right font-mono text-amber-600">1px</span>
+                          <input type="range" id="inputMarkerSize" min="1" max="40" step="0.5" value="1" class="w-full accent-amber-500" />
+                        </label>
+                        <label class="block text-[10px] text-gray-600">จุดแนวดิ่งสาย <span id="markerSizeRiserValue" class="float-right font-mono text-sky-600">1px</span>
+                          <input type="range" id="inputRiserMarkerSize" min="1" max="40" step="0.5" value="1" class="w-full accent-sky-500" />
+                        </label>
+                        <label class="block text-[10px] text-gray-600">จุดแนวดิ่งราง <span id="markerSizeRackRiserValue" class="float-right font-mono text-orange-600">1px</span>
+                          <input type="range" id="inputRackRiserMarkerSize" min="1" max="40" step="0.5" value="1" class="w-full accent-orange-500" />
+                        </label>
+                      </div>
                       <label class="block text-[10px] text-gray-400">ขนาดแท็ก
                         <input type="range" id="inputTagSize" min="4" max="48" step="0.5" value="10" class="w-full accent-rose-500" />
                       </label>
@@ -2293,6 +2302,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261222s102"></script>
+  <script type="module" src="script.js?v=20261222s103"></script>
 </body>
 </html>

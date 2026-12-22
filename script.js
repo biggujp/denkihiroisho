@@ -319,6 +319,32 @@ function penItemColor(item, fallback = PEN_RED) {
   if (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)) return normalizeLegacyPenColor(c);
   return fallback;
 }
+// Point-marker sizes: count markers, wire riser points and rack vertical
+// points each remember their own last chosen size. The smallest supported
+// size is the default for all three (1 px, same range 1-40 px).
+const MARKER_MIN_PX = 1, MARKER_MAX_PX = 40;
+const MARKER_SIZE_DEFAULT = MARKER_MIN_PX;
+const MARKER_SIZE_KEYS = {
+  count: "hiroisho_count_marker_size",
+  wireRiser: "hiroisho_wire_riser_marker_size",
+  rackRiser: "hiroisho_rack_riser_marker_size"
+};
+const LEGACY_MARKER_SIZE_KEY = "hiroisho_marker_size";
+function normalizeMarkerSize(v, fallback = MARKER_SIZE_DEFAULT) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return clamp(n, MARKER_MIN_PX, MARKER_MAX_PX);
+}
+function readMarkerSizePref(kind) {
+  try {
+    const raw = localStorage.getItem(MARKER_SIZE_KEYS[kind]);
+    if (raw != null) return normalizeMarkerSize(raw);
+    // First run after per-kind sizes: keep the user's old shared choice.
+    const legacy = localStorage.getItem(LEGACY_MARKER_SIZE_KEY);
+    if (legacy != null) return normalizeMarkerSize(legacy);
+  } catch (_) {}
+  return MARKER_SIZE_DEFAULT;
+}
 const state = {
   tool: "select",
   selectedId: null,
@@ -361,9 +387,20 @@ const state = {
   // US-71: default shape for riser (vertical-point) markers. Stored in
   // localStorage like the count shape so the choice is remembered.
   riserShape: normalizeRiserShape(localStorage.getItem("hiroisho_riser_shape")),
-  // Pen sizes are the drawing-office way of saying "how heavy is this line".
-  // A stored pixel size still wins, so an existing setup keeps its look.
-  markerSize: Number(localStorage.getItem("hiroisho_marker_size")) || PEN_TO_PX[DEFAULT_PEN] || 9,
+  // Per-kind default sizes for the next placed point, restored from their own
+  // localStorage keys. Fresh installs start at the smallest size (1 px).
+  markerSize: readMarkerSizePref("count"),
+  wireRiserMarkerSize: readMarkerSizePref("wireRiser"),
+  rackRiserMarkerSize: readMarkerSizePref("rackRiser"),
+  // Old project points without their own markerSize keep the size they had
+  // under the previous shared setting instead of shrinking to the new default.
+  legacyMarkerSize: (() => {
+    try {
+      const raw = localStorage.getItem(LEGACY_MARKER_SIZE_KEY);
+      if (raw != null) return normalizeMarkerSize(raw, 9);
+    } catch (_) {}
+    return 9;
+  })(),
   tagSize: Number(localStorage.getItem("hiroisho_tag_size")) || PEN_TO_PX[DEFAULT_PEN] || 10,
   // US-29: opacity of the white plate painted behind every tag label only.
   // Stored per project too (project.tagPlateAlpha wins when present).
@@ -3863,13 +3900,13 @@ function nearestPen(px) {
   return best;
 }
 function applyPenSize(pen) {
-  const px = PEN_TO_PX[pen] || PEN_TO_PX[DEFAULT_PEN];
-  state.markerSize = clamp(px, MARKER_MIN_PX, MARKER_MAX_PX);
+  const px = clamp(PEN_TO_PX[pen] || PEN_TO_PX[DEFAULT_PEN], MARKER_MIN_PX, MARKER_MAX_PX);
   state.tagSize = clamp(px, TAG_MIN_PX, TAG_MAX_PX);
-  localStorage.setItem("hiroisho_marker_size", String(state.markerSize));
   localStorage.setItem("hiroisho_tag_size", String(state.tagSize));
-  if ($("inputMarkerSize")) $("inputMarkerSize").value = String(state.markerSize);
   if ($("inputTagSize")) $("inputTagSize").value = String(state.tagSize);
+  // Choosing a pen size still sets all three point kinds together, and each
+  // kind remembers that choice as its latest used size.
+  for (const kind of Object.keys(MARKER_SIZE_KEYS)) setMarkerSizeForKind(kind, px);
   drawOverlay();
   afterChange();
 }
@@ -3969,7 +4006,6 @@ function syncRiserShapeUI() {
   const sel = $("selectRiserMarkerShape");
   if (sel) sel.value = normalizeRiserShape(state.riserShape);
 }
-const MARKER_MIN_PX = 1, MARKER_MAX_PX = 40;
 const TAG_MIN_PX = 4, TAG_MAX_PX = 48;
 // Wire endpoints used to follow the marker size at 30%, which made them three
 // times thicker than the wire itself and turned a folded run into a chain of
@@ -4310,10 +4346,49 @@ function clearGuideTransientState() {
   state.guideBendSel = null;
   clearWireTransientState();
 }
+function markerKindForItem(item) {
+  if (!item) return null;
+  if (item.type === "count") return "count";
+  if (item.type === "riser") return item.rack ? "rackRiser" : "wireRiser";
+  return null;
+}
+function markerSizeForKind(kind) {
+  if (kind === "rackRiser") return normalizeMarkerSize(state.rackRiserMarkerSize);
+  if (kind === "wireRiser") return normalizeMarkerSize(state.wireRiserMarkerSize);
+  return normalizeMarkerSize(state.markerSize);
+}
+function setMarkerSizeForKind(kind, value) {
+  const key = MARKER_SIZE_KEYS[kind] ? kind : "count";
+  const v = normalizeMarkerSize(value, markerSizeForKind(key));
+  if (key === "rackRiser") state.rackRiserMarkerSize = v;
+  else if (key === "wireRiser") state.wireRiserMarkerSize = v;
+  else state.markerSize = v;
+  try { localStorage.setItem(MARKER_SIZE_KEYS[key], String(v)); } catch (_) {}
+  syncMarkerSizeUI();
+  return v;
+}
+function syncMarkerSizeUI() {
+  const rows = [
+    ["count", "inputMarkerSize", "markerSizeCountValue"],
+    ["wireRiser", "inputRiserMarkerSize", "markerSizeRiserValue"],
+    ["rackRiser", "inputRackRiserMarkerSize", "markerSizeRackRiserValue"]
+  ];
+  for (const [kind, inputId, valueId] of rows) {
+    const v = markerSizeForKind(kind);
+    const el = $(inputId);
+    if (el && document.activeElement !== el) el.value = String(v);
+    const label = $(valueId);
+    if (label) label.textContent = `${v}px`;
+  }
+}
 function markerRadius(item) {
-  // A per-item size wins, so one small point can sit among normal ones.
+  // A per-item size wins, so points already placed keep their own size and
+  // never follow the latest default selected afterwards.
   const own = Number(item && item.markerSize);
-  const base = Number.isFinite(own) && own > 0 ? own : Number(state.markerSize) || 9;
+  let base;
+  if (Number.isFinite(own) && own > 0) base = own;
+  else if (markerKindForItem(item)) base = Number(state.legacyMarkerSize) || 9;
+  else base = markerSizeForKind("count");
   return clamp(base, MARKER_MIN_PX, MARKER_MAX_PX);
 }
 // Wire and rack endpoints follow the marker size instead of a fixed 2.4px dot,
@@ -6883,6 +6958,7 @@ function newCountItem(pt, catalog, qty) {
     spec3: catalog.spec3,
     color: state.selectedColor,
     shape: normalizeCountShape(state.countShape),
+    markerSize: markerSizeForKind("count"),
     rotation: 0,
     area: { ...state.project.activeArea },
     system: state.project.activeSystem,
@@ -7032,6 +7108,7 @@ function placeRiser(pt) {
     x: pt.x, y: pt.y,
     dir: state.riserDir || "↑",
     shape: normalizeRiserShape(state.riserShape),
+    markerSize: markerSizeForKind("wireRiser"),
     meters,
     color: state.selectedColor,
     side: cfg.side,
@@ -7074,6 +7151,7 @@ function placeRackRiser(pt) {
     x: pt.x, y: pt.y,
     dir: state.riserDir || "↑",
     shape: normalizeRiserShape(state.riserShape),
+    markerSize: markerSizeForKind("rackRiser"),
     meters,
     spec, count, fitting, fittingQty,
     color: state.selectedColor || PEN_RED,
@@ -14149,14 +14227,23 @@ function bindUI() {
 
   // colors & tags
   $("inputAddFavoriteColor")?.addEventListener("change", (e) => addFavoriteColor(e.target.value));
-  if ($("inputMarkerSize")) $("inputMarkerSize").value = String(state.markerSize || 9);
+  syncMarkerSizeUI();
   if ($("inputTagSize")) $("inputTagSize").value = String(state.tagSize || 10);
-  if ($("selectPenSize")) $("selectPenSize").value = String(nearestPen(state.markerSize || 9));
-  $("inputMarkerSize")?.addEventListener("input", (e) => {
-    state.markerSize = clamp(Number(e.target.value) || 9, MARKER_MIN_PX, MARKER_MAX_PX);
-    localStorage.setItem("hiroisho_marker_size", String(state.markerSize));
-    drawOverlay();
-  });
+  if ($("selectPenSize")) $("selectPenSize").value = String(nearestPen(state.tagSize || 10));
+  for (const [inputId, kind] of [
+    ["inputMarkerSize", "count"],
+    ["inputRiserMarkerSize", "wireRiser"],
+    ["inputRackRiserMarkerSize", "rackRiser"]
+  ]) {
+    const el = $(inputId);
+    if (!el) continue;
+    const apply = (e) => {
+      setMarkerSizeForKind(kind, Number(e.target.value));
+      drawOverlay();
+    };
+    el.addEventListener("input", apply);
+    el.addEventListener("change", apply);
+  }
   $("inputTagSize")?.addEventListener("input", (e) => {
     state.tagSize = clamp(Number(e.target.value) || 10, TAG_MIN_PX, TAG_MAX_PX);
     localStorage.setItem("hiroisho_tag_size", String(state.tagSize));
@@ -14169,12 +14256,15 @@ function bindUI() {
     applyPenSize(Number(e.target.value));
   });
   // Each selected point can carry its own size, so a dense area can be small
-  // while the rest stays readable.
+  // while the rest stays readable. Editing one point also remembers that size
+  // as the next default for its own kind only.
   $("inputSelectedMarkerSize")?.addEventListener("input", (e) => {
     const item = selectedItem();
-    if (!item || !["count", "riser"].includes(item.type)) return;
-    item.markerSize = clamp(Number(e.target.value) || markerRadius(item), MARKER_MIN_PX, MARKER_MAX_PX);
-    $("selectedMarkerSizeValue").textContent = `${item.markerSize}px`;
+    const kind = markerKindForItem(item);
+    if (!kind) return;
+    const v = setMarkerSizeForKind(kind, Number(e.target.value) || markerRadius(item));
+    item.markerSize = v;
+    $("selectedMarkerSizeValue").textContent = `${v}px`;
     item.updatedAt = Date.now();
     drawOverlay();
     afterChange();
