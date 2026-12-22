@@ -12893,7 +12893,6 @@ function readWireForm() {
   };
 }
 function invalidateWirePreset() {
-  if (state.confirmedWirePreset) state.confirmedWirePreset = null;
   renderWirePresetBox();
 }
 function confirmWirePreset() {
@@ -12902,14 +12901,15 @@ function confirmWirePreset() {
   showToast("ตั้งชุดสายหลักแล้ว ลากเส้นได้เลย", "success");
 }
 function addExtraWire() {
-  const cfg = state.confirmedWirePreset || readWireForm();
+  // ใช้ wireType/wireSize จาก confirmedWirePreset เสมอ ไม่ให้เปลี่ยนแปลงสายหลักเวลากด + เพิ่มสายร่วมท่อ
+  const base = state.confirmedWirePreset || readWireForm();
   const extra = {
-    wireType: $("selectWireType")?.value || cfg.wireType,
-    wireSize: $("selectWireSize")?.value || cfg.wireSize,
+    wireType: base.wireType || (state.masterDb.wireTypes[0] || ''),
+    wireSize: base.wireSize || (state.masterDb.wireSizes[0] || ''),
     wireCount: clamp(Number($("inputWireCount")?.value) || 1, 1, 99)
   };
   if (!extra.wireType || !extra.wireSize) { showToast("เลือกชนิด/ขนาดสายก่อน", "warn"); return; }
-  if (!state.confirmedWirePreset) state.confirmedWirePreset = { ...cfg, extras: [] };
+  if (!state.confirmedWirePreset) state.confirmedWirePreset = { ...base, extras: [] };
   state.confirmedWirePreset.extras.push(extra);
   renderWirePresetBox();
   showToast("เพิ่มสายร่วมท่อแล้ว", "success");
