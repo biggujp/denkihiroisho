@@ -290,6 +290,9 @@ function normalizeCountItemShapes(items) {
   if (!Array.isArray(items)) return items;
   for (const item of items) {
     if (item?.type === "count") item.shape = normalizeCountShape(item.shape);
+    // Every rack line is a horizontal run now. Old projects that stored a
+    // dragged rack as mode "vertical" are read back as horizontal.
+    if (item?.type === "rack" && Array.isArray(item.points)) item.mode = "horizontal";
     if (item?.type === "riser" && typeof item.shape === "string") item.shape = normalizeRiserShape(item.shape);
     if (item?.type === "hub") {
       if (item.shape !== undefined) item.shape = normalizeHubShape(item.shape);
@@ -398,8 +401,8 @@ const state = {
   // US-71 (feature 6): object URL/token for the current page's background image.
   bgImageUrl: null,
   bgImageToken: 0,
-  // 1 = exactly screen pixels (fastest), 2 = supersampled (crisper, heavier)
-  renderScale: clamp(Number(localStorage.getItem("hiroisho_pdf_render_scale")) || 1.5, 1, 2),
+  // 1 = exactly screen pixels (fastest), up to 4 = supersampled (crisper, heavier)
+  renderScale: clamp(Number(localStorage.getItem("hiroisho_pdf_render_scale")) || 1.5, 1, 4),
   // Which slice of the sheet is currently rasterised, see viewRegion().
   viewRegion: null,
   pdfRenderTask: null,
@@ -2065,12 +2068,13 @@ async function addPdfFiles(fileList, { revision = false } = {}) {
 const MAX_CANVAS_PIXELS = 9e6;   // hard budget for one canvas
 const MAX_CANVAS_DIM = 4096;     // keeps every canvas GPU/texture friendly
 const VIEW_PAD = 0.35;           // extra page area rendered around the view
-// Rendering detail is capped at what the screen can actually show: past that
-// the extra pixels are invisible but still cost real time to draw. A retina
-// screen plus the 2x quality setting already reaches this ceiling; the cap
-// is kept above 2x so the PDF view can still be adjusted (zoomed) beyond
-// 2x without losing line clarity.
-const MAX_DETAIL = 4;
+// The user can ask for up to 4x PDF quality; on a retina screen that is 8
+// device pixels per page pixel. The view bitmap gets its own larger budget so
+// the 3x/4x choices actually take effect instead of being clipped to the
+// cheaper overlay-canvas limits.
+const MAX_DETAIL = 8;
+const PDF_VIEW_MAX_PIXELS = 36e6;
+const PDF_VIEW_MAX_DIM = 8192;
 const MIN_DETAIL = 1;      // never cheaper than 1:1 page pixels
 // First pass shown as soon as possible: roughly one screen of pixels, so a
 // large sheet opens in a fraction of the time. A sharp pass follows once the
@@ -2088,7 +2092,7 @@ let viewRendering = false;
 let viewRenderAgain = false;
 
 function renderQuality() {
-  return clamp(Number(state.renderScale) || 1.5, 1, 2);
+  return clamp(Number(state.renderScale) || 1.5, 1, 4);
 }
 function deviceScale() {
   return clamp(window.devicePixelRatio || 1, 1, 2.5);
@@ -2122,9 +2126,9 @@ function regionScale(reg) {
   // view look bolder than the drawing really is.
   let s = clamp((state.zoom || 1) * deviceScale() * renderQuality(), MIN_DETAIL, MAX_DETAIL);
   const dim = Math.max(reg.w, reg.h) * s;
-  if (dim > MAX_CANVAS_DIM) s *= MAX_CANVAS_DIM / dim;
+  if (dim > PDF_VIEW_MAX_DIM) s *= PDF_VIEW_MAX_DIM / dim;
   const px = reg.w * reg.h * s * s;
-  if (px > MAX_CANVAS_PIXELS) s *= Math.sqrt(MAX_CANVAS_PIXELS / px);
+  if (px > PDF_VIEW_MAX_PIXELS) s *= Math.sqrt(PDF_VIEW_MAX_PIXELS / px);
   return Math.max(0.02, s);
 }
 function viewRect() {
@@ -2688,6 +2692,17 @@ function rackMeters(points, mode) {
   // The rack distance is the total length of the dragged line,
   // the same as a wire (เส้นแนวราบ) measured with polyMeters.
   return polyMeters(points);
+}
+// A rack vertical run is a point (same data shape as a wire riser, tagged
+// rack:true), never a dragged line. Dragged rack lines are always horizontal.
+function isRackRiserItem(item) {
+  return !!(item && item.type === "riser" && item.rack === true);
+}
+function isRackVerticalMode() {
+  return state.tool === "rack" && state.rackMode === "vertical";
+}
+function rackRiserLabel(item) {
+  return `${item.dir === "↓" ? "↓" : "↑"} 垂直${formatMeters(item.meters)}`;
 }
 function toBase(x, y) {
   return { x: x * state.baseW, y: y * state.baseH };
@@ -4481,7 +4496,7 @@ function rackFittingCode(name) {
   return "";
 }
 function rackLabel(item) {
-  if (item.mode === "vertical") return `垂直${formatMeters(item.meters)}`;
+  // Rack lines are horizontal only; vertical racks are point items.
   const code = rackFittingCode(item.fitting);
   const fit = code && item.fittingQty ? `「${code}x${item.fittingQty}」` : "";
   return `水平${formatMeters(item.meters)}${fit}`;
@@ -6692,7 +6707,7 @@ function drawDraft(ctx) {
   ctx.globalAlpha = 1;
   let totalPts = pts;
   if (d.type === "wire" && armed) totalPts = [...pts, ...armedPath];
-  const total = d.type === "rack" ? rackMeters(pts, state.rackMode || "horizontal") : polyMeters(totalPts);
+  const total = d.type === "rack" ? rackMeters(pts, "horizontal") : polyMeters(totalPts);
   const labelText = armed ? `รวม ${total.toFixed(2)} m` : `${formatMeters(total)} m`;
   const anchorNorm = armed && armedPath.length ? armedPath[armedPath.length - 1] : (armed ? armed.farEnd : null);
   const anchorBase = armed && anchorNorm ? toBase(anchorNorm.x, anchorNorm.y) : last;
@@ -6809,6 +6824,7 @@ function afterChange() {
 function itemLabel(item) {
   if (item.type === "count") return `${item.name} ×${item.qty}`;
   if (item.type === "wire") return `${item.wireType} ${item.wireSize} ${formatMeters(item.meters)}m`;
+  if (isRackRiserItem(item)) return `${item.spec || "ราง"} ${rackRiserLabel(item)}m`;
   if (item.type === "riser") return `${item.dir} ${formatMeters(item.meters)}m`;
   if (item.type === "rack") return `${item.spec} ${formatMeters(item.meters)}m`;
   if (item.type === "hub") return `ฮับ ${formatMeters(hubMetersOf(item))}m ${item.dir === "↓" ? "↓" : "↑"}`;
@@ -6962,7 +6978,8 @@ function finishDraft() {
     const count = clamp(Number($("inputRackCount")?.value) || 1, 1, 99);
     const fitting = $("selectRackFitting")?.value || "";
     const fittingQty = clamp(Number($("inputRackFittingQty")?.value) || 0, 0, 99);
-    const mode = state.rackMode || "horizontal";
+    // Every dragged rack line is horizontal (水平), whatever button was active.
+    const mode = "horizontal";
     state.project.items.push({
       id: uid("rack"),
       type: "rack",
@@ -7033,6 +7050,40 @@ function placeRiser(pt) {
   rememberPageFloor(state.project.activeArea.floor);
   afterChange();
 }
+function placeRackRiser(pt) {
+  // Same click-place-length flow as a wire riser, but the point carries the
+  // rack spec/fitting and is counted in the rack table, not the cable table.
+  const typed = Number($("quickVerticalPresetInput")?.value);
+  const meters = clamp(Number.isFinite(typed) && typed > 0
+    ? typed
+    : (Number(state.riserMeters) || 3), 0.1, 999);
+  state.riserMeters = meters;
+  saveRiserMemo(meters);
+  state.riserDir = state.riserDir === "↓" ? "↓" : "↑";
+  const spec = $("selectRackSpec")?.value || state.masterDb.rackSpecs[0] || "CR";
+  const count = clamp(Number($("inputRackCount")?.value) || 1, 1, 99);
+  const fitting = $("selectRackFitting")?.value || "";
+  const fittingQty = clamp(Number($("inputRackFittingQty")?.value) || 0, 0, 99);
+  pushUndo();
+  state.project.items.push({
+    id: uid("riser"),
+    type: "riser",
+    rack: true,
+    pdfId: state.project.activePdfId,
+    page: pageNumber(),
+    x: pt.x, y: pt.y,
+    dir: state.riserDir || "↑",
+    shape: normalizeRiserShape(state.riserShape),
+    meters,
+    spec, count, fitting, fittingQty,
+    color: state.selectedColor || PEN_RED,
+    area: { ...state.project.activeArea },
+    system: state.project.activeSystem,
+    updatedAt: Date.now()
+  });
+  rememberPageFloor(state.project.activeArea.floor);
+  afterChange();
+}
 function deleteSelected() {
   if (!state.selectedId) return;
   pushUndo();
@@ -7096,7 +7147,7 @@ function riserTagAnchor(item, ctx) {
   // every other tag.
   const W = state.baseW || 1, H = state.baseH || 1;
   const r = markerRadius(item);
-  const text = wireMethodLabel(item);
+  const text = isRackRiserItem(item) ? rackRiserLabel(item) : wireMethodLabel(item);
   const mctx = ctx || hitCanvasCtx();
   const m = tagMetrics(mctx, 0, 0, text);
   const w = m.w, size = m.size;
@@ -7999,7 +8050,7 @@ function openContextMenu(clientX, clientY) {
  * hard-coded sky-blue in the markup, so the user saw "only rising runs".
  */
 function syncRiserUI() {
-  const on = state.tool === "riser";
+  const on = state.tool === "riser" || isRackVerticalMode();
   $("verticalRiserControls")?.classList.toggle("hidden", !on);
   const painted = [
     ["btnRiserDirUp", state.riserDir === "↑"],
@@ -8078,11 +8129,13 @@ function applyRiserMemo() {
   state.riserMeters = loadRiserMemo();
   return state.riserMeters;
 }
-function beginRiserPlace(pt, e) {
-  placeRiser(pt);
+function beginRiserPlace(pt, e, rack = false) {
+  if (rack) placeRackRiser(pt);
+  else placeRiser(pt);
   const item = state.project.items[state.project.items.length - 1];
   if (!item || item.type !== "riser") return;
   state.selectedId = item.id;
+  state.riserPlacedId = item.id;
   state.riserDrag = {
     pointerId: e?.pointerId,
     itemId: item.id,
@@ -8241,11 +8294,13 @@ function runContextCommand(btn) {
  * ------------------------------------------------------------------ */
 function setTool(tool) {
   const prevTool = state.tool;
+  const prevRackVert = prevTool === "rack" && state.rackMode === "vertical";
   // US-57: choosing the guide tool while its layer is hidden turns the layer
   // back on first (setLayers shows 'แสดงเส้นนำสายแล้ว').
   if (tool === "guide" && typeof layerOn === "function" && !layerOn("guide")) setLayers({ guide: true });
   state.tool = tool;
   state.draft = null;
+  state.riserPlacedId = null;
   state.calib = null;
   state.aiZone = null;
   // US-57/58: leaving a tool drops any live guide/wire gesture and armed UI.
@@ -8258,10 +8313,11 @@ function setTool(tool) {
   // kept flying up from a direction the user had already left and the box kept
   // its last number. Reset both to the documented defaults (↑ / 3 m) so the
   // next riser starts clean.
-  if (prevTool === "riser" && tool !== "riser") resetRiserDefaults();
+  const nextRackVert = tool === "rack" && state.rackMode === "vertical";
+  if ((prevTool === "riser" && tool !== "riser") || (prevRackVert && !nextRackVert)) resetRiserDefaults();
   // US-67: entering the riser tool always shows the last remembered distance
   // (0.1–999 m); leaving keeps it too instead of forcing 3.0 m again.
-  if (tool === "riser") applyRiserMemo();
+  if (tool === "riser" || nextRackVert) applyRiserMemo();
   document.querySelectorAll(".tool-btn").forEach(b => {
     const active = b.dataset.tool === tool;
     b.className = `tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${active ? "bg-amber-500 text-gray-950" : "text-gray-700 hover:bg-gray-200"}`;
@@ -8289,11 +8345,11 @@ function setTool(tool) {
   // US-34: the floating bar also carries #verticalRiserControls, so hiding it in
   // riser mode would hide the direction buttons and the length box with it.
   // That was why the panel could never be seen even after unhiding it.
-  if (tool === "riser") showWireTouchBar();
+  if (tool === "riser" || (tool === "rack" && state.rackMode === "vertical")) showWireTouchBar();
   else hideWireTouchBar();
-  // In riser mode only the vertical step is meaningful: the horizontal button
-  // row belongs to a run that does not exist yet.
-  $("wireHorizontalControls")?.classList.toggle("hidden", tool === "riser");
+  // In riser / rack-vertical-point mode only the vertical step is meaningful:
+  // the horizontal button row belongs to a run that does not exist yet.
+  $("wireHorizontalControls")?.classList.toggle("hidden", tool === "riser" || (tool === "rack" && state.rackMode === "vertical"));
   state.annotDraft = null;
   state.annotDrag = null;
   syncAnnotToolButtons();
@@ -8830,6 +8886,12 @@ function handlePenTap(pt, e) {
     if (state.penUndo.length > 40) state.penUndo.shift();
     return;
   }
+  if (isRackVerticalMode()) {
+    // Rack vertical mode places a point (like a wire riser), never a line.
+    beginRiserPlace(snapped, e, true);
+    if (state.riserDrag && !state.riserDrag.moved) state.riserDrag = null;
+    return;
+  }
   if (state.tool === "wire" || state.tool === "rack") {
     // US-68: with an open wire draft, a pen tap anywhere on a visible guide
     // (including any waypoint marker) enters at the projection and completes
@@ -8993,9 +9055,10 @@ function bindCanvas() {
     // Pen grab-to-stretch: with a riser selected, a nib press on its dot
     // stretches the length (what the mouse gets by pressing and dragging).
     // A pen drag anywhere else still pans the sheet; the barrel button too.
-    if (state.tool === "riser" && isPenPointer(e) && !penSecondaryButton(e) && state.selectedId) {
+    const rackPointTool = isRackVerticalMode();
+    if ((state.tool === "riser" || rackPointTool) && isPenPointer(e) && !penSecondaryButton(e) && state.selectedId) {
       const selR = state.project.items.find(it => it.id === state.selectedId);
-      if (selR && selR.type === "riser" && (selR.page ?? 1) === pageNumber() && selR.pdfId === state.project.activePdfId) {
+      if (selR && selR.type === "riser" && Boolean(selR.rack) === rackPointTool && (selR.page ?? 1) === pageNumber() && selR.pdfId === state.project.activePdfId) {
         const grabDist = Math.hypot((selR.x - pt.x) * state.baseW * state.zoom, (selR.y - pt.y) * state.baseH * state.zoom);
         if (grabDist <= 22) {
           state.riserDrag = { pointerId: e.pointerId, itemId: selR.id, startY: e.clientY, baseMeters: selR.meters, moved: false, grab: true };
@@ -9126,6 +9189,11 @@ function bindCanvas() {
       placeCount(snapped);
       if (state.selectedId) state.penUndo.push(state.selectedId);
       if (state.penUndo.length > 40) state.penUndo.shift();
+      return;
+    }
+    if (isRackVerticalMode()) {
+      // Rack 垂直 = point placement, mirroring the wire riser tool.
+      beginRiserPlace(snapped, e, true);
       return;
     }
     if (state.tool === "wire" || state.tool === "rack") {
@@ -9956,9 +10024,11 @@ function refreshPageItemsList() {
       ? `${item.category || ""} · ${[item.spec1, item.spec2, item.spec3].filter(Boolean).join(" ")}`
       : item.type === "wire"
         ? `${item.side} ${item.circuit || ""} · ${formatMeters(item.meters)} m`
-        : item.type === "riser"
-          ? `${item.side} · ${item.dir} ${formatMeters(item.meters)} m`
-          : `${item.spec} ×${item.count} · ${formatMeters(item.meters)} m`;
+        : isRackRiserItem(item)
+          ? `${item.spec || ""} ×${item.count || 1} · ${item.dir || "↑"} ${formatMeters(item.meters)} m (จุดแนวดิ่ง)`
+          : item.type === "riser"
+            ? `${item.side} · ${item.dir} ${formatMeters(item.meters)} m`
+            : `${item.spec} ×${item.count} · ${formatMeters(item.meters)} m · 水平`;
     // US-35: bg-gray-900/70 is not remapped by the tray's light theme, so it
     // stayed dark under dark text (2.21:1). --ws-panel-bg keeps the row on the
     // same surface the rest of the tray uses, where the text colour matches.
@@ -10068,6 +10138,10 @@ function updateInspector() {
         <div class="flex flex-wrap items-center gap-1"><span>${escapeHtml(item.side)} ${escapeHtml(item.circuit || "")} · ระยะ ${formatMeters(item.meters)} m</span>${hubChips}</div>
         <div>ท่อ: ${escapeHtml(item.conduitType || "-")} ×${item.conduitCount || 0} · ${escapeHtml(item.wiringMethod || "")}</div>
         <div class="text-gray-400">${escapeHtml(activeAreaLabel(item.area))}</div>`;
+    } else if (isRackRiserItem(item)) {
+      details.innerHTML = `<div class="font-bold text-orange-200">จุดแนวดิ่งราง ${item.dir === "↓" ? "↓" : "↑"} ${formatMeters(item.meters)} m</div>
+        <div>${escapeHtml(item.spec || "")} ×${Number(item.count) || 1} · ข้อต่อ ${escapeHtml(item.fitting || "-")} ×${Number(item.fittingQty) || 0}</div>
+        <div class="text-gray-400">${escapeHtml(activeAreaLabel(item.area))} · ${escapeHtml(item.system || "")}</div>`;
     } else if (item.type === "riser") {
       details.innerHTML = `<div class="font-bold text-sky-200">แนวดิ่ง ${item.dir} ${formatMeters(item.meters)} m</div>
         <div>${escapeHtml(item.wireType)} ${escapeHtml(item.wireSize)} · ${escapeHtml(item.circuit || "")}</div>
@@ -10244,8 +10318,9 @@ let specRenderGuard = false;
 function syncItemSpecEditor(item) {
   const wrap = $("itemSpecEditor");
   if (!wrap) return;
-  const isWireish = item && (item.type === "wire" || item.type === "riser");
-  const isRack = Boolean(item && item.type === "rack");
+  const isRackPoint = isRackRiserItem(item);
+  const isWireish = item && (item.type === "wire" || item.type === "riser") && !isRackPoint;
+  const isRack = Boolean(item && (item.type === "rack" || isRackPoint));
   wrap.classList.toggle("hidden", !(isWireish || isRack));
   if (!(isWireish || isRack)) { wrap.__sig = ""; return; }
 
@@ -10308,7 +10383,7 @@ function renderSpecExtras(item) {
   const group = $("specExtrasGroup");
   const list = $("specExtrasList");
   if (!group || !list) return;
-  const isWireish = item && (item.type === "wire" || item.type === "riser");
+  const isWireish = item && (item.type === "wire" || (item.type === "riser" && !isRackRiserItem(item)));
   group.classList.toggle("hidden", !isWireish);
   if (!isWireish) { list.innerHTML = ""; return; }
   const extras = Array.isArray(item.extras) ? item.extras : [];
@@ -10543,7 +10618,7 @@ function bindItemSpecEditor() {
     addExtra.dataset.specBound = "1";
     addExtra.addEventListener("click", () => {
       const item = selectedItem();
-      if (!item || (item.type !== "wire" && item.type !== "riser")) return;
+      if (!item || !(item.type === "wire" || (item.type === "riser" && !isRackRiserItem(item)))) return;
       const extra = {
         wireType: $("specSelWireType")?.value || state.masterDb.wireTypes[0] || "",
         wireSize: $("specSelWireSize")?.value || state.masterDb.wireSizes[0] || "",
@@ -10647,6 +10722,16 @@ function hiroishoData(opts = {}) {
   const counts = new Map();
   const wires = new Map();
   const racks = new Map();
+  const rackRowFor = (item) => {
+    const key = [item.system, item.pdfId, item.page, item.area?.building, item.area?.floor, item.area?.zone, item.spec].join("|");
+    if (!racks.has(key)) racks.set(key, {
+      system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
+      building: item.area?.building || "", floor: item.area?.floor || "", zone: item.area?.zone || "",
+      pdfId: item.pdfId, pageNo: item.page, spec: item.spec,
+      horizontal: 0, vertical: 0, risers: 0, fittings: new Map(), hVals: [], vVals: []
+    });
+    return racks.get(key);
+  };
   for (const item of items) {
     if (item.type === "count") {
       const key = [item.system, item.pdfId, item.page, item.category, item.name, item.spec1, item.spec2, item.spec3, item.area?.building, item.area?.floor, item.area?.zone].join("|");
@@ -10661,7 +10746,7 @@ function hiroishoData(opts = {}) {
       row.values.push(q);
       counts.set(key, row);
     }
-    if (item.type === "wire" || item.type === "riser") {
+    if ((item.type === "wire" || item.type === "riser") && !isRackRiserItem(item)) {
       // US-55: the whole secondary-cable list (order, type, size, count) is
       // part of the group key, so runs with different extras can never merge.
       const extraList = (Array.isArray(item.extras) ? item.extras : []).map(e => ({
@@ -10700,19 +10785,18 @@ function hiroishoData(opts = {}) {
       if (item.type === "riser") { const rr = Number(item.meters) || 0; row.risers += rr; row.riserVals.push(rr); row.points++; row.riserPoints = (row.riserPoints || 0) + 1; }
       wires.set(key, row);
     }
-    if (item.type === "rack") {
-      const key = [item.system, item.pdfId, item.page, item.area?.building, item.area?.floor, item.area?.zone, item.spec].join("|");
-      const row = racks.get(key) || {
-        system: item.system, area: activeAreaLabel(item.area), page: pageLabelOf(item),
-        building: item.area?.building || "", floor: item.area?.floor || "", zone: item.area?.zone || "",
-        pdfId: item.pdfId, pageNo: item.page, spec: item.spec,
-        horizontal: 0, vertical: 0, risers: 0, fittings: new Map(), hVals: [], vVals: []
-      };
+    if (item.type === "rack" || isRackRiserItem(item)) {
+      const row = rackRowFor(item);
       const rm = Number(item.meters) || 0;
-      if (item.mode === "vertical") { row.vertical += rm; row.vVals.push(rm); }
-      else { row.horizontal += rm; row.hVals.push(rm); }
+      if (isRackRiserItem(item)) {
+        // Vertical rack = point: its own configured length + one 立上り point.
+        row.vertical += rm; row.vVals.push(rm);
+        row.risers += 1;
+      } else {
+        // Dragged rack lines are always horizontal, even legacy vertical data.
+        row.horizontal += rm; row.hVals.push(rm);
+      }
       if (item.fitting && item.fittingQty) row.fittings.set(item.fitting, (row.fittings.get(item.fitting) || 0) + Number(item.fittingQty));
-      racks.set(key, row);
     }
   }
   // US-47: one shared order for the on-screen table and Excel (both read
@@ -10788,7 +10872,7 @@ function hiroishoData(opts = {}) {
   let outCounts = allCounts, outWires = allWires, outRacks = allRacks;
   if (st === "count") { outWires = []; outRacks = []; }
   else if (st === "wire") { outCounts = []; outRacks = []; outWires = allWires.filter(r => (r.wirePoints || 0) > 0); }
-  else if (st === "riser") { outCounts = []; outRacks = []; outWires = allWires.filter(r => (r.riserPoints || 0) > 0); }
+  else if (st === "riser") { outCounts = []; outWires = allWires.filter(r => (r.riserPoints || 0) > 0); outRacks = allRacks.filter(r => (r.risers || 0) > 0); }
   else if (st === "rack") { outCounts = []; outWires = []; }
   return { counts: outCounts, wires: outWires, racks: outRacks };
 }
@@ -12960,11 +13044,29 @@ function updateConduitVisibility() {
   invalidateWirePreset();
 }
 function setRackMode(mode) {
-  state.rackMode = mode;
-  localStorage.setItem("hiroisho_rack_mode", mode);
+  const next = mode === "vertical" ? "vertical" : "horizontal";
+  state.rackMode = next;
+  localStorage.setItem("hiroisho_rack_mode", next);
   const h = $("btnRackModeHoriz"), v = $("btnRackModeVert");
-  if (h) h.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${mode === "horizontal" ? "bg-orange-600 text-white" : "bg-gray-100 text-gray-700"}`;
-  if (v) v.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${mode === "vertical" ? "bg-orange-600 text-white" : "bg-gray-100 text-gray-700"}`;
+  if (h) h.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${next === "horizontal" ? "bg-orange-600 text-white" : "bg-gray-100 text-gray-700"}`;
+  if (v) v.className = `py-1 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${next === "vertical" ? "bg-orange-600 text-white" : "bg-gray-100 text-gray-700"}`;
+  if (state.tool === "rack") {
+    state.draft = null;
+    state.wireDrag = null;
+    state.wireArmed = null;
+    state.riserDrag = null;
+    state.riserPlacedId = null;
+    if (next === "vertical") {
+      applyRiserMemo();
+      showWireTouchBar();
+    } else {
+      resetRiserDefaults();
+      hideWireTouchBar();
+    }
+    $("wireHorizontalControls")?.classList.toggle("hidden", next === "vertical");
+    syncRiserUI();
+    drawOverlay();
+  }
 }
 function renderFavorites() {
   const box = $("favoriteColorsContainer");
@@ -14002,8 +14104,11 @@ function bindUI() {
       setScaleDenom(Number(e.target.value));
     }
   });
+  // Reflect the remembered sharpness choice in the selector on boot/reload.
+  const renderScaleSelect = $("selectPdfRenderScale");
+  if (renderScaleSelect) renderScaleSelect.value = String(state.renderScale);
   $("selectPdfRenderScale")?.addEventListener("change", async (e) => {
-    state.renderScale = clamp(Number(e.target.value) || 1.5, 1, 2);
+    state.renderScale = clamp(Number(e.target.value) || 1.5, 1, 4);
     localStorage.setItem("hiroisho_pdf_render_scale", String(state.renderScale));
     state.viewRegion = null;
     await renderViewNow();
@@ -14569,8 +14674,24 @@ function bindUI() {
     // commits the same way a placed point does.
     state.riserMeters = clamp(Number($("quickVerticalPresetInput")?.value) || 3, 0.1, 999);
     saveRiserMemo(state.riserMeters);
+    const justPlaced = state.riserPlacedId
+      ? state.project.items.find(i => i.id === state.riserPlacedId && i.type === "riser" && Boolean(i.rack) === (state.tool === "rack"))
+      : null;
     if (state.draft?.points?.length) finishDraft();
-    else if (state.mouse) placeRiser(state.mouse);
+    else if (justPlaced) {
+      // A point placed by the last canvas tap is the one this commit edits;
+      // state.mouse still sits there, so it must not place a second item.
+      pushUndo();
+      justPlaced.meters = state.riserMeters;
+      justPlaced.dir = state.riserDir;
+      justPlaced.updatedAt = Date.now();
+      afterChange();
+    }
+    else if (state.mouse) {
+      // Respect rack vertical mode: never leak a cable riser from rack mode.
+      if (isRackVerticalMode()) placeRackRiser(state.mouse);
+      else placeRiser(state.mouse);
+    }
     else if (state.selectedId) {
       const item = state.project.items.find(i => i.id === state.selectedId);
       if (item && item.type === "riser") {
@@ -14581,6 +14702,10 @@ function bindUI() {
         afterChange();
       }
     }
+    // The placed point has been committed; drop the stale hover point so a
+    // repeated save cannot place a duplicate, and later saves target selection.
+    state.riserPlacedId = null;
+    state.mouse = null;
     syncRiserUI();
   });
 }
