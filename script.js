@@ -345,6 +345,30 @@ function readMarkerSizePref(kind) {
   } catch (_) {}
   return MARKER_SIZE_DEFAULT;
 }
+// Tag label text size (px): adjustable both ways and remembered across
+// sessions/projects under its own localStorage key. 9 px is the regular 0.5 pen.
+const TAG_MIN_PX = 4, TAG_MAX_PX = 48;
+const TAG_SIZE_DEFAULT = PEN_TO_PX[DEFAULT_PEN] || 9;
+const TAG_SIZE_LS_KEY = "hiroisho_tag_size";
+const TAG_PLATE_DEFAULT = 0;
+// Latest plate opacity is remembered in localStorage and shared by every
+// project. Lower numbers are dimmer; 0 means no plate, 1 means solid white.
+// The new key starts unset so everyone gets the 0% default once; the old key
+// held the previous 80% default and must not keep bringing that plate back.
+const TAG_PLATE_LS_KEY = "hiroisho_tag_plate_alpha_v2";
+const TAG_PLATE_OLD_LS_KEY = "hiroisho_tag_plate_alpha";
+function normalizeTagSize(v, fallback = TAG_SIZE_DEFAULT) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return clamp(n, TAG_MIN_PX, TAG_MAX_PX);
+}
+function readTagSizePref() {
+  try {
+    const raw = localStorage.getItem(TAG_SIZE_LS_KEY);
+    if (raw !== null && raw !== "") return normalizeTagSize(raw);
+  } catch (_) {}
+  return TAG_SIZE_DEFAULT;
+}
 const state = {
   tool: "select",
   selectedId: null,
@@ -401,9 +425,10 @@ const state = {
     } catch (_) {}
     return 9;
   })(),
-  tagSize: Number(localStorage.getItem("hiroisho_tag_size")) || PEN_TO_PX[DEFAULT_PEN] || 10,
-  // US-29: opacity of the white plate painted behind every tag label only.
-  // Stored per project too (project.tagPlateAlpha wins when present).
+  tagSize: readTagSizePref(),
+  // Opacity of the white plate painted behind every tag label only.
+  // A browser-wide preference (latest use), default 0%; never overridden by
+  // an older project's saved value.
   tagPlateAlpha: readTagPlateAlpha(),
   // US-38: thickness for NEW horizontal wires; remembered across projects.
   wireWidthMm: readWireWidthMm(),
@@ -600,6 +625,7 @@ function loadCurrentProject() {
     state.project.items = normalizeCountItemShapes(Array.isArray(saved.items) ? saved.items : []);
     state.project.pdfs = Array.isArray(saved.pdfs) ? saved.pdfs : [];
     state.project.annotations = Array.isArray(saved.annotations) ? saved.annotations : [];
+    state.project.tagPlateAlpha = state.tagPlateAlpha;
   }
 }
 
@@ -1585,11 +1611,10 @@ async function openSavedProject(id, dataOverride = null) {
   state.project.items = normalizeCountItemShapes(Array.isArray(state.project.items) ? state.project.items : []);
   state.project.pdfs = Array.isArray(state.project.pdfs) ? state.project.pdfs : [];
   state.project.annotations = Array.isArray(state.project.annotations) ? state.project.annotations : [];
-  // A project written before US-29 has no value: keep the stored one (80% default).
-  if (Number.isFinite(Number(state.project.tagPlateAlpha)) && state.project.tagPlateAlpha !== null
-      && state.project.tagPlateAlpha !== undefined && state.project.tagPlateAlpha !== "") {
-    state.tagPlateAlpha = clamp(Number(state.project.tagPlateAlpha), 0, 1);
-  }
+  // Tag plate opacity is a browser-wide latest-use preference, not an old
+  // per-project lock: keep the current remembered value instead of reviving
+  // an outdated project's tagPlateAlpha. The project copy only mirrors it.
+  state.project.tagPlateAlpha = state.tagPlateAlpha;
   syncTagPlateUI();
   state.selectedAnnotId = null;
   state.selectedId = null;
@@ -3901,9 +3926,8 @@ function nearestPen(px) {
 }
 function applyPenSize(pen) {
   const px = clamp(PEN_TO_PX[pen] || PEN_TO_PX[DEFAULT_PEN], MARKER_MIN_PX, MARKER_MAX_PX);
-  state.tagSize = clamp(px, TAG_MIN_PX, TAG_MAX_PX);
-  localStorage.setItem("hiroisho_tag_size", String(state.tagSize));
-  if ($("inputTagSize")) $("inputTagSize").value = String(state.tagSize);
+  // The chosen pen also becomes the latest remembered tag text size.
+  setTagSize(clamp(px, TAG_MIN_PX, TAG_MAX_PX));
   // Choosing a pen size still sets all three point kinds together, and each
   // kind remembers that choice as its latest used size.
   for (const kind of Object.keys(MARKER_SIZE_KEYS)) setMarkerSizeForKind(kind, px);
@@ -4006,46 +4030,45 @@ function syncRiserShapeUI() {
   const sel = $("selectRiserMarkerShape");
   if (sel) sel.value = normalizeRiserShape(state.riserShape);
 }
-const TAG_MIN_PX = 4, TAG_MAX_PX = 48;
 // Wire endpoints used to follow the marker size at 30%, which made them three
 // times thicker than the wire itself and turned a folded run into a chain of
 // discs covering the drawing underneath. They are now locked to the 0.5 mm
 // pen tip next to ENDPOINT_RADIUS_PT, with a minimum radius purely so the dot
 // keeps its round shape instead of rasterising as a block.
 // Plate painted behind a tag so a wire running through it stays readable and
-// does not steal the click. US-29: the plate opacity is a user setting
-// (state.tagPlateAlpha, 0..1, default 0.80), so the padding stays a constant
-// but the alpha is read per draw. Lines, dots, tag text and annotation
-// opacity are deliberately NOT tied to this value.
+// does not steal the click. The opacity is a browser-wide user preference
+// (state.tagPlateAlpha, 0..1, default 0), so the padding stays a constant but
+// the alpha is read per draw. Lines, dots, tag text and annotation opacity are
+// deliberately NOT tied to this value.
 const TAG_BG_PAD = 1.5;
-// US-37: the 80% white plate buried the plan lines under every label, so the
-// default is now no plate at all. Readability comes from the text halo below;
-// the US-29 slider still puts a plate back for anyone who wants one.
-const TAG_PLATE_DEFAULT = 0;
+// Text halo used when there is no filled plate behind a tag.
 const TAG_HALO_WIDTH = 2.4;
-// How a saved older project value is treated (no silent overwrite):
-//  - a project stores its own tagPlateAlpha, which is honoured as-is;
-//  - a project saved before US-37 that carries 0.8 is NOT rewritten on disk.
-//    It opens with the plate it had, and a one-time hint offers "ใช้ค่าใหม่ 0%".
-//    Clearing localStorage key hiroisho_tag_plate_alpha or dragging the slider
-//    is what changes it.
-const TAG_PLATE_LS_KEY = "hiroisho_tag_plate_alpha";
-// These two run while the state object is still being built, so they keep their
-// default as a literal: any const declared later in the file would throw
-// "Cannot access ... before initialization" at start-up.
+// These two run while the state object is still being built; the constants
+// above are declared before `state` so they are already initialised here.
 function tagPlateAlpha() {
   const n = Number(state && state.tagPlateAlpha);
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
 }
-// Read once at start-up. A missing key means a fresh install: no plate (US-37).
-// A saved number is the user's own choice from the US-29 slider and is kept.
+function parseTagPlateValue(raw) {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(1, Math.max(0, n));
+}
+// Read once at start-up. No saved value keeps the 0% default. A value under
+// the new key is always the user's latest choice (80% included). Only values
+// from the old key other than its built-in 80% default are carried over once.
 function readTagPlateAlpha() {
   try {
-    const raw = localStorage.getItem("hiroisho_tag_plate_alpha");
-    if (raw === null || raw === "") return 0;
-    const n = Number(raw);
-    return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
-  } catch (_) { return 0; }
+    const raw = localStorage.getItem(TAG_PLATE_LS_KEY);
+    if (raw !== null && raw !== "") {
+      const v = parseTagPlateValue(raw);
+      return v === null ? TAG_PLATE_DEFAULT : v;
+    }
+    const old = parseTagPlateValue(localStorage.getItem(TAG_PLATE_OLD_LS_KEY));
+    if (old !== null && Math.abs(old - 0.8) > 1e-9) return old;
+    return TAG_PLATE_DEFAULT;
+  } catch (_) { return TAG_PLATE_DEFAULT; }
 }
 
 /* ---- US-51 Smart Riser Hub (立上りハブ) ------------------------- *
@@ -4399,7 +4422,32 @@ function endpointRadius(item) {
   return Math.max(ENDPOINT_RADIUS_PT, ENDPOINT_RADIUS_MIN_PT, 2.0, strokeWidthFor(item) * 0.85);
 }
 function tagSizePx() {
-  return clamp(Number(state.tagSize) || 10, TAG_MIN_PX, TAG_MAX_PX);
+  return normalizeTagSize(state && state.tagSize);
+}
+function formatTagSizePx(v) {
+  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(1)));
+}
+function syncTagSizeUI() {
+  const v = tagSizePx();
+  const slider = $("inputTagSize");
+  const label = $("tagSizeValue");
+  if (slider && document.activeElement !== slider) slider.value = String(v);
+  if (label) label.textContent = `${formatTagSizePx(v)} px`;
+  const down = $("btnTagSizeDown");
+  const up = $("btnTagSizeUp");
+  if (down) down.disabled = v <= TAG_MIN_PX;
+  if (up) up.disabled = v >= TAG_MAX_PX;
+}
+// Apply a new tag text size and remember it as the latest choice (localStorage)
+// so the next session/project starts from the same size. Returns the clamped px.
+function setTagSize(value) {
+  const fallback = tagSizePx();
+  const n = Number(value);
+  const next = normalizeTagSize(Number.isFinite(n) ? n : fallback, fallback);
+  state.tagSize = next;
+  try { localStorage.setItem(TAG_SIZE_LS_KEY, String(next)); } catch (_) {}
+  syncTagSizeUI();
+  return next;
 }
 function shapePath(ctx, x, y, r, shape, rotation = 0) {
   // US-71: accept count shapes and riser arrow shapes ("up"/"down").
@@ -11553,11 +11601,10 @@ async function importProjectFile(file) {
     state.project.areas = { buildings: [], floors: [], zones: [], ...(data.areas || {}) };
     state.project.activeArea = { building: "", floor: "", zone: "", ...(data.activeArea || {}) };
     state.project.items = normalizeCountItemShapes(Array.isArray(data.items) ? data.items : []);
-    if (Number.isFinite(Number(data.tagPlateAlpha)) && data.tagPlateAlpha !== null
-        && data.tagPlateAlpha !== undefined && data.tagPlateAlpha !== "") {
-      state.tagPlateAlpha = clamp(Number(data.tagPlateAlpha), 0, 1);
-      syncTagPlateUI();
-    }
+    // Keep the latest browser-wide tag plate opacity instead of an imported
+    // project's stale copy, then mirror it into the imported project.
+    state.project.tagPlateAlpha = state.tagPlateAlpha;
+    syncTagPlateUI();
     state.pdfDocs.clear();
     clearPdfResourceDiagnostics();
     state.selectedId = null;
@@ -13205,7 +13252,7 @@ function syncTagPlateUI() {
   if (num && document.activeElement !== num) num.value = String(pct);
   if (val) val.textContent = `${pct} %`;
   if (help) help.classList.toggle("tag-plate-help-warn", pct < 40);
-  // Reset is only meaningful when something differs from the 80% default.
+  // Reset is only meaningful when something differs from the 0% default.
   if (reset) reset.disabled = pct === Math.round(TAG_PLATE_DEFAULT * 100);
 }
 // a is 0..1. Nothing else in the drawing reads this value.
@@ -14228,8 +14275,8 @@ function bindUI() {
   // colors & tags
   $("inputAddFavoriteColor")?.addEventListener("change", (e) => addFavoriteColor(e.target.value));
   syncMarkerSizeUI();
-  if ($("inputTagSize")) $("inputTagSize").value = String(state.tagSize || 10);
-  if ($("selectPenSize")) $("selectPenSize").value = String(nearestPen(state.tagSize || 10));
+  syncTagSizeUI();
+  if ($("selectPenSize")) $("selectPenSize").value = String(nearestPen(state.tagSize || TAG_SIZE_DEFAULT));
   for (const [inputId, kind] of [
     ["inputMarkerSize", "count"],
     ["inputRiserMarkerSize", "wireRiser"],
@@ -14244,11 +14291,14 @@ function bindUI() {
     el.addEventListener("input", apply);
     el.addEventListener("change", apply);
   }
-  $("inputTagSize")?.addEventListener("input", (e) => {
-    state.tagSize = clamp(Number(e.target.value) || 10, TAG_MIN_PX, TAG_MAX_PX);
-    localStorage.setItem("hiroisho_tag_size", String(state.tagSize));
+  const applyTagSize = (value) => {
+    setTagSize(value);
     drawOverlay();
-  });
+  };
+  $("inputTagSize")?.addEventListener("input", (e) => applyTagSize(e.target.value));
+  $("inputTagSize")?.addEventListener("change", (e) => applyTagSize(e.target.value));
+  $("btnTagSizeDown")?.addEventListener("click", () => applyTagSize(tagSizePx() - 1));
+  $("btnTagSizeUp")?.addEventListener("click", () => applyTagSize(tagSizePx() + 1));
   // One pen choice moves the marker, the tag text and the line weight together,
   // which is how a draughtsman thinks about line weight. The detail sliders stay
   // for fine tuning.

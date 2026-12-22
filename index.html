@@ -1240,6 +1240,25 @@
                         ยิ่งมากยิ่งทึบ · 0% โปร่งใส ไม่มีพื้นหลัง · 100% ขาวทึบ
                       </div>
                     </div>
+
+                    <!-- Tag text size: adjust smaller/larger and remember latest. -->
+                    <div id="tagSizeBlock" class="tag-plate-block space-y-1">
+                      <div class="flex items-center justify-between gap-1">
+                        <label for="inputTagSize" class="font-bold text-gray-700">ขนาดตัวหนังสือป้าย</label>
+                        <span id="tagSizeValue" class="tag-plate-value font-mono text-[11px]">9 px</span>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        <button type="button" id="btnTagSizeDown" aria-label="ลดขนาดตัวหนังสือป้าย" title="เล็กลง 1 px"
+                                class="shrink-0 w-7 py-0.5 rounded bg-gray-100 hover:bg-gray-200 border border-gray-700 text-[13px] font-bold text-gray-700 disabled:opacity-40 disabled:pointer-events-none">−</button>
+                        <input type="range" id="inputTagSize" min="4" max="48" step="0.5" value="9"
+                               class="flex-1 min-w-0 accent-rose-500" aria-label="ขนาดตัวหนังสือป้าย (px)" title="ขนาดตัวหนังสือป้าย 4-48 px" />
+                        <button type="button" id="btnTagSizeUp" aria-label="เพิ่มขนาดตัวหนังสือป้าย" title="ใหญ่ขึ้น 1 px"
+                                class="shrink-0 w-7 py-0.5 rounded bg-gray-100 hover:bg-gray-200 border border-gray-700 text-[13px] font-bold text-gray-700 disabled:opacity-40 disabled:pointer-events-none">+</button>
+                      </div>
+                      <div id="tagSizeHelp" class="tag-plate-help text-[9.5px] leading-snug text-gray-500">
+                        เล็กลง–ใหญ่ขึ้นได้ 4–48 px · จำค่าล่าสุดไว้ใช้ต่อ
+                      </div>
+                    </div>
                   </div>
           </div>
         </section>
@@ -1319,9 +1338,6 @@
                           <input type="range" id="inputRackRiserMarkerSize" min="1" max="40" step="0.5" value="1" class="w-full accent-orange-500" />
                         </label>
                       </div>
-                      <label class="block text-[10px] text-gray-400">ขนาดแท็ก
-                        <input type="range" id="inputTagSize" min="4" max="48" step="0.5" value="10" class="w-full accent-rose-500" />
-                      </label>
                     </div>
                   </div>
           </div>
@@ -2302,6 +2318,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261222s103"></script>
+  <script type="module" src="script.js?v=20261222s104"></script>
 </body>
 </html>
