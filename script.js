@@ -2384,6 +2384,7 @@ async function renderPdfPage(refit = false) {
     clearBackgroundImageLayer();
     syncBackgroundImageUI();
     rebuildPdfSelect();
+    renderPenHud();
     drawOverlay();
     return;
   }
@@ -5740,12 +5741,16 @@ function syncGuideChainUI() {
     bar.dataset.side = "top";
     return;
   }
+  floatRestorePos("guideChainFloatingBar");
   positionGuideChainBar();
 }
 function positionGuideChainBar() {
   if (!guideChainActive()) return;
   const bar = $("guideChainFloatingBar"), ws = $("canvasWorkspace"), layer = $("canvasTransformLayer");
   if (!bar || !ws || bar.classList.contains("hidden") || !state.mouse) return;
+  // Once the user has dragged this window, its chosen position owns it; do
+  // not make it jump between top/bottom while the pen moves around.
+  if (bar.dataset.floatMoved === "1") return;
   const wr = ws.getBoundingClientRect(), br = bar.getBoundingClientRect();
   const lr = layer ? layer.getBoundingClientRect() : null;
   if (!wr.width || !wr.height || !lr || !lr.width) return;
@@ -6473,6 +6478,8 @@ function setWireArmedUI(armed) {
 function positionWireFloatingBarForProjection(projNorm) {
   const bar = $("wireTouchFloatingBar"), q = $("wireTargetQuickPickBar"), ws = $("canvasWorkspace"), layer = $("canvasTransformLayer");
   if (!bar || !q || !ws || !layer) return;
+  // A window the user has dragged stays where they put it.
+  if (bar.dataset.floatMoved === "1") return;
   const show = !q.classList.contains("hidden") && !bar.classList.contains("hidden");
   if (!show || !projNorm) { bar.classList.remove("is-qp-bottom"); return; }
   const wr = ws.getBoundingClientRect(), lr = layer.getBoundingClientRect(), br = bar.getBoundingClientRect();
@@ -7877,9 +7884,11 @@ function renderPenHud() {
   const hud = $("penModeHud");
   if (!hud) return;
   const on = penModeActive();
-  hud.classList.toggle("hidden", !on || !state.baseW);
-  if (!on) return;
+  const show = on && !!state.baseW;
+  hud.classList.toggle("hidden", !show);
+  if (!show) return;
   syncPenHudState();
+  floatRestorePos("penModeHud");
 }
 function syncPenHudState() {
   const label = $("penHudNavLabel");
@@ -7907,8 +7916,31 @@ function syncPenHudState() {
     if (chk) chk.checked = on;
   }
 }
+function rememberPenUndo(id) {
+  if (!id) return;
+  state.penUndo.push(id);
+  if (state.penUndo.length > 40) state.penUndo.shift();
+}
 function penUndoLast() {
-  const id = state.penUndo.pop();
+  // While a click/tap stroke is still open, "ย้อนจุด" should take back its
+  // latest point first. Only after the stroke is closed does it remove the
+  // most recently placed point item.
+  if (state.draft && Array.isArray(state.draft.points) && state.draft.points.length) {
+    if (guideChainActive()) removeLastGuideChainPoint();
+    else {
+      state.draft.points.pop();
+      if (!state.draft.points.length) state.draft = null;
+      state.wireArmed = null;
+      drawOverlay();
+    }
+    showToast("ปากกา: ย้อนจุดล่าสุดในเส้นที่กำลังวาด", "success");
+    return;
+  }
+  let id = null;
+  while (state.penUndo.length) {
+    const cand = state.penUndo.pop();
+    if (state.project.items.some(i => i.id === cand)) { id = cand; break; }
+  }
   if (!id) { showToast("ปากกา: ไม่มีรายการที่เพิ่งวางให้ย้อน", "info"); return; }
   pushUndo();
   removeItemIds([id]);
@@ -7949,8 +7981,20 @@ function syncWireFloatingModeTitle() {
   if (!title) return;
   const d = state.draft;
   const type = d && (d.type === "wire" || d.type === "rack") ? d.type : (state.tool === "rack" ? "rack" : "wire");
-  const base = type === "rack" ? "ถอดราง CR/RW" : "เดินสายแนวราบ";
-  title.textContent = state.ortho ? `${base} · Ortho เปิด` : base;
+  let base = "เดินสายแนวราบ";
+  let icon = "〰";
+  if (state.tool === "riser") { base = "แนวดิ่งสาย (จุด)"; icon = "↕"; }
+  else if (state.tool === "rack" && state.rackMode === "vertical") { base = "แนวดิ่งราง (จุด)"; icon = "↕"; }
+  else if (type === "rack") { base = "ถอดราง CR/RW"; icon = "═"; }
+  const label = state.ortho ? `${base} · Ortho เปิด` : base;
+  const iconEl = $("wireFloatingModeIcon");
+  const labelEl = $("wireFloatingModeLabel");
+  if (iconEl && labelEl) {
+    iconEl.textContent = icon;
+    labelEl.textContent = label;
+  } else {
+    title.textContent = `${icon} ${label}`;
+  }
 }
 function addDraftPoint(pt, e) {
   // US-58: returns the index of the point it appended, or -1 when the press
@@ -8185,18 +8229,25 @@ function syncRiserUI() {
   for (const [id, active] of painted) {
     const b = $(id);
     if (!b) continue;
-    b.className = `px-2 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${active
-      ? "bg-sky-600 text-white ring-2 ring-sky-300/70"
-      : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`;
+    b.className = `wire-dir-btn ${active ? "is-active" : ""}`;
     b.setAttribute("aria-pressed", active ? "true" : "false");
   }
   const input = $("quickVerticalPresetInput");
   if (input && document.activeElement !== input) {
     input.value = String(state.riserMeters ?? 3);
   }
+  const label = state.riserDir === "↓" ? "ดิ่งลง" : "ดิ่งขึ้น";
   const hint = $("riserLengthHint");
   if (hint) {
-    hint.textContent = `ระยะ ${formatMeters(state.riserMeters ?? 3)}m ${state.riserDir === "↓" ? "ดิ่งลง" : "ดิ่งขึ้น"}`;
+    hint.textContent = `ระยะ ${formatMeters(state.riserMeters ?? 3)}m ${label}`;
+  }
+  // In vertical mode the header badge shows the remembered distance/direction
+  // instead of a 0.00m draft length, so the compact card needs no big callout.
+  if (on) {
+    const badge = $("liveWireLengthBadge");
+    if (badge) badge.textContent = `${formatMeters(state.riserMeters ?? 3)}m ${state.riserDir === "↓" ? "↓" : "↑"}`;
+    const inputEl = $("quickVerticalPresetInput");
+    if (inputEl) inputEl.title = `${hint ? hint.textContent : label} · ระยะแนวดิ่ง (m) 0.1-999`;
   }
 }
 
@@ -8262,6 +8313,7 @@ function beginRiserPlace(pt, e, rack = false) {
   if (!item || item.type !== "riser") return;
   state.selectedId = item.id;
   state.riserPlacedId = item.id;
+  if (e && e.pointerType === "pen") rememberPenUndo(item.id);
   state.riserDrag = {
     pointerId: e?.pointerId,
     itemId: item.id,
@@ -8315,8 +8367,10 @@ function syncRiserBarOpenClass() {
   document.body.classList.toggle("riser-bar-open", open);
 }
 function showWireTouchBar() {
-  $("wireTouchFloatingBar")?.classList.remove("hidden");
+  const bar = $("wireTouchFloatingBar");
+  bar?.classList.remove("hidden");
   syncRiserBarOpenClass();
+  if (bar && !bar.classList.contains("hidden")) floatRestorePos("wireTouchFloatingBar");
 }
 function hideWireTouchBar() {
   $("wireTouchFloatingBar")?.classList.add("hidden");
@@ -8471,11 +8525,21 @@ function setTool(tool) {
   // US-34: the floating bar also carries #verticalRiserControls, so hiding it in
   // riser mode would hide the direction buttons and the length box with it.
   // That was why the panel could never be seen even after unhiding it.
-  if (tool === "riser" || (tool === "rack" && state.rackMode === "vertical")) showWireTouchBar();
-  else hideWireTouchBar();
+  // The floating bar's title and the panel inside it must follow the current
+  // tool: wire horizontal, wire riser (point), rack horizontal or rack
+  // vertical (point). Before this the rack-vertical bar kept saying
+  // "เดินสายแนวราบ" whenever there was no draft open.
+  syncWireFloatingModeTitle();
+  const showVerticalBar = tool === "riser" || (tool === "rack" && state.rackMode === "vertical");
+  if (showVerticalBar) showWireTouchBar();
+  else {
+    hideWireTouchBar();
+    const badge = $("liveWireLengthBadge");
+    if (badge) badge.textContent = "0.00m";
+  }
   // In riser / rack-vertical-point mode only the vertical step is meaningful:
   // the horizontal button row belongs to a run that does not exist yet.
-  $("wireHorizontalControls")?.classList.toggle("hidden", tool === "riser" || (tool === "rack" && state.rackMode === "vertical"));
+  $("wireHorizontalControls")?.classList.toggle("hidden", showVerticalBar);
   state.annotDraft = null;
   state.annotDrag = null;
   syncAnnotToolButtons();
@@ -9008,8 +9072,7 @@ function handlePenTap(pt, e) {
   if (state.ai.mode === "count-region" || state.ai.mode === "wire-region" || state.ai.mode === "legend-region") return;
   if (state.tool === "count") {
     placeCount(snapped);
-    if (state.selectedId) state.penUndo.push(state.selectedId);
-    if (state.penUndo.length > 40) state.penUndo.shift();
+    rememberPenUndo(state.selectedId);
     return;
   }
   if (isRackVerticalMode()) {
@@ -9051,6 +9114,7 @@ function handlePenTap(pt, e) {
     if (existing) { selectItem(existing.id); showToast("จุดฮับนี้มีอยู่แล้ว", "info"); return; }
     const hub = placeHub(normPointFromEvent(pt));
     selectItem(hub.id);
+    if (e && e.pointerType === "pen") rememberPenUndo(hub.id);
     showToast(`ปักฮับ ${formatMeters(hubMetersOf(hub))}m ${hub.dir} — ลากสายมาปล่อยใกล้จุดนี้`, "success");
     drawOverlay();
     return;
@@ -9147,7 +9211,12 @@ function bindCanvas() {
     const palmInPen = isPalmTouchAtDown(e);
     if (state.blockedPointers.has(e.pointerId)) { e.preventDefault(); return; }
     e.preventDefault();
+    const prevPointerType = state.lastPointerType;
     state.lastPointerType = e.pointerType || "mouse";
+    // In auto mode the first stylus touch switches the HUD on; the next mouse
+    // press switches it off again. Without this the HUD stayed hidden unless
+    // the user pressed the mode button or the P shortcut.
+    if (prevPointerType !== state.lastPointerType) renderPenHud();
     safeCapture(canvas, e.pointerId);
     const pt = eventPoint(e);
     // A palm still joins the pointer list (flagged as blocked) so it leaves
@@ -9313,8 +9382,7 @@ function bindCanvas() {
     }
     if (state.tool === "count") {
       placeCount(snapped);
-      if (state.selectedId) state.penUndo.push(state.selectedId);
-      if (state.penUndo.length > 40) state.penUndo.shift();
+      rememberPenUndo(state.selectedId);
       return;
     }
     if (isRackVerticalMode()) {
@@ -9368,6 +9436,7 @@ function bindCanvas() {
     if (existing) { selectItem(existing.id); showToast("จุดฮับนี้มีอยู่แล้ว", "info"); return; }
     const hub = placeHub(normPointFromEvent(pt));
     selectItem(hub.id);
+    if (e && e.pointerType === "pen") rememberPenUndo(hub.id);
     showToast(`ปักฮับ ${formatMeters(hubMetersOf(hub))}m ${hub.dir} — ลากสายมาปล่อยใกล้จุดนี้`, "success");
     drawOverlay();
     return;
@@ -9476,6 +9545,10 @@ function bindCanvas() {
       const dx = e.clientX - tp.startX;
       const dy = e.clientY - tp.startY;
       if (!tp.moved && Math.hypot(dx, dy) < Pen.PAN_THRESHOLD) return;
+      // The pen barrel/side button is a zoom gesture only. It used to run
+      // through this pan branch at the same time as the zoom branch, so the
+      // sheet zoomed and slid sideways together. Let the zoom handler own it.
+      if (tp.secondary && state.penZoomDrag) { tp.moved = true; return; }
       tp.moved = true;
       state.panX = tp.panX + dx;
       state.panY = tp.panY + dy;
@@ -9943,7 +10016,7 @@ function bindKeyboard() {
     if (key === "Backspace" && state.draft?.points?.length && state.draft.type !== "guide") { e.preventDefault(); state.draft.points.pop(); state.wireArmed = null; drawOverlay(); }
     if (key === "n") {
       const p = state.mouse;
-      if (p && state.tool === "count") { const id = placeCount(snapPoint(p, {})); if (state.selectedId) { state.penUndo.push(state.selectedId); } }
+      if (p && state.tool === "count") { placeCount(snapPoint(p, {})); rememberPenUndo(state.selectedId); }
     }
     if (key === "+" || key === "=") { e.preventDefault(); const c = $("canvasWorkspace"); const r = c?.getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.25); }
     if (key === "-") { e.preventDefault(); const c = $("canvasWorkspace"); const r = c?.getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, 0.8); }
@@ -13027,6 +13100,7 @@ function startAiRegion(mode) {
   state.ai.mode = mode;
   setTool("select");
   $("aiRegionBanner")?.classList.remove("hidden");
+  floatRestorePos("aiRegionBanner");
   const text = $("aiRegionBannerText");
   if (text) text.textContent = mode === "legend-region" ? "ลากกรอบครอบตาราง Legend" : "ลากกรอบพื้นที่ที่ต้องการให้ AI อ่าน";
   $("btnConfirmPolyZone")?.classList.add("hidden");
@@ -13187,8 +13261,11 @@ function setRackMode(mode) {
     } else {
       resetRiserDefaults();
       hideWireTouchBar();
+      const badge = $("liveWireLengthBadge");
+      if (badge) badge.textContent = "0.00m";
     }
     $("wireHorizontalControls")?.classList.toggle("hidden", next === "vertical");
+    syncWireFloatingModeTitle();
     syncRiserUI();
     drawOverlay();
   }
@@ -13219,6 +13296,9 @@ function syncInputModeUI() {
     const active = b.dataset.inputmode === state.inputMode;
     b.className = `input-mode-btn px-1.5 py-0.5 rounded text-[11px] font-semibold ${active ? "bg-sky-500 text-gray-950" : "text-gray-700 hover:bg-gray-200"}`;
   });
+  // Keep the pen HUD in step with every route into/out of pen mode (button,
+  // P shortcut, restored saved mode at boot, and the first detected stylus).
+  renderPenHud();
 }
 function togglePalm() {
   state.palmRejection = !state.palmRejection;
@@ -13381,6 +13461,7 @@ function renderAll() {
   renderWirePresetBox();
   syncBackgroundImageUI();
   setRackMode(state.rackMode || "horizontal");
+  renderPenHud();
 }
 
 /* ===================================================================== *
@@ -13465,7 +13546,10 @@ function setTrayExpanded(expand) {
   document.body.classList.toggle("tray-open-overlay", want && window.innerWidth < 1024);
   us30Store("tray_expanded", want ? "1" : "0");
   // A drawer that grows back needs the sheet re-fitted to the new size.
-  requestAnimationFrame(() => { try { fitToScreen({ remember: false }); } catch (_) {} });
+  requestAnimationFrame(() => {
+    try { fitToScreen({ remember: false }); } catch (_) {}
+    floatSyncAll();
+  });
   if (window.lucide?.createIcons) window.lucide.createIcons();
 }
 function toggleTray() { setTrayExpanded(!trayExpanded()); }
@@ -13484,7 +13568,10 @@ function leftRailCollapsed() {
 function setLeftRailCollapsed(collapsed) {
   document.body.classList.toggle("rail-collapsed", !!collapsed);
   us30Store("rail_collapsed", collapsed ? "1" : "0");
-  requestAnimationFrame(() => { try { fitToScreen({ remember: false }); } catch (_) {} });
+  requestAnimationFrame(() => {
+    try { fitToScreen({ remember: false }); } catch (_) {}
+    floatSyncAll();
+  });
 }
 
 /* ---- Moving the controls (never cloning) --------------------------- */
@@ -13743,7 +13830,175 @@ function toggleAnnotPalette(force) {
   const show = force === undefined ? el.classList.contains("hidden") : !!force;
   el.classList.toggle("hidden", !show);
   $("btnAnnotPanel")?.classList.toggle("is-active", show);
-  if (show) { renderAnnotList(); syncAnnotPalettePosition(); }
+  if (show) { renderAnnotList(); syncAnnotPalettePosition(); floatRestorePos("annotListPanel"); }
+}
+
+/* ---- Floating windows: free drag, remembered position, kept on screen ---- *
+ * Every small overlay that floats over the drawing (pen HUD, wire/riser/rack
+ * bar, guide finish bar, zoom bar, AI region banner and annotation palette)
+ * can be dragged by its grip. Positions are stored relative to the workspace
+ * so they survive reloads and are clamped when the screen or tray changes.
+ * The AI chat window keeps its own existing viewport-fixed drag behaviour.
+ * ------------------------------------------------------------------------- */
+const FLOAT_POS_LS_KEY = "hiroisho_float_positions";
+const FLOAT_WINDOW_IDS = ["penModeHud", "wireTouchFloatingBar", "guideChainFloatingBar",
+  "zoomHudBar", "aiRegionBanner", "annotListPanel"];
+const FLOAT_EDGE_PAD = 4;
+function floatPositionsRead() {
+  try {
+    const raw = readJSON(FLOAT_POS_LS_KEY, {});
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  } catch (_) { return {}; }
+}
+function floatPositionsWrite(all) {
+  try { writeJSON(FLOAT_POS_LS_KEY, all); } catch (_) {}
+}
+function floatSavePosition(id, relX, relY) {
+  if (!id || !Number.isFinite(relX) || !Number.isFinite(relY)) return;
+  const all = floatPositionsRead();
+  all[id] = { x: Math.round(relX), y: Math.round(relY) };
+  floatPositionsWrite(all);
+}
+function floatDeletePosition(id) {
+  const all = floatPositionsRead();
+  if (!(id in all)) return;
+  delete all[id];
+  floatPositionsWrite(all);
+}
+// Visible workspace bounds minus the collapsed side rails that overlay the
+// canvas on phones/tablets, so a dragged panel never disappears under them.
+function floatSafeBounds() {
+  const ws = $("canvasWorkspace");
+  if (!ws) return null;
+  const wr = ws.getBoundingClientRect();
+  if (!wr.width || !wr.height) return null;
+  let left = wr.left, top = wr.top, right = wr.right, bottom = wr.bottom;
+  const lr = $("leftRail");
+  if (lr) {
+    const r = lr.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && r.width <= 76 && r.right > wr.left + 1 && r.right < wr.right - 1) left = Math.max(left, r.right);
+  }
+  const sb = $("rightSidebar");
+  if (sb) {
+    const r = sb.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && r.width <= 76 && r.left > wr.left + 1 && r.left < wr.right - 1) right = Math.min(right, r.left);
+  }
+  left += FLOAT_EDGE_PAD; top += FLOAT_EDGE_PAD; right -= FLOAT_EDGE_PAD; bottom -= FLOAT_EDGE_PAD;
+  if (right - left < 60) { left = wr.left + FLOAT_EDGE_PAD; right = wr.right - FLOAT_EDGE_PAD; }
+  if (bottom - top < 40) { top = wr.top + FLOAT_EDGE_PAD; bottom = wr.bottom - FLOAT_EDGE_PAD; }
+  return { left, top, right, bottom };
+}
+function floatApplyPosition(el, absX, absY, { save = false } = {}) {
+  if (!el) return null;
+  const b = floatSafeBounds();
+  if (!b) return null;
+  const w = el.offsetWidth || 0, h = el.offsetHeight || 0;
+  const x = clamp(absX, b.left, Math.max(b.left, b.right - w));
+  const y = clamp(absY, b.top, Math.max(b.top, b.bottom - h));
+  const ws = $("canvasWorkspace").getBoundingClientRect();
+  const host = (el.offsetParent && el.offsetParent !== document.body) ? el.offsetParent.getBoundingClientRect() : ws;
+  el.style.left = `${Math.round(x - host.left)}px`;
+  el.style.top = `${Math.round(y - host.top)}px`;
+  el.style.right = "auto";
+  el.style.bottom = "auto";
+  el.style.transform = "none";
+  el.dataset.floatMoved = "1";
+  if (save) floatSavePosition(el.id, x - ws.left, y - ws.top);
+  return { x, y };
+}
+function floatRestorePos(id) {
+  const el = $(id);
+  if (!el || el.classList.contains("hidden") || !el.getClientRects().length) return;
+  const pos = floatPositionsRead()[id];
+  if (!pos || !Number.isFinite(Number(pos.x)) || !Number.isFinite(Number(pos.y))) return;
+  const ws = $("canvasWorkspace");
+  if (!ws) return;
+  const wr = ws.getBoundingClientRect();
+  // Clamp on screen without overwriting the remembered spot: after rotating
+  // back to a wider screen the window can return to where it was left.
+  floatApplyPosition(el, wr.left + Number(pos.x), wr.top + Number(pos.y));
+}
+function floatSyncAll() {
+  const all = floatPositionsRead();
+  const ws = $("canvasWorkspace");
+  if (!ws) return;
+  const wr = ws.getBoundingClientRect();
+  for (const id of FLOAT_WINDOW_IDS) {
+    const el = $(id);
+    if (!el || el.classList.contains("hidden") || !el.getClientRects().length) continue;
+    const pos = all[id];
+    if (!pos || !Number.isFinite(Number(pos.x)) || !Number.isFinite(Number(pos.y))) continue;
+    floatApplyPosition(el, wr.left + Number(pos.x), wr.top + Number(pos.y));
+  }
+}
+function floatResetPos(id) {
+  const el = $(id);
+  if (!el) return;
+  el.style.left = "";
+  el.style.top = "";
+  el.style.right = "";
+  el.style.bottom = "";
+  el.style.transform = "";
+  delete el.dataset.floatMoved;
+  el.classList.remove("is-dragging");
+  if (id === "wireTouchFloatingBar") el.classList.remove("is-qp-bottom");
+  if (id === "guideChainFloatingBar") { el.classList.remove("is-bottom"); el.dataset.side = "top"; }
+  floatDeletePosition(id);
+  if (id === "annotListPanel") syncAnnotPalettePosition();
+}
+function floatBindWindows() {
+  document.querySelectorAll("[data-float-drag]").forEach(handle => {
+    if (handle.dataset.floatDragBound === "1") return;
+    handle.dataset.floatDragBound = "1";
+    const id = handle.getAttribute("data-float-drag");
+    const el = $(id);
+    if (!el) return;
+    const isCtl = (t) => !!(t && t.closest && t.closest("button,input,select,textarea,a,label"));
+    let drag = null;
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (isCtl(e.target)) return;
+      if (el.classList.contains("hidden")) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      e.preventDefault();
+      e.stopPropagation();
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false };
+      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < 3) return;
+        drag.moved = true;
+        el.classList.add("is-dragging");
+        document.body.classList.add("float-window-dragging");
+      }
+      e.preventDefault();
+      floatApplyPosition(el, drag.ox + dx, drag.oy + dy);
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+      const moved = drag.moved;
+      drag = null;
+      el.classList.remove("is-dragging");
+      document.body.classList.remove("float-window-dragging");
+      if (moved) {
+        const r = el.getBoundingClientRect();
+        floatApplyPosition(el, r.left, r.top, { save: true });
+      }
+    };
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+    handle.addEventListener("lostpointercapture", (e) => { if (drag && e.pointerId === drag.id) end(e); });
+    handle.addEventListener("dblclick", (e) => {
+      if (isCtl(e.target)) return;
+      e.preventDefault();
+      floatResetPos(id);
+    });
+  });
 }
 
 function bindShellUI() {
@@ -13792,8 +14047,10 @@ function bindShellUI() {
   let rzTimer = null;
   window.addEventListener("resize", () => {
     clearTimeout(rzTimer);
-    rzTimer = setTimeout(() => { syncShellForWidth(); syncAnnotPalettePosition(); }, 140);
+    rzTimer = setTimeout(() => { syncShellForWidth(); syncAnnotPalettePosition(); floatSyncAll(); }, 140);
   });
+  floatBindWindows();
+  floatRestorePos("zoomHudBar");
 }
 
 /* ------------------------------------------------------------------ *
@@ -14143,6 +14400,17 @@ function bindUI() {
     head.addEventListener("pointerup", end);
     head.addEventListener("pointercancel", end);
     head.addEventListener("lostpointercapture", (e) => { if (drag && e.pointerId === drag.id) end(e); });
+    // Double-clicking the title returns the chat window to its bottom-right
+    // home, matching the grip hint on every other floating window.
+    head.addEventListener("dblclick", (e) => {
+      if (e.target.closest("button, select, input, textarea, a, label")) return;
+      e.preventDefault();
+      try { localStorage.removeItem(AI_POS_KEY); } catch (err) { /* storage blocked */ }
+      drawer.dataset.aiPos = "";
+      const d = aiFloatDefault(drawer);
+      const c = aiFloatClamp(drawer, d.x, d.y);
+      aiFloatApply(drawer, c.x, c.y);
+    });
   };
   const aiChatDrawerEl = $("aiChatDrawer");
   if (aiChatDrawerEl) {

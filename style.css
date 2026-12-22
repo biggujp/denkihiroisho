@@ -1143,72 +1143,152 @@ body.rail-collapsed #railHandle { display: flex; }
     z-index: 44;
   }
 }
-/* US-34: the riser bar must stay usable while the tray is open. z-30 lost to
-   the overlay tray (z-index 45), so its ↓ button, length box and "บันทึกแนว
-   ดิ่ง" button became dead clicks at 390 px and 1018 px. The bar is a modal
-   drawing control (its buttons are the only way into riser mode), so it goes
-   above both the tray and the scrim, and on small screens it is pulled left of
-   the 320px tray so nothing hides underneath it. */
+/* Floating wire / riser / rack window: one responsive card for every mode.
+   Horizontal and vertical bodies both have two equal rows, so switching
+   between "เดินสายแนวราบ", "แนวดิ่งสาย" and "แนวดิ่งราง" keeps the same
+   width and height at desktop, tablet, phone and touch sizes. */
 #wireTouchFloatingBar {
   z-index: 60 !important;
-  /* The bar is a flex column of variable height (riser mode adds a hint and a
-     second button row); without this its own height capped the content and the
-     "บันทึกแนวดิ่ง" button was cut in half at every width. */
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100% - 24px);
   height: auto !important;
-  max-height: calc(100vh - 96px);
+  max-height: calc(100% - 24px);
   overflow-y: auto;
+  top: 16px;
+  left: 16px;
+  padding: 10px 12px;
+  gap: 8px;
 }
-@media (max-width: 1279px) {
-  body.tray-open-overlay #wireTouchFloatingBar,
-  body:has(#rightSidebar.is-overlay:not(.is-collapsed)) #wireTouchFloatingBar {
-    left: 8px !important;
-    right: 332px;
-    max-width: calc(100vw - 344px);
-  }
+#wireTouchFloatingBar.is-dragging { overflow: visible; }
+#wireTouchFloatingBar .wire-bar-head { min-height: 24px; padding-bottom: 6px; }
+#wireTouchFloatingBar .wire-controls { display: flex; flex-direction: column; gap: 6px; }
+#wireTouchFloatingBar .wire-controls.hidden { display: none !important; }
+#wireTouchFloatingBar .wire-row { min-height: 30px; box-sizing: border-box; }
+#wireTouchFloatingBar .wire-row-top > button,
+#wireTouchFloatingBar .wire-row-top > .wire-distance-box,
+#wireTouchFloatingBar .wire-row-bottom > button {
+  min-height: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  margin: 0;
 }
-/* US-34 (2nd fix): on a phone the expanded tray is 88vw wide, is anchored to
-   the right edge and runs the full height of the canvas, so it covers far more
-   than the 320px the rule above reserves. At 390px it starts at x=47 and left
-   the riser bar 208px underneath it: the bar's own buttons still hit (z-60) but
-   the tray behind them could not be read or used.
-   The bar now stays in the narrow strip the tray leaves free. The strip is
-   narrow, so the bar's horizontal padding is trimmed and its labels wrap onto
-   two lines, which keeps every riser control on screen without covering the
-   tray. Nothing is hidden and the bar keeps z-60 above the scrim. */
+#wireTouchFloatingBar .wire-row > button { padding: 0 6px; font-size: 11px; line-height: 1.1; }
+#wireTouchFloatingBar .wire-row-bottom { padding-top: 6px; border-top: 1px solid var(--ws-border); }
+#wireTouchFloatingBar .wire-distance-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 6px;
+  background: #fff;
+  border: 1px solid var(--ws-border);
+  border-radius: 8px;
+  color: var(--ws-muted);
+}
+#wireTouchFloatingBar .wire-distance-unit { font-size: 10px; font-weight: 700; flex: none; }
+#wireTouchFloatingBar #quickVerticalPresetInput {
+  width: 54px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 2px;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+  color: #92400E !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+}
+#wireTouchFloatingBar #quickVerticalPresetInput:focus { box-shadow: 0 0 0 2px rgba(3, 105, 161, .35); border-radius: 4px; }
+#wireTouchFloatingBar .wire-dir-btn,
+#wireTouchFloatingBar .wire-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  border: 1px solid var(--ws-border);
+  border-radius: 8px;
+  background: var(--ws-hover-bg);
+  color: var(--ws-text);
+  font-family: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#wireTouchFloatingBar .wire-dir-btn:hover,
+#wireTouchFloatingBar .wire-btn-muted:hover { background: var(--ws-accent-soft); border-color: #BFDBFE; }
+#wireTouchFloatingBar .wire-dir-btn.is-active { background: #0369A1; border-color: #0369A1; color: #fff; }
+#wireTouchFloatingBar .wire-btn-muted { color: var(--ws-text); font-weight: 600; }
+#wireTouchFloatingBar .wire-btn-primary { background: #047857; border-color: #047857; color: #fff; }
+#wireTouchFloatingBar .wire-btn-primary:hover { background: #065F46; border-color: #065F46; }
 @media (max-width: 639px) {
-  /* The tray gives up its 88vw only while the riser bar is on screen, so the
-     bar gets a real column instead of a 48px sliver. */
+  #wireTouchFloatingBar {
+    top: 8px;
+    left: 8px;
+    width: clamp(196px, calc(100vw - 68px), 320px);
+    max-width: calc(100vw - 68px);
+    max-height: calc(100% - 16px);
+    padding: 8px 9px;
+    gap: 6px;
+  }
+  #wireTouchFloatingBar .wire-row > button { padding: 0 3px; font-size: 10.5px; }
+  #wireTouchFloatingBar .wire-row-bottom { padding-top: 5px; }
+  #wireTouchFloatingBar #wireFloatingModeTitle { font-size: 10.5px; }
+  #wireTouchFloatingBar #liveWireLengthBadge { padding: 0 5px; font-size: 11px; }
+  #wireTouchFloatingBar #quickVerticalPresetInput { width: 44px; }
+  #wireTouchFloatingBar .wire-distance-box { padding: 0 4px; gap: 2px; }
+}
+@media (max-width: 639px), (pointer: coarse) {
+  #wireTouchFloatingBar .wire-row-top > button,
+  #wireTouchFloatingBar .wire-row-top > .wire-distance-box,
+  #wireTouchFloatingBar .wire-row-bottom > button {
+    min-height: 44px;
+    height: 44px;
+  }
+  #wireTouchFloatingBar #quickVerticalPresetInput { height: 42px; font-size: 13px; }
+}
+/* Tablet overlay tray: keep the default card clear of the 320px tray. Once
+   the user drags it, their inline position takes over. */
+@media (min-width: 640px) and (max-width: 1279px) {
+  body:has(#rightSidebar.is-overlay:not(.is-collapsed)) #wireTouchFloatingBar[data-float-moved="1"] { max-width: calc(100vw - 344px); }
+  body:has(#rightSidebar.is-overlay:not(.is-collapsed)) #wireTouchFloatingBar:not([data-float-moved="1"]) { left: 12px; max-width: calc(100vw - 344px); }
+}
+/* Phone with the tool tray expanded: the tray gives up a readable strip so
+   the drawing controls stay usable above the scrim. */
+@media (max-width: 639px) {
   body.tray-open-overlay.riser-bar-open #rightSidebar.sidebar-right.is-overlay:not(.is-collapsed) {
     width: 62vw;
     min-width: 62vw;
     max-width: 62vw;
   }
   body.tray-open-overlay #wireTouchFloatingBar {
-    left: 6px !important;
-    right: auto !important;
-    width: auto !important;
-    min-width: 0 !important;
-    max-width: calc(38vw - 18px) !important;
-    top: 6px !important;
-    bottom: auto !important;
+    top: 6px;
+    left: 6px;
+    width: calc(38vw - 18px);
+    max-width: calc(38vw - 18px);
     max-height: calc(100% - 12px);
-    padding: 7px !important;
+    padding: 6px;
+    gap: 5px;
   }
-  body.tray-open-overlay #wireTouchFloatingBar > div { flex-wrap: wrap !important; gap: 5px !important; }
-  body.tray-open-overlay #wireTouchFloatingBar button {
-    padding: 5px 4px !important;
-    font-size: 10px !important;
-    line-height: 1.2 !important;
-    min-width: 0 !important;
-    white-space: normal !important;
-    text-align: center;
+  body.tray-open-overlay #wireTouchFloatingBar[data-float-moved="1"] { left: var(--float-left, 6px); }
+  body.tray-open-overlay #wireTouchFloatingBar .wire-row-top > button,
+  body.tray-open-overlay #wireTouchFloatingBar .wire-row-top > .wire-distance-box,
+  body.tray-open-overlay #wireTouchFloatingBar .wire-row-bottom > button {
+    min-height: 28px;
+    height: auto;
+    padding: 3px 2px;
+    font-size: 10px;
+    line-height: 1.15;
+    white-space: normal;
   }
-  body.tray-open-overlay #wireTouchFloatingBar input,
-  body.tray-open-overlay #wireTouchFloatingBar select {
-    width: 100% !important;
-    min-width: 0 !important;
-    font-size: 11px !important;
-  }
+  body.tray-open-overlay #wireTouchFloatingBar .wire-row-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  body.tray-open-overlay #wireTouchFloatingBar .wire-distance-box { grid-column: 1 / -1; min-height: 28px; }
+  body.tray-open-overlay #wireTouchFloatingBar #quickVerticalPresetInput { width: 100%; height: 26px; }
+  body.tray-open-overlay #wireTouchFloatingBar .wire-controls-vertical .wire-row-bottom { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
 /* The dim only exists behind the tablet/phone overlay tray. With an expanded
@@ -2461,14 +2541,14 @@ button[class~="bg-amber-600/90"]:not(#rightSidebar button), button[class~="bg-am
  * flips to the bottom-left of the workspace if its top-left position would
  * cover the armed guide projection. Hiding the strip resets this class, so
  * normal wire/riser drafts and 2-point guides keep the exact s60 position. */
-#wireTouchFloatingBar.is-qp-bottom {
+#wireTouchFloatingBar.is-qp-bottom:not([data-float-moved="1"]) {
   top: auto !important;
-  bottom: 16px !important;
+  bottom: 112px !important;
 }
 @media (max-width: 639px) {
-  #wireTouchFloatingBar.is-qp-bottom {
+  #wireTouchFloatingBar.is-qp-bottom:not([data-float-moved="1"]) {
     top: auto !important;
-    bottom: 16px !important;
+    bottom: 140px !important;
   }
 }
 
@@ -3101,3 +3181,148 @@ button[class~="bg-sky-600/90"],
   #modalConnectionSettings .conn-body { padding: 10px; }
   #modalConnectionSettings .conn-summary { padding: 9px 10px; gap: 8px; }
 }
+
+/* ==================================================================== *
+ * Floating windows (s105): shared drag affordance and responsive fit.
+ * Positions are written inline by script.js once a window is dragged;
+ * these rules only shape the default layout and keep every panel inside
+ * the visible workspace at desktop, tablet, phone and landscape sizes.
+ * ==================================================================== */
+.float-window { box-sizing: border-box; }
+.float-window.is-dragging { box-shadow: 0 14px 34px rgba(15, 23, 42, .25) !important; user-select: none; -webkit-user-select: none; }
+#guideChainFloatingBar.is-bottom { top: auto; bottom: 112px; }
+body.float-window-dragging { user-select: none; -webkit-user-select: none; }
+#toastNotification { pointer-events: none !important; }
+.float-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ws-muted, #64748B);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: .78;
+  cursor: grab !important;
+  touch-action: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.float-grip:hover { background: var(--ws-hover-bg, #EEF2F7); opacity: 1; }
+#wireTouchFloatingBar .float-grip,
+#wireTouchFloatingBar .wire-bar-head,
+#penModeHud .float-grip,
+#guideChainFloatingBar .float-grip,
+#zoomHudBar .float-grip,
+#aiRegionBanner .float-grip,
+#annotListPanel .float-grip,
+#aiChatDrawer .float-grip { cursor: grab !important; touch-action: none !important; }
+#wireTouchFloatingBar.is-dragging .float-grip,
+#wireTouchFloatingBar.is-dragging .wire-bar-head,
+#penModeHud.is-dragging .float-grip,
+#guideChainFloatingBar.is-dragging .float-grip,
+#zoomHudBar.is-dragging .float-grip,
+#aiRegionBanner.is-dragging .float-grip,
+#annotListPanel.is-dragging .float-grip,
+body.float-window-dragging .float-grip,
+body.float-window-dragging #wireTouchFloatingBar .wire-bar-head { cursor: grabbing !important; }
+#wireTouchFloatingBar .wire-bar-head { cursor: grab !important; touch-action: none !important; user-select: none; -webkit-user-select: none; }
+
+/* Pen HUD: default stays bottom-centre on wide screens and above the phone
+   dock on small ones, clear of both 52px side rails. */
+#penModeHud { width: min(680px, calc(100% - 24px)); max-width: calc(100% - 24px); }
+@media (max-width: 639px) {
+  #penModeHud {
+    left: 8px;
+    right: auto;
+    bottom: 40px;
+    transform: none;
+    width: calc(100vw - 68px);
+    max-width: calc(100vw - 68px);
+    padding: 5px 7px;
+    gap: 4px;
+    font-size: 10px;
+    justify-content: flex-start;
+  }
+  #penModeHud .pen-hud-title { display: none; }
+  #penModeHud > .w-px { display: none; }
+  #penModeHud [data-pen-tool],
+  #penModeHud #btnPenUndoLast,
+  #penModeHud #btnPenZoomBoost,
+  #penModeHud #btnPenMagnet,
+  #penModeHud #penHudNavLabel { padding: 4px 6px; min-height: 36px; font-size: 10px; }
+  #penModeHud [data-pen-tool] { min-height: 36px; }
+}
+
+/* Guide-chain finish bar. */
+#guideChainFloatingBar { max-width: calc(100% - 24px); max-height: calc(100% - 24px); }
+@media (max-width: 639px) {
+  #guideChainFloatingBar {
+    left: 8px;
+    top: 8px;
+    width: calc(100vw - 68px);
+    max-width: calc(100vw - 68px);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 6px;
+  }
+  #guideChainFloatingBar.is-bottom { top: auto; bottom: 140px; }
+  #guideChainFloatingBar > .float-grip { position: absolute; top: 5px; right: 5px; z-index: 2; }
+  #guideChainHint { max-width: none; padding-right: 24px; min-height: 0; font-size: 10.5px; line-height: 1.35; }
+  #btnFinishGuideChain { width: 100%; min-height: 44px; }
+}
+
+/* Annotation palette. */
+.annot-palette { box-sizing: border-box; }
+#annotListPanel { bottom: 116px; }
+.annot-palette-head {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  padding-bottom: 4px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--ws-border);
+}
+.annot-palette-head .float-grip { width: 20px; height: 20px; margin-left: -2px; }
+.annot-palette-head button { cursor: pointer !important; }
+@media (max-width: 639px) {
+  #annotListPanel { left: 8px; right: auto; width: calc(100vw - 68px); max-width: calc(100vw - 68px); bottom: 136px; max-height: 48vh; }
+}
+
+/* Zoom HUD. */
+@media (max-width: 639px) {
+  #zoomHudBar { left: 8px; bottom: 8px; padding: 3px 6px; gap: 5px; max-width: calc(100vw - 68px); }
+  #zoomHudBar .float-grip { width: 20px; height: 20px; }
+}
+
+/* AI region selection banner. A stable width keeps the row from reflowing
+   when it is dragged off the centre line. */
+#aiRegionBanner { width: min(680px, calc(100% - 24px)); max-width: calc(100% - 24px); }
+@media (max-width: 639px) {
+  #aiRegionBanner {
+    left: 8px;
+    top: 8px;
+    transform: none;
+    width: calc(100vw - 68px);
+    max-width: calc(100vw - 68px);
+    padding: 8px;
+    gap: 6px;
+    justify-content: flex-start;
+  }
+  #aiRegionBanner .float-grip { width: 20px; height: 20px; }
+}
+
+/* AI chat: the real grip replaces the old pseudo-element dots. */
+#aiChatDrawer.ai-float > :first-child > div:first-child::after { display: none; }
+#aiChatDrawer.ai-float > :first-child .float-grip { width: 20px; height: 20px; color: #7C3AED; }
+#aiChatDrawer.ai-float.dragging > :first-child .float-grip,
+#aiChatDrawer.ai-float.is-dragging > :first-child .float-grip { cursor: grabbing !important; }
