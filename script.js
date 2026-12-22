@@ -496,6 +496,9 @@ function loadMasterDb() {
   if (saved && typeof saved === "object") {
     state.masterDb = { ...JSON.parse(JSON.stringify(DEFAULT_MASTER_DB)), ...saved };
   }
+  // Legacy local data (default sample or previously saved) is normalized
+  // into half-width katakana on load.
+  if (Array.isArray(state.masterDb.catalog)) state.masterDb.catalog = state.masterDb.catalog.map(normalizeCatalogEntry);
   if (!state.masterDb.rackSpecs.includes("ﾚｰｽｳｪｲ")) state.masterDb.rackSpecs.push("ﾚｰｽｳｪｲ");
 }
 
@@ -691,11 +694,11 @@ function startEditCatalog(id) {
   const c = state.masterDb.catalog.find(x => x.id === id);
   if (!c) return;
   editingCatalogId = id;
-  $("catInputCategory").value = c.category || "";
-  $("catInputName").value = c.name || "";
-  $("catInputSpec1").value = c.spec1 || "";
-  $("catInputSpec2").value = c.spec2 || "";
-  $("catInputSpec3").value = c.spec3 || "";
+  $("catInputCategory").value = normalizeDbValue(c.category || "");
+  $("catInputName").value = normalizeDbValue(c.name || "");
+  $("catInputSpec1").value = normalizeDbValue(c.spec1 || "");
+  $("catInputSpec2").value = normalizeDbValue(c.spec2 || "");
+  $("catInputSpec3").value = normalizeDbValue(c.spec3 || "");
   $("btnAddCatalogRow").textContent = "✔ บันทึกการแก้ไข";
   $("btnCancelEditCatalogRow").classList.remove("hidden");
   $("catInputName").focus();
@@ -712,11 +715,11 @@ function saveCatalogRow() {
   const name = $("catInputName").value.trim();
   if (!name) { showToast("กรุณากรอกชื่ออุปกรณ์ (名称)", "warn"); return; }
   const data = {
-    category: $("catInputCategory").value.trim(),
-    name,
-    spec1: $("catInputSpec1").value.trim(),
-    spec2: $("catInputSpec2").value.trim(),
-    spec3: $("catInputSpec3").value.trim(),
+    category: normalizeDbValue($("catInputCategory").value),
+    name: normalizeDbValue(name),
+    spec1: normalizeDbValue($("catInputSpec1").value),
+    spec2: normalizeDbValue($("catInputSpec2").value),
+    spec3: normalizeDbValue($("catInputSpec3").value),
     updatedAt: Date.now()
   };
   if (editingCatalogId) {
@@ -725,8 +728,8 @@ function saveCatalogRow() {
     showToast("แก้ไขอุปกรณ์แล้ว", "success");
   } else {
     const dup = state.masterDb.catalog.find(c =>
-      c.name === data.name && c.category === data.category &&
-      c.spec1 === data.spec1 && c.spec2 === data.spec2 && c.spec3 === data.spec3);
+      dbKey(c.name) === dbKey(data.name) && dbKey(c.category) === dbKey(data.category) &&
+      dbKey(c.spec1) === dbKey(data.spec1) && dbKey(c.spec2) === dbKey(data.spec2) && dbKey(c.spec3) === dbKey(data.spec3));
     if (dup) { showToast("มีรายการนี้อยู่แล้วในฐานข้อมูล", "warn"); return; }
     state.masterDb.catalog.push({ id: uid("cat"), ...data });
     showToast("เพิ่มอุปกรณ์แล้ว", "success");
@@ -792,6 +795,19 @@ function normalizeDbValue(raw) {
 }
 // Duplicate test ignores letter case; the stored spelling is kept as typed.
 function dbKey(v) { return normalizeDbValue(v).toLowerCase(); }
+
+// Count catalog (Shared Count Catalog) rows keep their five fields
+// (category, name, spec1..3) in half-width katakana, exactly like every
+// other master DB value. normalizeCatalogEntry is idempotent.
+const CATALOG_VALUE_FIELDS = ["category", "name", "spec1", "spec2", "spec3"];
+function normalizeCatalogEntry(entry) {
+  if (!entry || typeof entry !== "object") return entry;
+  const out = { ...entry };
+  for (const f of CATALOG_VALUE_FIELDS) {
+    if (typeof out[f] === "string") out[f] = normalizeDbValue(out[f]);
+  }
+  return out;
+}
 
 // Split a bulk paste: commas (both , and ，) or newlines separate values.
 function splitDbBulk(raw) {
@@ -1284,8 +1300,11 @@ function importCatalogCsv(file) {
       if (!name) continue;
       // Skip CSV header row if present
       if ((category === "工種" || category.toLowerCase() === "category") && (name === "名称" || name.toLowerCase() === "name")) continue;
-      if (state.masterDb.catalog.some(c => c.name === name && c.category === category && c.spec1 === spec1 && c.spec2 === spec2 && c.spec3 === spec3)) continue;
-      state.masterDb.catalog.push({ id: uid("cat"), category, name, spec1, spec2, spec3, updatedAt: Date.now() });
+      const norm = normalizeCatalogEntry({ category, name, spec1, spec2, spec3 });
+      if (state.masterDb.catalog.some(c =>
+        dbKey(c.name) === dbKey(norm.name) && dbKey(c.category) === dbKey(norm.category) &&
+        dbKey(c.spec1) === dbKey(norm.spec1) && dbKey(c.spec2) === dbKey(norm.spec2) && dbKey(c.spec3) === dbKey(norm.spec3))) continue;
+      state.masterDb.catalog.push({ id: uid("cat"), ...norm, updatedAt: Date.now() });
       added++;
     }
     sortCatalog();
@@ -11904,7 +11923,7 @@ function setMasterDbSyncStatus(kind, text) {
   state.sheets.status = kind;
   state.sheets.statusText = text;
   const cls = kind === "ok" ? "text-emerald-700" : kind === "error" ? "text-rose-700" : kind === "warn" ? "text-amber-700" : "text-gray-500";
-  for (const id of ["masterDbSyncStatus", "masterDbSyncStatusRack"]) {
+  for (const id of ["masterDbSyncStatus", "masterDbSyncStatusRack", "masterDbSyncStatusCount"]) {
     const st = $(id);
     if (!st) continue;
     st.textContent = text;
@@ -11915,7 +11934,15 @@ function setMasterDbSyncStatus(kind, text) {
 function updateMasterDbSyncStatus() {
   if (!state.sheets.spreadsheetId) return setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Google Sheet ID — ข้อมูลยังอยู่ในเครื่อง");
   if (!state.sheets.webAppUrl) return setMasterDbSyncStatus("warn", "ยังไม่ได้ตั้งค่า Apps Script Web App URL — ข้อมูลยังอยู่ในเครื่อง");
-  return setMasterDbSyncStatus("idle", "พร้อมซิงก์ Google Sheet");
+  return setMasterDbSyncStatus("idle", `พร้อมซิงก์ Google Sheet${syncTimeSuffix()}`);
+}
+// Latest sync time (state.masterDb.lastSyncedAt) for the status lines.
+function formatSyncTime(ts) {
+  return new Date(ts || Date.now()).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
+}
+function syncTimeSuffix() {
+  const t = Number(state.masterDb.lastSyncedAt) || 0;
+  return t ? ` ล่าสุด ${formatSyncTime(t)}` : "";
 }
 // JSONP read: Apps Script doGet returns <callback>(<json>); this works without
 // OAuth, API keys or CORS preflight.
@@ -12036,7 +12063,7 @@ function parseCatalogRows(values) {
       category: String(cells[1] ?? ""),
       fields: extra,
       updatedAt: at,
-      entry: { id: c0, category: String(cells[1] ?? ""), ...extra, updatedAt: at }
+      entry: normalizeCatalogEntry({ id: c0, category: String(cells[1] ?? ""), ...extra, updatedAt: at })
     });
   });
   return { hasHeader, rows };
@@ -12110,7 +12137,7 @@ async function doPushMasterDb() {
     state.masterDb.updatedAt = now;
     state.sheets.lastPushAt = now;
     writeJSON("hiroisho_master_db", state.masterDb);
-    setMasterDbSyncStatus("ok", `✔ ซิงก์ Google Sheet ล่าสุด ${new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`);
+    setMasterDbSyncStatus("ok", `✔ ซิงก์ Google Sheet ล่าสุด ${formatSyncTime(now)}`);
     return true;
   } catch (e) {
     console.warn("master db apps script push failed", e);
@@ -12140,7 +12167,7 @@ function isEditingMasterDbInput() {
 function applyRemoteMasterDb(remote) {
   const deletions = mergeDeletions(state.masterDb.deletions, remote.deletions);
   const catalogMap = new Map();
-  for (const c of [...(remote.catalog || []), ...state.masterDb.catalog]) {
+  for (const c of [...(remote.catalog || []).map(normalizeCatalogEntry), ...state.masterDb.catalog.map(normalizeCatalogEntry)]) {
     if (!c?.id) continue;
     const prev = catalogMap.get(c.id);
     if (!prev || (c.updatedAt || 0) > (prev.updatedAt || 0)) catalogMap.set(c.id, c);
@@ -12200,7 +12227,7 @@ async function doPullMasterDb(opts = {}) {
       // row list waits so a field being typed in is not replaced.
       refreshMasterDbUI({ skipLists: true });
     } else refreshMasterDbUI();
-    setMasterDbSyncStatus("ok", "✔ ข้อมูลตรงกับ Google Sheet");
+    setMasterDbSyncStatus("ok", "✔ ข้อมูลตรงกับ Google Sheet" + syncTimeSuffix());
     return true;
   } catch (e) {
     console.warn("master db apps script pull failed", e);
@@ -12757,16 +12784,16 @@ function saveScannedLegend() {
   for (const it of items) {
     const name = String(it.name || "").trim();
     if (!name) continue;
-    if (state.masterDb.catalog.some(c => c.name === name && c.category === (it.category || ""))) continue;
-    state.masterDb.catalog.push({
-      id: uid("cat"),
+    const norm = normalizeCatalogEntry({
       category: String(it.category || "").trim(),
       name,
       spec1: String(it.spec1 || "").trim(),
       spec2: String(it.spec2 || "").trim(),
-      spec3: String(it.spec3 || "").trim(),
-      updatedAt: Date.now()
+      spec3: String(it.spec3 || "").trim()
     });
+    if (state.masterDb.catalog.some(c =>
+      dbKey(c.name) === dbKey(norm.name) && dbKey(c.category) === dbKey(norm.category))) continue;
+    state.masterDb.catalog.push({ id: uid("cat"), ...norm, updatedAt: Date.now() });
     added++;
   }
   sortCatalog();
@@ -14350,6 +14377,12 @@ function bindUI() {
   $("btnCancelEditCatalogRow")?.addEventListener("click", resetCatalogForm);
   $("inputImportCatalogCsv")?.addEventListener("change", async (e) => { if (e.target.files[0]) importCatalogCsv(e.target.files[0]); e.target.value = ""; });
   $("btnExportCatalogCsv")?.addEventListener("click", exportCatalogCsv);
+  // The count catalog takes its five fields in half-width katakana:
+  // convert full-width input as it is typed (idempotent).
+  for (const id of ["catInputCategory", "catInputName", "catInputSpec1", "catInputSpec2", "catInputSpec3"]) {
+    const el = $(id);
+    if (el) el.addEventListener("input", () => { const v = toHalfWidth(el.value); if (v !== el.value) el.value = v; });
+  }
 
   // wire master
   $("btnCloseWireMasterDb")?.addEventListener("click", () => closeModal("modalWireMasterDb"));
