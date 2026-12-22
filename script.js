@@ -13052,8 +13052,7 @@ function setupHeaderMore() {
     ["sparkles", "ผู้ช่วย AI", () => $("btnOpenAiAssistant")?.click()],
     ["users", "แชร์ห้อง", () => { renderCollabUI(); openModal("modalCollab"); }],
     ["ruler", "Ortho", () => toggleOrtho()],
-    ["hand", "กันฝ่ามือ", () => togglePalm()],
-    ["database", "ฐานข้อมูลอุปกรณ์", () => openModal("modalMasterCatalog")]
+    ["hand", "กันฝ่ามือ", () => togglePalm()]
   ];
   for (const [icon, label, fn] of actions) {
     const b = document.createElement("button");
@@ -13063,10 +13062,48 @@ function setupHeaderMore() {
     b.addEventListener("click", () => { $("headerMoreMenu")?.classList.add("hidden"); fn(); });
     slot.appendChild(b);
   }
-  $("btnHeaderMore")?.addEventListener("click", () => {
-    const menu = $("headerMoreMenu");
-    menu?.classList.toggle("hidden");
+  const moreBtn = $("btnHeaderMore");
+  const moreMenu = $("headerMoreMenu");
+  moreBtn?.addEventListener("click", () => {
+    if (!moreMenu) return;
+    const opening = moreMenu.classList.contains("hidden");
+    moreMenu.classList.toggle("hidden", !opening);
+    moreBtn.setAttribute("aria-expanded", opening ? "true" : "false");
+    if (!opening) return;
+    // Only one overlay at a time on tablet/phone: an expanded data tray would
+    // sit on top of the menu and the two would look like they are fighting.
+    if (window.innerWidth < 1280 && trayExpanded()) setTrayExpanded(false);
+    placeHeaderMoreMenu();
   });
+  window.addEventListener("resize", () => {
+    if (!moreMenu || moreMenu.classList.contains("hidden")) return;
+    // Above 1100px the folded buttons are back on the bar itself.
+    if (window.innerWidth >= 1100) {
+      moreMenu.classList.add("hidden");
+      moreBtn?.setAttribute("aria-expanded", "false");
+      return;
+    }
+    placeHeaderMoreMenu();
+  });
+}
+/* The menu hangs under the ⋯ button, which sits at the far right of the bar,
+   so at every width it used to run underneath the right-hand control rail
+   (52px) and lose to it in the paint order: the rail's icons were drawn on top
+   of the menu rows and the menu looked cut in half. The panel now ends 4px
+   before that rail (or before the expanded tray) and never overlaps it. */
+function placeHeaderMoreMenu() {
+  const menu = $("headerMoreMenu");
+  const cluster = $("headerRightCluster");
+  if (!menu || !cluster) return;
+  const cr = cluster.getBoundingClientRect();
+  const sb = $("rightSidebar");
+  const sr = sb ? sb.getBoundingClientRect() : null;
+  let shift = 0;
+  if (sr && sr.width > 0 && sr.left < cr.right) shift = Math.round(cr.right - sr.left) + 4;
+  // Never push the panel so far left that it leaves the screen.
+  const width = menu.offsetWidth || 256;
+  const maxShift = Math.max(0, Math.round(cr.right - 8 - width));
+  menu.style.right = Math.min(shift, maxShift) + "px";
 }
 function openHiroisho() {
   renderHiroishoFilters();
