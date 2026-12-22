@@ -2067,8 +2067,10 @@ const MAX_CANVAS_DIM = 4096;     // keeps every canvas GPU/texture friendly
 const VIEW_PAD = 0.35;           // extra page area rendered around the view
 // Rendering detail is capped at what the screen can actually show: past that
 // the extra pixels are invisible but still cost real time to draw. A retina
-// screen plus the 2x quality setting already reaches this ceiling.
-const MAX_DETAIL = 2.5;
+// screen plus the 2x quality setting already reaches this ceiling; the cap
+// is kept above 2x so the PDF view can still be adjusted (zoomed) beyond
+// 2x without losing line clarity.
+const MAX_DETAIL = 4;
 const MIN_DETAIL = 1;      // never cheaper than 1:1 page pixels
 // First pass shown as soon as possible: roughly one screen of pixels, so a
 // large sheet opens in a fraction of the time. A sharp pass follows once the
