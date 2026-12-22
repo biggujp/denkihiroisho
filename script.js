@@ -2682,7 +2682,21 @@ function polyMeters(points) {
   for (let i = 1; i < points.length; i++) m += segMeters(points[i - 1], points[i]);
   return m;
 }
+function detectRackMode(points) {
+  // A rack run counts metres along the axis with the greater total
+  // displacement; use it unless the user picked the other direction.
+  let totalDx = 0;
+  let totalDy = 0;
+  for (let i = 1; i < points.length; i++) {
+    totalDx += Math.abs(points[i].x - points[i - 1].x) * state.baseW;
+    totalDy += Math.abs(points[i].y - points[i - 1].y) * state.baseH;
+  }
+  return totalDy > totalDx ? "vertical" : "horizontal";
+}
 function rackMeters(points, mode) {
+  // Auto-detect the run direction when no explicit vertical mode was chosen:
+  // use the axis with the greater total displacement.
+  if (!mode || mode === "horizontal") mode = detectRackMode(points);
   let m = 0;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1], b = points[i];
@@ -6966,7 +6980,7 @@ function finishDraft() {
     const count = clamp(Number($("inputRackCount")?.value) || 1, 1, 99);
     const fitting = $("selectRackFitting")?.value || "";
     const fittingQty = clamp(Number($("inputRackFittingQty")?.value) || 0, 0, 99);
-    const mode = state.rackMode || "horizontal";
+    const mode = state.rackMode === "vertical" ? "vertical" : detectRackMode(d.points);
     state.project.items.push({
       id: uid("rack"),
       type: "rack",
@@ -10874,12 +10888,13 @@ function sumFormulaCell(values, decimals) {
   const nums = (values || []).map(v => Number(v) || 0);
   if (!nums.length) return null;
   const fmt = n => decimals ? n.toFixed(decimals) : String(Math.round(n));
-  if (nums.length === 1) return { t: "n", v: nums[0], z: decimals ? "0.0" : "0" };
+  const roundTotal = n => decimals ? Number(n.toFixed(decimals)) : n;
+  if (nums.length === 1) return { t: "n", v: roundTotal(nums[0]), z: decimals ? "0.0" : "0" };
   // The total cell must be a real Excel formula (leading "="), and SheetJS
   // only treats a cell as a formula when it has an "f"; set "v" to the
   // computed total so the cached value matches the formula result.
   const total = nums.reduce((a, b) => a + b, 0);
-  return { t: "n", v: total, f: "=" + nums.map(fmt).join("+"), z: decimals ? "0.0" : "0" };
+  return { t: "n", v: roundTotal(total), f: "=" + nums.map(fmt).join("+"), z: decimals ? "0.0" : "0" };
 }
 function setNumFormat(ws, r, c) {
   const addr = XLSX.utils.encode_cell({ r, c });
@@ -11041,9 +11056,16 @@ function exportExcel(opts = {}) {
   ws3["!cols"] = [{ wch: 10 }, { wch: 18 }, { wch: 22 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 26 }];
   XLSX.utils.book_append_sheet(wb, ws3, "ラック");
   // Item 12: every number in the workbook shows one decimal place.
-  applyOneDecimal(ws1, [6]);
-  applyOneDecimal(ws2, [8, 9]);
-  applyOneDecimal(ws3, [4, 5]);
+  // Apply 0.0 format to ALL columns in each sheet
+  const ws1Cols = [];
+  for (let i = 0; i < 7; i++) ws1Cols.push(i);
+  const ws2Cols = [];
+  for (let i = 0; i < 11; i++) ws2Cols.push(i);
+  const ws3Cols = [];
+  for (let i = 0; i < 8; i++) ws3Cols.push(i);
+  applyOneDecimal(ws1, ws1Cols);
+  applyOneDecimal(ws2, ws2Cols);
+  applyOneDecimal(ws3, ws3Cols);
   const safe = (state.project.name || "hiroisho").replace(/[\\/:*?"<>|]/g, "_");
   const fileName = `${safe}_ตารางสรุป.xlsx`;
   let raw;
