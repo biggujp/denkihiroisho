@@ -269,7 +269,7 @@ const PEN_TO_PX = {
 };
 // US-44: one validation point for count-marker shapes. Anything missing or
 // not in the known set becomes a circle; valid stored shapes are preserved.
-const COUNT_SHAPES = new Set(["circle", "square", "rect", "triangle", "hexagon", "octagon", "star"]);
+const COUNT_SHAPES = new Set(["circle", "square", "rect", "triangle", "hexagon", "octagon", "star", "cross"]);
 function normalizeCountShape(shape) {
   return COUNT_SHAPES.has(shape) ? shape : "circle";
 }
@@ -7493,7 +7493,7 @@ function endDrag() {
 }
 function shapeLabel(shape) {
   const normalized = normalizeCountShape(shape);
-  return ({ circle: "● วงกลม", square: "■ สี่เหลี่ยม", rect: "▬ ผืนผ้า", triangle: "▲ สามเหลี่ยม", hexagon: "⬢ หกเหลี่ยม", octagon: "⬣ แปดเหลี่ยม", star: "★ ดาว" })[normalized];
+  return ({ circle: "● วงกลม", square: "■ สี่เหลี่ยม", rect: "▬ ผืนผ้า", triangle: "▲ สามเหลี่ยม", hexagon: "⬢ หกเหลี่ยม", octagon: "⬣ แปดเหลี่ยม", star: "★ ดาว", cross: "✚ กากบาท" })[normalized];
 }
 /* ---- Pen / touch input helpers ----------------------------------- *
  * โหมดปากกา: เช็คการป้อนข้อมูลจาก e.pointerType ทุกครั้ง ฝ่ามือ (touch
@@ -12901,15 +12901,14 @@ function confirmWirePreset() {
   showToast("ตั้งชุดสายหลักแล้ว ลากเส้นได้เลย", "success");
 }
 function addExtraWire() {
-  // ใช้ wireType/wireSize จาก confirmedWirePreset เสมอ ไม่ให้เปลี่ยนแปลงสายหลักเวลากด + เพิ่มสายร่วมท่อ
-  const base = state.confirmedWirePreset || readWireForm();
+  const cfg = state.confirmedWirePreset || readWireForm();
   const extra = {
-    wireType: base.wireType || (state.masterDb.wireTypes[0] || ''),
-    wireSize: base.wireSize || (state.masterDb.wireSizes[0] || ''),
+    wireType: $("selectWireType")?.value || cfg.wireType,
+    wireSize: $("selectWireSize")?.value || cfg.wireSize,
     wireCount: clamp(Number($("inputWireCount")?.value) || 1, 1, 99)
   };
   if (!extra.wireType || !extra.wireSize) { showToast("เลือกชนิด/ขนาดสายก่อน", "warn"); return; }
-  if (!state.confirmedWirePreset) state.confirmedWirePreset = { ...base, extras: [] };
+  if (!state.confirmedWirePreset) state.confirmedWirePreset = { ...cfg, extras: [] };
   state.confirmedWirePreset.extras.push(extra);
   renderWirePresetBox();
   showToast("เพิ่มสายร่วมท่อแล้ว", "success");
