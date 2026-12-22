@@ -13876,12 +13876,15 @@ function floatSafeBounds() {
   const lr = $("leftRail");
   if (lr) {
     const r = lr.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0 && r.width <= 76 && r.right > wr.left + 1 && r.right < wr.right - 1) left = Math.max(left, r.right);
+    if (r.width > 0 && r.height > 0 && r.right > wr.left + 1 && r.right < wr.right - 1) left = Math.max(left, r.right);
   }
   const sb = $("rightSidebar");
   if (sb) {
     const r = sb.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0 && r.width <= 76 && r.left > wr.left + 1 && r.left < wr.right - 1) right = Math.min(right, r.left);
+    // Exclude any right-side panel that overlays the workspace: the collapsed
+    // rail (52px) on phones/tablets and also the expanded overlay tray at
+    // 640-1279px, so a dragged window can never sit hidden underneath it.
+    if (r.width > 0 && r.height > 0 && r.left > wr.left + 1 && r.left < wr.right - 1) right = Math.min(right, r.left);
   }
   left += FLOAT_EDGE_PAD; top += FLOAT_EDGE_PAD; right -= FLOAT_EDGE_PAD; bottom -= FLOAT_EDGE_PAD;
   if (right - left < 60) { left = wr.left + FLOAT_EDGE_PAD; right = wr.right - FLOAT_EDGE_PAD; }
@@ -13955,6 +13958,7 @@ function floatBindWindows() {
     if (!el) return;
     const isCtl = (t) => !!(t && t.closest && t.closest("button,input,select,textarea,a,label"));
     let drag = null;
+    let lastTap = 0, lastTapX = 0, lastTapY = 0;
     handle.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (isCtl(e.target)) return;
@@ -13988,6 +13992,17 @@ function floatBindWindows() {
       if (moved) {
         const r = el.getBoundingClientRect();
         floatApplyPosition(el, r.left, r.top, { save: true });
+        lastTap = 0;
+      } else if (e.type === "pointerup" && e.pointerType !== "mouse") {
+        // Touch and pen have no mouse double-click: a quick second tap on the
+        // grip returns the window to its home spot, same as double-click.
+        const now = performance.now();
+        if (now - lastTap <= 380 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) <= 24) {
+          lastTap = 0;
+          floatResetPos(id);
+        } else {
+          lastTap = now; lastTapX = e.clientX; lastTapY = e.clientY;
+        }
       }
     };
     handle.addEventListener("pointerup", end);
@@ -14369,6 +14384,14 @@ function bindUI() {
     const head = drawer.firstElementChild;
     if (!head) return;
     let drag = null;
+    let lastTap = 0, lastTapX = 0, lastTapY = 0;
+    const aiReset = () => {
+      try { localStorage.removeItem(AI_POS_KEY); } catch (err) { /* storage blocked */ }
+      drawer.dataset.aiPos = "";
+      const d = aiFloatDefault(drawer);
+      const c = aiFloatClamp(drawer, d.x, d.y);
+      aiFloatApply(drawer, c.x, c.y);
+    };
     head.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (e.target.closest("button, select, input, textarea, a, label")) return; // buttons keep working
@@ -14395,7 +14418,19 @@ function bindUI() {
       const moved = drag.moved;
       drag = null;
       drawer.classList.remove("dragging");
-      if (moved) aiFloatSave(drawer);
+      if (moved) {
+        aiFloatSave(drawer);
+        lastTap = 0;
+      } else if (e.type === "pointerup" && e.pointerType !== "mouse") {
+        // Touch/pen double-tap also returns the chat window to its home spot.
+        const now = performance.now();
+        if (now - lastTap <= 380 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) <= 24) {
+          lastTap = 0;
+          aiReset();
+        } else {
+          lastTap = now; lastTapX = e.clientX; lastTapY = e.clientY;
+        }
+      }
     };
     head.addEventListener("pointerup", end);
     head.addEventListener("pointercancel", end);
@@ -14405,11 +14440,7 @@ function bindUI() {
     head.addEventListener("dblclick", (e) => {
       if (e.target.closest("button, select, input, textarea, a, label")) return;
       e.preventDefault();
-      try { localStorage.removeItem(AI_POS_KEY); } catch (err) { /* storage blocked */ }
-      drawer.dataset.aiPos = "";
-      const d = aiFloatDefault(drawer);
-      const c = aiFloatClamp(drawer, d.x, d.y);
-      aiFloatApply(drawer, c.x, c.y);
+      aiReset();
     });
   };
   const aiChatDrawerEl = $("aiChatDrawer");

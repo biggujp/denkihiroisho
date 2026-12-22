@@ -3326,3 +3326,103 @@ body.float-window-dragging #wireTouchFloatingBar .wire-bar-head { cursor: grabbi
 #aiChatDrawer.ai-float > :first-child .float-grip { width: 20px; height: 20px; color: #7C3AED; }
 #aiChatDrawer.ai-float.dragging > :first-child .float-grip,
 #aiChatDrawer.ai-float.is-dragging > :first-child .float-grip { cursor: grabbing !important; }
+
+/* s106: compact landscape phones and touch-friendly floating windows. */
+@media (orientation: landscape) and (max-height: 480px) {
+  /* Pen HUD: one compact row bottom-right, clear of the wire bar and zoom bar. */
+  #penModeHud {
+    left: auto;
+    right: 8px;
+    bottom: 44px;
+    transform: none;
+    width: auto;
+    max-width: calc(100% - 16px);
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 3px;
+    padding: 3px 6px;
+    font-size: 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  #penModeHud .pen-hud-title,
+  #penModeHud > .w-px,
+  #penModeHud #penHudNavLabel { display: none; }
+  #penModeHud [data-pen-tool],
+  #penModeHud #btnPenUndoLast,
+  #penModeHud #btnPenZoomBoost,
+  #penModeHud #btnPenMagnet {
+    min-height: 32px;
+    height: 32px;
+    padding: 2px 5px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  /* Wire / riser / rack bar: shorter rows so it never reaches the HUD. */
+  #wireTouchFloatingBar { gap: 4px; padding: 6px 8px; }
+  #wireTouchFloatingBar .wire-bar-head { min-height: 22px; padding-bottom: 4px; }
+  #wireTouchFloatingBar .wire-controls { gap: 4px; }
+  #wireTouchFloatingBar .wire-row-top > button,
+  #wireTouchFloatingBar .wire-row-top > .wire-distance-box,
+  #wireTouchFloatingBar .wire-row-bottom > button {
+    min-height: 32px;
+    height: 32px;
+  }
+  #wireTouchFloatingBar .wire-row-bottom { padding-top: 3px; }
+}
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 639px) {
+  /* On phone landscape the right rail overlays the workspace: keep the HUD
+     clear of it, and tighten the card once more for a 320px-tall screen. */
+  #penModeHud { right: 60px; bottom: 40px; max-width: calc(100% - 68px); }
+  #wireTouchFloatingBar { top: 6px; left: 6px; gap: 3px; padding: 4px 6px; }
+  #wireTouchFloatingBar .wire-bar-head { padding-bottom: 3px; }
+  #wireTouchFloatingBar .wire-controls { gap: 3px; }
+  #wireTouchFloatingBar .wire-row-top > button,
+  #wireTouchFloatingBar .wire-row-top > .wire-distance-box,
+  #wireTouchFloatingBar .wire-row-bottom > button {
+    min-height: 26px;
+    height: 26px;
+    font-size: 10px;
+    line-height: 1.05;
+  }
+  #wireTouchFloatingBar .wire-row-bottom { padding-top: 2px; }
+  #wireTouchFloatingBar #quickVerticalPresetInput { height: 24px; }
+  #wireTouchFloatingBar .wire-distance-box { min-height: 26px; height: 26px; }
+}
+@media (pointer: coarse) {
+  /* Bigger invisible hit area for the drag grip without changing its look. */
+  .float-grip { position: relative; }
+  .float-grip::after { content: ""; position: absolute; inset: -6px; }
+}
+@media (max-width: 639px) {
+  #zoomHudBar { padding: 2px 5px; gap: 3px; }
+  #zoomHudBar button {
+    min-width: 24px;
+    min-height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+  }
+  #zoomHudBar #btnZoomFit { padding: 2px 5px; }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  #verticalRiserControls #btnRiserDirUp,
+  #verticalRiserControls #btnRiserDirDown,
+  #verticalRiserControls #btnRiserCancel,
+  #verticalRiserControls #btnRiserCommit { min-height: 32px; height: 32px; }
+}
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 639px) {
+  #penModeHud { padding: 2px 6px; }
+  #wireTouchFloatingBar { padding: 3px 6px; }
+  #verticalRiserControls #btnRiserDirUp,
+  #verticalRiserControls #btnRiserDirDown,
+  #verticalRiserControls #btnRiserCancel,
+  #verticalRiserControls #btnRiserCommit { min-height: 26px; height: 26px; }
+}
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 639px) {
+  #penModeHud { bottom: 39px; }
+  #wireTouchFloatingBar { padding: 2px 6px; gap: 3px; }
+  #wireTouchFloatingBar .wire-bar-head { padding-bottom: 2px; }
+  #wireTouchFloatingBar .wire-controls { gap: 2px; }
+}

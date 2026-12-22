@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261222s85" />
+  <link rel="stylesheet" href="style.css?v=20261222s106" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#FFFFFF" />
 </head>
@@ -308,7 +308,7 @@
            Hidden unless a chain is open; sits in the workspace and flips to
            the opposite side when the pointer/pen comes near it. -->
       <div id="guideChainFloatingBar" class="float-window hidden" role="group" aria-label="วาดเส้นนำสายหลายจุด">
-        <span class="float-grip" data-float-drag="guideChainFloatingBar" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิกเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
+        <span class="float-grip" data-float-drag="guideChainFloatingBar" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิก/แตะสองครั้งเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
         <button type="button" id="btnFinishGuideChain" title="จบเส้นนำสาย (Enter)" disabled>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
           <span>จบเส้นนำสาย</span>
@@ -337,7 +337,7 @@
 
       <!-- PEN MODE FLOATING HUD (โผล่เฉพาะโหมดปากกา) -->
       <div id="penModeHud" class="float-window hidden absolute bottom-16 left-1/2 -translate-x-1/2 z-30 max-sm:bottom-1 max-sm:w-[calc(100%-0.5rem)] bg-white/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2 py-1.5 shadow-2xl flex flex-wrap items-center justify-center gap-1 text-[11px] font-semibold max-w-[96vw]">
-        <span class="float-grip" data-float-drag="penModeHud" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิกเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
+        <span class="float-grip" data-float-drag="penModeHud" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิก/แตะสองครั้งเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
         <span class="pen-hud-title text-cyan-300 flex items-center gap-1 px-1" title="โหมดปากกา">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
           ปากกา
@@ -357,7 +357,7 @@
 
       <!-- Context-Anchored Floating Wire & Vertical Riser Bar -->
       <div id="wireTouchFloatingBar" class="float-window wire-float-window hidden absolute top-4 left-4 z-30 bg-white/95 backdrop-blur-md border border-sky-500/60 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2 pointer-events-auto">
-        <div id="wireFloatHead" class="wire-bar-head flex items-center justify-between gap-2 border-b border-gray-800 pb-1.5" data-float-drag="wireTouchFloatingBar" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิกเพื่อกลับตำแหน่งเริ่มต้น">
+        <div id="wireFloatHead" class="wire-bar-head flex items-center justify-between gap-2 border-b border-gray-800 pb-1.5" data-float-drag="wireTouchFloatingBar" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิก/แตะสองครั้งเพื่อกลับตำแหน่งเริ่มต้น">
           <span class="float-grip" aria-hidden="true">⠿</span>
           <span id="wireFloatingModeTitle" class="text-[11px] font-bold text-sky-300 flex items-center gap-1 min-w-0 flex-1">
             <span id="wireFloatingModeIcon" aria-hidden="true">〰</span><span id="wireFloatingModeLabel" class="truncate">เดินสายแนวราบ</span>
@@ -434,7 +434,7 @@
 
       <!-- Bottom-Left Zoom & Coordinates HUD -->
       <div id="zoomHudBar" class="float-window absolute bottom-3 left-3 z-20 bg-white/85 backdrop-blur border border-gray-800 rounded-xl px-2.5 py-1 flex items-center gap-2 text-[11px] pointer-events-auto">
-        <span class="float-grip" data-float-drag="zoomHudBar" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิกเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
+        <span class="float-grip" data-float-drag="zoomHudBar" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิก/แตะสองครั้งเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
         <button id="btnZoomOut" class="px-1.5 hover:text-amber-400 font-bold">−</button>
         <span id="zoomLevelText" class="font-mono text-gray-600">100%</span>
         <button id="btnZoomIn" class="px-1.5 hover:text-amber-400 font-bold">+</button>
@@ -443,7 +443,7 @@
 
       <!-- AI Region Selection Banner (Multi-Shape: Rect / Polygon / Lasso + Live Dimensions + Adjustable Region) -->
       <div id="aiRegionBanner" class="float-window hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-purple-50 backdrop-blur border border-purple-300 rounded-xl px-3.5 py-2 shadow-2xl flex flex-wrap items-center justify-center gap-2 text-xs pointer-events-auto max-w-[95vw]">
-        <span class="float-grip" data-float-drag="aiRegionBanner" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิกเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
+        <span class="float-grip" data-float-drag="aiRegionBanner" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิก/แตะสองครั้งเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
         <span class="text-purple-200 font-bold flex items-center gap-1.5"><i data-lucide="scan" class="w-3.5 h-3.5"></i><span id="aiRegionBannerText">เลือกพื้นที่โซน (ลากกรอบ / จิ้มหลายเหลี่ยม / วาดอิสระ)</span></span>
         <span id="aiRegionDimBadge" class="hidden px-2 py-0.5 rounded bg-gray-100/90 border border-purple-400/40 font-mono text-[11px] text-amber-300 font-bold">0.0m × 0.0m</span>
         <div id="aiBannerShapeSelector" class="flex items-center gap-1 bg-gray-100/90 border border-purple-500/40 rounded-lg p-0.5 text-[11px]">
@@ -460,7 +460,7 @@
            canvas. Same ids and handlers as before; opened by btnAnnotPanel. -->
       <div id="annotListPanel" class="annot-palette float-window hidden" role="dialog" aria-label="รายการหมายเหตุในหน้านี้">
         <div class="space-y-2">
-                <div class="annot-palette-head flex items-center justify-between gap-2" data-float-drag="annotListPanel" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิกเพื่อกลับตำแหน่งเริ่มต้น">
+                <div class="annot-palette-head flex items-center justify-between gap-2" data-float-drag="annotListPanel" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิก/แตะสองครั้งเพื่อกลับตำแหน่งเริ่มต้น">
                   <span class="font-bold text-sky-400 flex items-center gap-1.5 min-w-0"><span class="float-grip" aria-hidden="true">⠿</span><i data-lucide="list" class="w-4 h-4 shrink-0"></i> <span class="truncate">หมายเหตุในหน้านี้</span> <span id="annotListCount" class="text-gray-500 text-[10px] shrink-0">(0)</span></span>
                   <button id="btnCloseAnnotList" class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-600 text-[11px] font-semibold shrink-0">ปิด</button>
                 </div>
@@ -1399,7 +1399,7 @@
     <!-- RIGHT COLLAPSIBLE AI CHAT DRAWER -->
     <aside id="aiChatDrawer" class="ai-float hidden bg-white/95 border border-purple-500/40 flex-col overflow-hidden text-xs rounded-2xl shadow-2xl">
       <div class="px-2.5 py-2 border-b border-gray-800 flex items-center justify-between bg-white shrink-0">
-        <div class="flex items-center gap-1.5 min-w-0" title="ลากเพื่อย้ายหน้าต่าง (ดับเบิลคลิกเพื่อกลับตำแหน่งเริ่มต้น)">
+        <div class="flex items-center gap-1.5 min-w-0" title="ลากเพื่อย้ายหน้าต่าง (ดับเบิลคลิก/แตะสองครั้งเพื่อกลับตำแหน่งเริ่มต้น)">
           <span class="float-grip" aria-hidden="true">⠿</span>
           <span class="text-sm"><i data-lucide="bot" class="w-4 h-4 text-purple-300"></i></span>
           <span class="font-bold text-purple-300 truncate">ผู้ช่วย AI ถอดแบบ</span>
@@ -2324,6 +2324,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261222s105"></script>
+  <script type="module" src="script.js?v=20261222s106"></script>
 </body>
 </html>
