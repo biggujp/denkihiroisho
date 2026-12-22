@@ -11840,7 +11840,7 @@ const SHEETS_CONFIG_KEY = "hiroisho_sheets_config";
 // Web App URL. Both are saved locally under hiroisho_sheets_config.
 const DEFAULT_SHEETS_CONFIG = { spreadsheetId: "1h87_ukcu7rUT1_QXmPpDyiXpixIaE5m5foUwb9nTkbU", webAppUrl: "https://script.google.com/macros/s/AKfycbzRmT3_RLY_RI2TuoZyvxX6ccIlVOK0Z62fR4SAE9MMnOeQZHjwmF3GFWkmCMLLhtcd/exec" };
 const SHEETS_LIST_FIELDS = ["wireTypes", "wireSizes", "conduitTypes", "rackSpecs", "rackFittings"];
-const SHEETS_TABS = ["catalog", ...SHEETS_LIST_FIELDS, "deletions"];
+const SHEETS_TABS = ["deletions", "catalog", ...SHEETS_LIST_FIELDS];
 const SHEETS_HEADERS = {
   catalog: ["id", "category", "fields", "updatedAt"],
   wireTypes: ["value", "updatedAt"],
