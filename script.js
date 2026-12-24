@@ -4005,25 +4005,13 @@ function syncWireWidthUI() {
     label.textContent = `${mm.toFixed(2)} mm · ${wireWidthPt(mm).toFixed(4)} pt`;
   }
 }
-// US-71: default shape for riser (vertical-point) markers. Changing it
-// updates every riser in the open project immediately (same behaviour as
-// the line width slider).
+// US-71: default shape for riser (vertical-point) markers. It only feeds
+// newly placed points; risers already placed keep their own shape.
 function setRiserShape(shape) {
   const next = normalizeRiserShape(shape);
   if (state.riserShape === next) return;
   state.riserShape = next;
   try { localStorage.setItem("hiroisho_riser_shape", String(next)); } catch (_) {}
-  if (state.project && Array.isArray(state.project.items)) {
-    let touched = false;
-    for (const item of state.project.items) {
-      if (item && item.type === "riser") {
-        item.shape = next;
-        item.updatedAt = Date.now();
-        touched = true;
-      }
-    }
-    if (touched && typeof schedulePersist === "function") schedulePersist();
-  }
   syncRiserShapeUI();
   drawOverlayNow();
 }
@@ -4415,6 +4403,12 @@ function markerRadius(item) {
   else base = markerSizeForKind("count");
   return clamp(base, MARKER_MIN_PX, MARKER_MAX_PX);
 }
+// The border of a point-shaped mark follows the mark's radius: the old
+// fixed 2.5px was thicker than a 1px point, so a smallest-size count marker
+// looked like a solid blob instead of a point.
+function markerShapeStrokeWidth(r) {
+  return Math.max(0.5, Math.min(2.5, r * 0.5));
+}
 // Wire and rack endpoints follow the marker size instead of a fixed 2.4px dot,
 // which ignored the slider completely.
 function endpointRadius(item) {
@@ -4689,7 +4683,7 @@ function drawMarkerItem(ctx, item, showSelection) {
     ctx.beginPath();
     ctx.fillStyle = hexA(color, 0.42);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = markerShapeStrokeWidth(r);
     shapePath(ctx, p.x, p.y, r, normalizeCountShape(item.shape), item.rotation || 0);
     ctx.fill(); ctx.stroke();
     // The quantity is carried by the tag above the point only. Repeating it
@@ -4733,7 +4727,7 @@ function drawMarkerItem(ctx, item, showSelection) {
       // Arrows are open paths: stroke only (no fill).
       ctx.beginPath();
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = markerShapeStrokeWidth(rr);
       shapePath(ctx, p.x, p.y, rr, shape, 0);
       ctx.stroke();
     } else if (shape !== "circle") {
@@ -4741,7 +4735,7 @@ function drawMarkerItem(ctx, item, showSelection) {
       ctx.beginPath();
       ctx.fillStyle = hexA(color, 0.42);
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = markerShapeStrokeWidth(rr);
       shapePath(ctx, p.x, p.y, rr, shape, 0);
       ctx.fill(); ctx.stroke();
     } else {
@@ -7430,13 +7424,9 @@ function hitTest(pt) {
   const items = pageItems().filter(item => shapeVisible(item) || tagVisible(item));
   let best = null, bestDist = Infinity;
   const mctx = hitCanvasCtx();
-  // A handle that is showing always wins: it sits on top of every other item.
+  // Count and riser points are not grabbable on the plan (no dot pick, no
+  // tag pick, no rotation knob), so they never reach the handle checks.
   const sel = items.find(i => i.id === state.selectedId);
-  if (sel && (sel.type === "count" || sel.type === "riser")) {
-    const handleY = sel.y - 24 / state.baseH;
-    const hd = Math.hypot((sel.x - pt.x) * state.baseW, (handleY - pt.y) * state.baseH);
-    if (hd < 12) return { item: sel, dist: 0, part: "handle", vertex: -1 };
-  }
   // US-57/60: a selected guide's vertex handles (A, B and every bend) win
   // inside 16 CSS px, so they can always be grabbed even when a wire runs over
   // them. Midpoint handles are checked next only when no vertex handle is hit,
@@ -7473,6 +7463,9 @@ function hitTest(pt) {
   // the item's geometry.
   let tagHit = null;
   for (const item of items) {
+    // Count and riser points are not selectable on the plan, so their
+    // labels must not pick them either.
+    if (item.type === "count" || item.type === "riser") continue;
     if (pointInTag(item, pt, mctx)) tagHit = item;
   }
   if (tagHit) return { item: tagHit, dist: 0, vertex: -1, part: "tag" };
@@ -7484,17 +7477,10 @@ function hitTest(pt) {
   // reason: a wire drawn under a dot is closer to the pointer (0px) than the
   // dot's centre, so the dot could never be picked where it crossed a line.
   for (const item of items) {
-    // A marker whose layer is off must not be grabbable by its dot; only its
-    // visible label can pick it.
-    if ((item.type === "count" || item.type === "riser") && shapeVisible(item)) {
-      const d = Math.hypot((item.x - pt.x) * state.baseW, (item.y - pt.y) * state.baseH);
-      // Picking radius tracks the drawn dot (US-26): just past its edge,
-      // with a 6px floor so a shrunk marker stays tappable on a tablet.
-      // The old flat 14px floor swallowed clicks meant for wires/conduits
-      // placed right next to a marker.
-      const pick = Math.max(6, markerRadius(item) + 2);
-      if (d < pick && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
-    } else if (item.points && item.points.length >= 2 && shapeVisible(item) && item.type !== "guide") {
+    // Count and riser points are not grabbable by click on the plan: they
+    // must not enter the selected state nor be movable.
+    if (item.type === "count" || item.type === "riser") continue;
+    if (item.points && item.points.length >= 2 && shapeVisible(item) && item.type !== "guide") {
       for (let i = 0; i < item.points.length; i++) {
         const vp = item.points[i];
         const vd = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
@@ -14642,8 +14628,6 @@ function bindUI() {
     state.countShape = normalizeCountShape(e.target.value);
     e.target.value = state.countShape;
     localStorage.setItem("hiroisho_marker_shape", state.countShape);
-    const item = selectedItem();
-    if (item?.type === "count") { item.shape = state.countShape; item.updatedAt = Date.now(); drawOverlay(); afterChange(); }
   });
 
   // inspector
@@ -15386,6 +15370,10 @@ async function boot() {
     currentPdf,
     pageItems,
     pageNumber,
+    // Click picking on the plan and the point-shape outline stroke width,
+    // exposed so the count/riser pick rule can be checked without a mouse.
+    hitTest,
+    markerShapeStrokeWidth,
     // Drive module, exposed so the save/list behaviour can be checked from the
     // console without a real Google account.
     drive: { saveToDrive, listDriveProjects, buildProjectExport, fetchAllDriveFiles },
