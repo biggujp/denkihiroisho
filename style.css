@@ -3395,7 +3395,7 @@ body.float-window-dragging #wireTouchFloatingBar .wire-bar-head { cursor: grabbi
   .float-grip::after { content: ""; position: absolute; inset: -6px; }
 }
 @media (max-width: 639px) {
-  #zoomHudBar { padding: 2px 5px; gap: 3px; }
+  #zoomHudBar { padding: 2px 5px; gap: 3px; flex-wrap: wrap; row-gap: 3px; }
   #zoomHudBar button {
     min-width: 24px;
     min-height: 24px;
@@ -3405,6 +3405,7 @@ body.float-window-dragging #wireTouchFloatingBar .wire-bar-head { cursor: grabbi
     padding: 2px;
   }
   #zoomHudBar #btnZoomFit { padding: 2px 5px; }
+  #zoomHudBar #pageInput { min-height: 24px; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
   #verticalRiserControls #btnRiserDirUp,

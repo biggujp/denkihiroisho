@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261222s110" />
+  <link rel="stylesheet" href="style.css?v=20261222s113" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#FFFFFF" />
 </head>
@@ -432,13 +432,20 @@
         </div>
       </div>
 
-      <!-- Bottom-Left Zoom & Coordinates HUD -->
-      <div id="zoomHudBar" class="float-window absolute bottom-3 left-3 z-20 bg-white/85 backdrop-blur border border-gray-800 rounded-xl px-2.5 py-1 flex items-center gap-2 text-[11px] pointer-events-auto">
+      <!-- Top-Left Zoom & Coordinates HUD (with PDF page controls) -->
+      <div id="zoomHudBar" class="float-window absolute top-3 left-3 z-20 bg-white/85 backdrop-blur border border-gray-800 rounded-xl px-2.5 py-1 flex items-center gap-2 text-[11px] pointer-events-auto">
         <span class="float-grip" data-float-drag="zoomHudBar" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิก/แตะสองครั้งเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
         <button id="btnZoomOut" class="px-1.5 hover:text-amber-400 font-bold">−</button>
         <span id="zoomLevelText" class="font-mono text-gray-600">100%</span>
         <button id="btnZoomIn" class="px-1.5 hover:text-amber-400 font-bold">+</button>
         <button id="btnZoomFit" class="px-1.5 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-600 text-[10px] inline-flex items-center gap-1"><i data-lucide="maximize" class="w-3 h-3"></i>พอดีจอ</button>
+        <span class="w-px h-4 bg-gray-200 shrink-0"></span>
+        <div role="group" aria-label="เปลี่ยนหน้า PDF" class="flex items-center gap-0.5 shrink-0">
+          <button id="btnPrevPage" type="button" class="px-1.5 py-0.5 rounded font-bold text-gray-600 hover:bg-gray-100 hover:text-amber-400 disabled:opacity-35 disabled:pointer-events-none" title="หน้าก่อนหน้า (PageUp / Alt+←)">◀</button>
+          <input id="pageInput" type="number" min="1" disabled class="w-8 h-6 bg-transparent text-center font-mono text-[11px] text-gray-700 rounded border border-transparent focus:outline-none focus:bg-gray-100 focus:border-sky-400 disabled:opacity-50" title="พิมพ์เลขหน้าที่ต้องการ แล้วกด Enter" aria-label="เลขหน้า PDF">
+          <span id="pageTotalText" class="font-mono text-[11px] text-gray-400 whitespace-nowrap">/0</span>
+          <button id="btnNextPage" type="button" class="px-1.5 py-0.5 rounded font-bold text-gray-600 hover:bg-gray-100 hover:text-amber-400 disabled:opacity-35 disabled:pointer-events-none" title="หน้าถัดไป (PageDown / Alt+→)">▶</button>
+        </div>
       </div>
 
       <!-- AI Region Selection Banner (Multi-Shape: Rect / Polygon / Lasso + Live Dimensions + Adjustable Region) -->
@@ -543,12 +550,6 @@
                     </select>
 
                     <div class="flex flex-wrap items-center justify-between gap-1">
-                      <div class="flex items-center gap-1 bg-gray-100 border border-gray-700 rounded-lg px-1 py-0.5 shrink-0">
-                        <button id="btnPrevPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-gray-100 text-gray-600 font-bold" title="หน้าก่อนหน้า (PageUp / Alt+←)">◀</button>
-                        <input id="pageInput" type="number" min="1" disabled class="w-11 bg-transparent text-center font-mono text-[11px] text-gray-700 rounded focus:outline-none focus:bg-gray-100 disabled:opacity-50" title="พิมพ์เลขหน้าที่ต้องการ แล้วกด Enter">
-                        <span id="pageTotalText" class="font-mono text-[11px] text-gray-400">/0</span>
-                        <button id="btnNextPage" type="button" class="px-1.5 py-0.5 rounded hover:bg-gray-100 text-gray-600 font-bold" title="หน้าถัดไป (PageDown / Alt+→)">▶</button>
-                      </div>
 
                       <div class="flex items-center gap-1 min-w-0">
                         <select id="selectPageScale" class="bg-gray-100 border border-gray-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-amber-300 font-bold" title="มาตราส่วนแยกอิสระรายหน้า">
@@ -2322,6 +2323,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261222s110"></script>
+  <script type="module" src="script.js?v=20261222s113"></script>
 </body>
 </html>
