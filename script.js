@@ -269,14 +269,14 @@ const PEN_TO_PX = {
 };
 // US-44: one validation point for count-marker shapes. Anything missing or
 // not in the known set becomes a circle; valid stored shapes are preserved.
-const COUNT_SHAPES = new Set(["circle", "square", "rect", "triangle", "hexagon", "octagon", "star", "cross"]);
+const COUNT_SHAPES = new Set(["circle", "square", "rect", "triangle", "hexagon", "octagon", "star"]);
 function normalizeCountShape(shape) {
   return COUNT_SHAPES.has(shape) ? shape : "circle";
 }
 // US-71: riser (vertical-point) shapes. The requested set is rect (▬ สี่เหลี่ยมผืนผ้า),
 // square (■ สี่เหลี่ยมด้านเท่า) and the two arrows (▲ ลูกศรขึ้น / ▼ ลูกศรลง).
 // "circle" stays the default so existing risers keep rendering as before.
-const RISER_SHAPES = new Set(["circle", "rect", "square", "up", "down", "cross"]);
+const RISER_SHAPES = new Set(["circle", "rect", "square", "up", "down"]);
 function normalizeRiserShape(shape) {
   return RISER_SHAPES.has(shape) ? shape : "circle";
 }
@@ -330,6 +330,9 @@ const MARKER_SIZE_KEYS = {
   rackRiser: "hiroisho_rack_riser_marker_size"
 };
 const LEGACY_MARKER_SIZE_KEY = "hiroisho_marker_size";
+// Default fill opacity for point-shaped markers (circle/rect/square): 30%
+// so the plan shows through the middle of the mark.
+const POINT_MARKER_OPACITY = 0.3;
 function normalizeMarkerSize(v, fallback = MARKER_SIZE_DEFAULT) {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return fallback;
@@ -4681,7 +4684,7 @@ function drawMarkerItem(ctx, item, showSelection) {
     const r = markerRadius(item);
     const color = penItemColor(item);
     ctx.beginPath();
-    ctx.fillStyle = hexA(color, 0.42);
+    ctx.fillStyle = hexA(color, POINT_MARKER_OPACITY);
     ctx.strokeStyle = color;
     ctx.lineWidth = markerShapeStrokeWidth(r);
     shapePath(ctx, p.x, p.y, r, normalizeCountShape(item.shape), item.rotation || 0);
@@ -4719,9 +4722,8 @@ function drawMarkerItem(ctx, item, showSelection) {
     const p = toBase(item.x, item.y);
     const color = penItemColor(item);
     const rr = markerRadius(item);
-    // US-70 follow-up: the default is a plain filled circle (bright red pen
-    // dot), not a hollow ring. Screen overlay and every PDF export path
-    // share this painter.
+    // US-70 follow-up: the default shape is a circle. Screen overlay and
+    // every PDF export path share this painter.
     const shape = normalizeRiserShape(item.shape);
     if (shape === "up" || shape === "down") {
       // Arrows are open paths: stroke only (no fill).
@@ -4733,16 +4735,20 @@ function drawMarkerItem(ctx, item, showSelection) {
     } else if (shape !== "circle") {
       // rect/square: count-style tinted frame + stroke.
       ctx.beginPath();
-      ctx.fillStyle = hexA(color, 0.42);
+      ctx.fillStyle = hexA(color, POINT_MARKER_OPACITY);
       ctx.strokeStyle = color;
       ctx.lineWidth = markerShapeStrokeWidth(rr);
       shapePath(ctx, p.x, p.y, rr, shape, 0);
       ctx.fill(); ctx.stroke();
     } else {
+      // The circle is a light/translucent disc with a thin outline, the
+      // same treatment as count markers (not a solid filled dot).
       ctx.beginPath();
-      ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
+      ctx.fillStyle = hexA(color, POINT_MARKER_OPACITY);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = markerShapeStrokeWidth(rr);
+      shapePath(ctx, p.x, p.y, rr, "circle", 0);
+      ctx.fill(); ctx.stroke();
     }
     if (selected) {
       ctx.strokeStyle = "#facc15";
@@ -7424,9 +7430,13 @@ function hitTest(pt) {
   const items = pageItems().filter(item => shapeVisible(item) || tagVisible(item));
   let best = null, bestDist = Infinity;
   const mctx = hitCanvasCtx();
-  // Count and riser points are not grabbable on the plan (no dot pick, no
-  // tag pick, no rotation knob), so they never reach the handle checks.
+  // A handle that is showing always wins: it sits on top of every other item.
   const sel = items.find(i => i.id === state.selectedId);
+  if (sel && (sel.type === "count" || sel.type === "riser")) {
+    const handleY = sel.y - 24 / state.baseH;
+    const hd = Math.hypot((sel.x - pt.x) * state.baseW, (handleY - pt.y) * state.baseH);
+    if (hd < 12) return { item: sel, dist: 0, part: "handle", vertex: -1 };
+  }
   // US-57/60: a selected guide's vertex handles (A, B and every bend) win
   // inside 16 CSS px, so they can always be grabbed even when a wire runs over
   // them. Midpoint handles are checked next only when no vertex handle is hit,
@@ -7463,8 +7473,8 @@ function hitTest(pt) {
   // the item's geometry.
   let tagHit = null;
   for (const item of items) {
-    // Count and riser points are not selectable on the plan, so their
-    // labels must not pick them either.
+    // Count and riser labels never pick them (their dots do), so their
+    // labels must not select the marker either.
     if (item.type === "count" || item.type === "riser") continue;
     if (pointInTag(item, pt, mctx)) tagHit = item;
   }
@@ -7477,10 +7487,17 @@ function hitTest(pt) {
   // reason: a wire drawn under a dot is closer to the pointer (0px) than the
   // dot's centre, so the dot could never be picked where it crossed a line.
   for (const item of items) {
-    // Count and riser points are not grabbable by click on the plan: they
-    // must not enter the selected state nor be movable.
-    if (item.type === "count" || item.type === "riser") continue;
-    if (item.points && item.points.length >= 2 && shapeVisible(item) && item.type !== "guide") {
+    // A marker whose layer is off must not be grabbable by its dot; only its
+    // visible label can pick it.
+    if ((item.type === "count" || item.type === "riser") && shapeVisible(item)) {
+      const d = Math.hypot((item.x - pt.x) * state.baseW, (item.y - pt.y) * state.baseH);
+      // Picking radius tracks the drawn dot (US-26): just past its edge,
+      // with a 6px floor so a shrunk marker stays tappable on a tablet.
+      // The old flat 14px floor swallowed clicks meant for wires/conduits
+      // placed right next to a marker.
+      const pick = Math.max(6, markerRadius(item) + 2);
+      if (d < pick && d < bestDist) { best = { item, dist: d, vertex: -1 }; bestDist = d; }
+    } else if (item.points && item.points.length >= 2 && shapeVisible(item) && item.type !== "guide") {
       for (let i = 0; i < item.points.length; i++) {
         const vp = item.points[i];
         const vd = Math.hypot((vp.x - pt.x) * state.baseW, (vp.y - pt.y) * state.baseH);
@@ -7659,7 +7676,7 @@ function endDrag() {
 }
 function shapeLabel(shape) {
   const normalized = normalizeCountShape(shape);
-  return ({ circle: "● วงกลม", square: "■ สี่เหลี่ยม", rect: "▬ ผืนผ้า", triangle: "▲ สามเหลี่ยม", hexagon: "⬢ หกเหลี่ยม", octagon: "⬣ แปดเหลี่ยม", star: "★ ดาว", cross: "✚ กากบาท" })[normalized];
+  return ({ circle: "● วงกลม", square: "■ สี่เหลี่ยม", rect: "▬ ผืนผ้า", triangle: "▲ สามเหลี่ยม", hexagon: "⬢ หกเหลี่ยม", octagon: "⬣ แปดเหลี่ยม", star: "★ ดาว" })[normalized];
 }
 /* ---- Pen / touch input helpers ----------------------------------- *
  * โหมดปากกา: เช็คการป้อนข้อมูลจาก e.pointerType ทุกครั้ง ฝ่ามือ (touch
