@@ -12796,6 +12796,43 @@ async function closeOrLeaveRoom() {
  * 16. AI assistant (OpenRouter / OpenAI / Gemini compatible)
  * ------------------------------------------------------------------ */
 const DEFAULT_AI_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+const DEFAULT_BACKUP_MODEL = "openrouter/auto";
+// Fallback list of known model ids. refreshAiModelSelect() replaces these
+// with the live catalog when one is available (window.__hiroishoAiModels or
+// window.__openbotModels), so newly published models appear without a reload.
+const AI_MODEL_SUGGESTIONS = [
+  "deepseek/deepseek-v4.1-flash-1017",
+  "deepseek/deepseek-v4.1-flash",
+  "google/gemini-3.5-flash-lite",
+  "google/gemini-3.5-flash",
+  "google/gemini-3.8-flash",
+  "google/gemini-3.1-pro-preview",
+  "anthropic/claude-sonnet-5",
+  "openai/gpt-5.4",
+  "gemini-3.5-flash",
+  "gemini-3.1-pro-preview",
+  "gpt-4o"
+];
+function aiModelCatalog() {
+  const g = window.__hiroishoAiModels || window.__openbotModels;
+  if (Array.isArray(g) && g.length) return g;
+  if (g && Array.isArray(g.models)) return g.models.map(m => typeof m === "string" ? m : (m && (m.id || m.value)) || "");
+  return AI_MODEL_SUGGESTIONS.slice();
+}
+function refreshAiModelSelect() {
+  const sel = $("inputAiModelName");
+  if (!sel || sel.tagName !== "SELECT") return;
+  const current = sel.dataset.current || sel.value || "";
+  const ids = aiModelCatalog();
+  if (current && ids.indexOf(current) < 0) ids.push(current);
+  const opts = ['<option value=""></option>'];
+  for (const id of ids) {
+    opts.push('<option value="' + escapeHtml(id) + '"' + (id === current ? " selected" : "") + "></option>");
+  }
+  sel.innerHTML = opts.join("");
+  if (current) sel.value = current;
+}
+window.__refreshAiModelSelect = refreshAiModelSelect;
 function aiSettings() {
   const provider = $("selectAiProvider")?.value || "openrouter";
   let endpoint = "";
@@ -12803,19 +12840,28 @@ function aiSettings() {
   if (provider === "openai") endpoint = "https://api.openai.com/v1/chat/completions";
   if (provider === "gemini") endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
   if (provider === "custom") endpoint = $("inputAiCustomEndpoint")?.value.trim() || "";
+  const primaryModel = $("inputAiModelName")?.value.trim() || localStorage.getItem("hiroisho_ai_model") || DEFAULT_AI_MODEL;
+  const backupModelsStr = localStorage.getItem("hiroisho_ai_backup_models");
+  const backupModels = backupModelsStr ? JSON.parse(backupModelsStr) : [];
   return {
     provider,
     endpoint,
     key: $("inputOpenRouterApiKey")?.value.trim() || localStorage.getItem("hiroisho_ai_key") || "",
-    model: $("inputAiModelName")?.value.trim() || localStorage.getItem("hiroisho_ai_model") || DEFAULT_AI_MODEL
+    model: primaryModel,
+    backupModels: backupModels
   };
 }
 function loadAiSettings() {
   const saved = readJSON("hiroisho_ai_config", null) || {};
   if ($("selectAiProvider")) $("selectAiProvider").value = saved.provider || "openrouter";
   if ($("inputAiCustomEndpoint")) $("inputAiCustomEndpoint").value = saved.endpoint || "";
-  if ($("inputAiModelName")) $("inputAiModelName").value = saved.model || DEFAULT_AI_MODEL;
+  if ($("inputAiModelName")) {
+    const modelSel = $("inputAiModelName");
+    modelSel.dataset.current = saved.model || DEFAULT_AI_MODEL;
+    refreshAiModelSelect();
+  }
   if ($("inputOpenRouterApiKey")) $("inputOpenRouterApiKey").value = localStorage.getItem("hiroisho_ai_key") || "";
+  if ($("inputAiBackupModels")) $("inputAiBackupModels").value = saved.backupModels || "";
   toggleAiCustomEndpoint();
 }
 function saveAiSettings() {
@@ -12824,7 +12870,8 @@ function saveAiSettings() {
   if (s.provider === "custom" && !s.endpoint) { showToast("กรุณากรอก Endpoint", "warn"); return; }
   localStorage.setItem("hiroisho_ai_key", s.key);
   localStorage.setItem("hiroisho_ai_model", s.model);
-  writeJSON("hiroisho_ai_config", { provider: s.provider, endpoint: s.endpoint, model: s.model });
+  localStorage.setItem("hiroisho_ai_backup_models", JSON.stringify(s.backupModels));
+  writeJSON("hiroisho_ai_config", { provider: s.provider, endpoint: s.endpoint, model: s.model, backupModels: s.backupModels });
   showToast("บันทึกการตั้งค่า AI แล้ว", "success");
   $("aiApiSettingsPanel")?.classList.add("hidden");
 }
@@ -12923,25 +12970,41 @@ async function aiRequest(messages) {
   const s = aiSettings();
   if (!s.key) throw new Error("ยังไม่ได้ตั้งค่า API Key (กด ⚙️ API ด้านบน)");
   if (!s.endpoint) throw new Error("ยังไม่ได้ตั้งค่า Endpoint");
-  const res = await fetch(s.endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${s.key}`,
-      "HTTP-Referer": location.origin,
-      "X-Title": "Hiroisho Pro"
-    },
-    body: JSON.stringify({ model: s.model, messages, temperature: 0.2 })
-  });
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`;
-    try { const j = await res.json(); msg = j.error?.message || j.message || msg; } catch (_) {}
-    throw new Error(msg);
+  
+  // Try primary model first, then fallback models
+  const modelsToTry = [s.model, ...s.backupModels.filter(m => m !== "")];
+  
+  let lastError = null;
+  for (const model of modelsToTry) {
+    try {
+      const res = await fetch(s.endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${s.key}`,
+          "HTTP-Referer": location.origin,
+          "X-Title": "Hiroisho Pro"
+        },
+        body: JSON.stringify({ model, messages, temperature: 0.2 })
+      });
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try { const j = await res.json(); msg = j.error?.message || j.message || msg; } catch (_) {}
+        lastError = new Error(msg);
+        continue; // Try next model
+      }
+      const json = await res.json();
+      const content = json.choices?.[0]?.message?.content;
+      if (Array.isArray(content)) return content.map(p => p.text || "").join("\n");
+      return String(content || "");
+    } catch (e) {
+      lastError = e;
+      continue; // Try next model
+    }
   }
-  const json = await res.json();
-  const content = json.choices?.[0]?.message?.content;
-  if (Array.isArray(content)) return content.map(p => p.text || "").join("\n");
-  return String(content || "");
+  
+  // All models failed
+  throw lastError || new Error("AI ตอบไม่สำเร็จ: ไม่มีโมเดลใดตอบสำเร็จ");
 }
 function parseJsonBlock(text) {
   if (!text) return null;
