@@ -448,7 +448,13 @@
         </div>
       </div>
 
-      <!-- AI Region Selection Banner (Multi-Shape: Rect / Polygon / Lasso + Live Dimensions + Adjustable Region) -->
+      <!-- OLD AI COMPONENTS (hidden, replaced by AI Takeoff Dock) -->
+<aside id="aiChatDrawer" class="ai-float hidden bg-white/95 border border-purple-500/40 flex-col overflow-hidden text-xs rounded-2xl shadow-2xl">
+</aside>
+<div id="aiApiSettingsPanel" class="hidden p-2.5 border-b border-gray-800 bg-gray-100/95 space-y-2 shrink-0">
+</div>
+
+<!-- AI Region Selection Banner (Multi-Shape: Rect / Polygon / Lasso + Live Dimensions + Adjustable Region) -->
       <div id="aiRegionBanner" class="float-window hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-purple-50 backdrop-blur border border-purple-300 rounded-xl px-3.5 py-2 shadow-2xl flex flex-wrap items-center justify-center gap-2 text-xs pointer-events-auto max-w-[95vw]">
         <span class="float-grip" data-float-drag="aiRegionBanner" title="ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิก/แตะสองครั้งเพื่อกลับตำแหน่งเริ่มต้น" aria-hidden="true">⠿</span>
         <span class="text-purple-200 font-bold flex items-center gap-1.5"><i data-lucide="scan" class="w-3.5 h-3.5"></i><span id="aiRegionBannerText">เลือกพื้นที่โซน (ลากกรอบ / จิ้มหลายเหลี่ยม / วาดอิสระ)</span></span>

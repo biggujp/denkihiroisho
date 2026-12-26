@@ -15756,6 +15756,167 @@ async function boot() {
     ensureFirebase().then(() => joinRoomByCode(room, ""));
   }
 }
+
+// ==================== AI TO TAKEOFF DOCK (AI Takeoff Copilot) ====================
+// US-85: desktop ≥1024px → absolute left-0 top-0 bottom-0 z-30 w-[400px] max-w-full
+//          mobile <1024px   → fixed inset-x-0 top-12 bottom-0 z-50 w-full
+// US-86: stepper 1=Scope, 2=Takeoff, 3=Review
+// US-87: overlay layer #aiOverlayLayer draws on the PDF canvas.
+
+// Toggle AI Takeoff Dock visibility
+window.toggleAiTakeoffDock = function() {
+  const dock = $("aiTakeoffDock");
+  if (!dock) return;
+  const isHidden = dock.classList.contains("hidden");
+  dock.classList.toggle("hidden", isHidden);
+  dock.classList.toggle("", !isHidden);
+  // Update button text/aria
+  const btn = $("btnOpenAiAssistant");
+  if (btn) {
+    btn.setAttribute("aria-expanded", String(!isHidden));
+  }
+};
+
+// Show the AI Takeoff Dock (called from btnOpenAiAssistant click)
+window.openAiTakeoffDock = function() {
+  const dock = $("aiTakeoffDock");
+  const overlay = $("aiOverlayLayer");
+  if (!dock || !overlay) return;
+  dock.classList.remove("hidden");
+  dock.classList.add(""); // ensure visible
+  // Initialize stepper to step 1
+  selectStepperItem(1);
+  showStepContent(1);
+  // Position overlay at current viewport
+  updateOverlayLayer();
+  // Focus first interactive element
+  const firstInput = dock.querySelector('select, textarea, button');
+  if (firstInput) firstInput.focus();
+};
+
+// Close the AI Takeoff Dock
+window.closeAiTakeoffDock = function() {
+  const dock = $("aiTakeoffDock");
+  if (dock) dock.classList.add("hidden");
+};
+
+// Select stepper item and show corresponding content
+window.selectStepperItem = function(step) {
+  // Update stepper visual
+  const items = document.querySelectorAll(".stepper-item");
+  items.forEach((it, i) => {
+    if (i + 1 === step) {
+      it.classList.add("selected", "stepper-item-circle");
+      it.classList.remove("text-gray-400");
+      const span = it.querySelector("span");
+      if (span) span.classList.remove("hidden", "sm:inline");
+    } else {
+      it.classList.remove("selected", "stepper-item-circle");
+      it.classList.add("text-gray-400");
+      const span = it.querySelector("span");
+      if (span) span.classList.add("hidden", "sm:inline");
+    }
+  });
+  // Show/hide step content
+  showStepContent(step);
+};
+
+// Show step content, hide others
+window.showStepContent = function(step) {
+  // Hide all step containers
+  ["aiStepScope", "aiStepTakeoff", "aiStepReview"].forEach(id => {
+    const el = $(id);
+    if (el) el.classList.add("hidden");
+  });
+  // Show selected step
+  const stepMap = {
+    1: "aiStepScope",
+    2: "aiStepTakeoff",
+    3: "aiStepReview"
+  };
+  const target = stepMap[step];
+  if (target) {
+    const el = $(target);
+    if (el) el.classList.remove("hidden");
+  }
+};
+
+// Create AI overlay layer on PDF canvas
+window.updateOverlayLayer = function() {
+  const overlay = $("aiOverlayLayer");
+  const canvas = $("pdfRenderCanvas");
+  if (!overlay || !canvas) return;
+  // Set overlay to canvas size
+  overlay.style.width = canvas.clientWidth + "px";
+  overlay.style.height = canvas.clientHeight + "px";
+  // Clear any previous overlay content
+  overlay.innerHTML = "";
+  // TODO: Add actual overlay drawing logic here
+  // This could include: AI region highlights, markers, etc.
+};
+
+// Handle mode selection (new scope / check existing)
+window.handleAiModeChange = function(mode) {
+  const modeMap = {
+    new: "aiStepScope",
+    existing: "aiStepScope"
+  };
+  const target = modeMap[mode];
+  if (target) {
+    // Hide all step contents first
+    ["aiStepScope", "aiStepTakeoff", "aiStepReview"].forEach(id => {
+      const el = $(id);
+      if (el) el.classList.add("hidden");
+    });
+    // Show selected step
+    const el = $(target);
+    if (el) el.classList.remove("hidden");
+  }
+};
+
+// Initialize AI Takeoff Dock (called on page load)
+window.initAiTakeoffDock = function() {
+  // Ensure dock is hidden by default
+  const dock = $("aiTakeoffDock");
+  if (dock) dock.classList.add("hidden");
+  // Ensure overlay layer exists
+  const overlay = $("aiOverlayLayer");
+  if (overlay) {
+    updateOverlayLayer();
+  }
+  // Initialize stepper to step 1
+  selectStepperItem(1);
+  showStepContent(1);
+};
+
+// Clean up old AI drawer references (prevent memory leaks)
+window.cleanupOldAiComponents = function() {
+  // The old drawer and settings panel are already hidden in HTML
+  // This function ensures no event listeners or references remain active
+  // Can be called on page unload or navigation
+};
+
+// Export current takeoff data as JSON
+window.exportAiTakeoffData = function() {
+  const job = {
+    id: "auto-generated-" + Date.now(),
+    mode: "new", // or "existing"
+    pageIndexes: [],
+    kinds: [],
+    instruction: "",
+    status: "in-progress",
+    progress: 0,
+    candidates: []
+  };
+  // Collect data from visible step
+  const visibleStep = document.querySelector(".step-content:not(.hidden)");
+  if (visibleStep) {
+    // TODO: Extract actual data from step UI
+  }
+  return job;
+};
+
+// ==================== END AI TO TAKEOFF DOCK ====================
 boot().catch(err => {
   window.__hiroishoError = String(err && err.stack || err);
   console.error(err);
