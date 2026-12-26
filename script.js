@@ -12837,6 +12837,32 @@ function aiModelsForProvider(provider) {
   if (AI_MODELS_BY_PROVIDER[provider]) return AI_MODELS_BY_PROVIDER[provider].slice();
   return aiModelCatalog();
 }
+function allModelIds() {
+  const ids = [];
+  for (const p of Object.keys(AI_MODELS_BY_PROVIDER)) {
+    for (const m of AI_MODELS_BY_PROVIDER[p]) if (ids.indexOf(m) < 0) ids.push(m);
+  }
+  if (window.__hiroishoAiModels || window.__openbotModels) {
+    const cat = aiModelCatalog();
+    for (const m of cat) if (ids.indexOf(m) < 0) ids.push(m);
+  }
+  return ids;
+}
+function modelEndpoint(model, fallback) {
+  for (const p of Object.keys(AI_MODELS_BY_PROVIDER)) {
+    if (AI_MODELS_BY_PROVIDER[p].indexOf(model) >= 0) return endpointForProvider(p) || fallback;
+  }
+  return fallback;
+}
+function anyModelWorksWithoutKey(s) {
+  const models = [s.model, ...s.backupModels.filter(m => m)].filter(Boolean);
+  for (const m of models) {
+    let ep = (m === s.model) ? s.endpoint : modelEndpoint(m, s.endpoint);
+    if (!ep) continue;
+    if (ep === endpointForProvider("opencode")) return true;
+  }
+  return false;
+}
 function refreshAiModelSelect() {
   const sel = $("inputAiModelName");
   if (!sel || sel.tagName !== "SELECT") return;
@@ -12854,8 +12880,7 @@ function refreshAiModelSelect() {
 function refreshAiBackupSelect() {
   const sel = $("inputAiBackupModels");
   if (!sel || sel.tagName !== "SELECT") return;
-  const provider = $("selectAiProvider")?.value || "openrouter";
-  const ids = aiModelsForProvider(provider);
+  const ids = allModelIds();
   // Only keep selections that are still available for this provider.
   const current = ids.filter(id => Array.from(sel.options).some(o => o.value === id && o.selected));
   const opts = ids.map(id => '<option value="' + escapeHtml(id) + '"></option>');
@@ -12891,14 +12916,18 @@ function aiBackupModelsValue() {
   const backupModelsStr = localStorage.getItem("hiroisho_ai_backup_models");
   return backupModelsStr ? JSON.parse(backupModelsStr) : [];
 }
+function endpointForProvider(provider) {
+  if (provider === "openrouter") return "https://openrouter.ai/api/v1/chat/completions";
+  if (provider === "opencode") return "https://opencode.ai/api/v1/chat/completions";
+  if (provider === "openai") return "https://api.openai.com/v1/chat/completions";
+  if (provider === "gemini") return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+  return "";
+}
 function aiSettings() {
   const provider = $("selectAiProvider")?.value || "openrouter";
   let endpoint = "";
-  if (provider === "openrouter") endpoint = "https://openrouter.ai/api/v1/chat/completions";
-  if (provider === "opencode") endpoint = "https://opencode.ai/api/v1/chat/completions";
-  if (provider === "openai") endpoint = "https://api.openai.com/v1/chat/completions";
-  if (provider === "gemini") endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
   if (provider === "custom") endpoint = $("inputAiCustomEndpoint")?.value.trim() || "";
+  else endpoint = endpointForProvider(provider);
   const model = aiModelValue();
   const backupModels = aiBackupModelsValue();
   return {
@@ -12936,7 +12965,7 @@ function loadAiSettings() {
 }
 function saveAiSettings() {
   const s = aiSettings();
-  if (s.provider !== "opencode" && s.provider !== "custom" && !s.key) { showToast("กรุณากรอก API Key", "warn"); return; }
+  if (!anyModelWorksWithoutKey(s) && !s.key) { showToast("กรุณากรอก API Key", "warn"); return; }
   if (s.provider === "custom" && !s.endpoint) { showToast("กรุณากรอก Endpoint", "warn"); return; }
   localStorage.setItem("hiroisho_ai_key", s.key);
   localStorage.setItem("hiroisho_ai_model", s.model);
@@ -13042,15 +13071,18 @@ async function aiImageDataUrl(crop = null, maxWidth = 1600) {
 }
 async function aiRequest(messages) {
   const s = aiSettings();
-  const needsKey = s.provider !== "opencode" && s.provider !== "custom";
-  if (needsKey && !s.key) throw new Error("ยังไม่ได้ตั้งค่า API Key (กด ⚙️ API ด้านบน)");
-  if (!s.endpoint) throw new Error("ยังไม่ได้ตั้งค่า Endpoint");
   
   // Try primary model first, then fallback models
   const modelsToTry = [s.model, ...s.backupModels.filter(m => m !== "")].filter(m => m);
   
   let lastError = null;
   for (const model of modelsToTry) {
+    // Backup models may belong to a different provider; use that provider's endpoint.
+    const endpoint = (model === s.model) ? s.endpoint : modelEndpoint(model, s.endpoint);
+    if (!endpoint) {
+      lastError = new Error("ยังไม่ได้ตั้งค่า Endpoint สำหรับโมเดล " + model);
+      continue;
+    }
     try {
       const headers = {
         "Content-Type": "application/json",
@@ -13058,7 +13090,7 @@ async function aiRequest(messages) {
         "X-Title": "Hiroisho Pro"
       };
       if (s.key) headers["Authorization"] = `Bearer ${s.key}`;
-      const res = await fetch(s.endpoint, {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers,
         body: JSON.stringify({ model, messages, temperature: 0.2 })
@@ -13104,7 +13136,7 @@ async function aiSendQa() {
   const prompt = input?.value.trim();
   if (!prompt) return;
   const s = aiSettings();
-  if (s.provider !== "opencode" && s.provider !== "custom" && !s.key) {
+  if (!anyModelWorksWithoutKey(s) && !s.key) {
     aiBubble("กรุณาตั้งค่า API Key ก่อนใช้งาน AI (กดปุ่ม ⚙️ API ด้านบน)", "error");
     $("aiApiSettingsPanel")?.classList.remove("hidden");
     return;
