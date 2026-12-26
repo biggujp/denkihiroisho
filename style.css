@@ -1859,7 +1859,8 @@ body.mobile-sheet-open { overscroll-behavior: none; }
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
   max-height: min(560px, calc(100dvh - 16px));
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 #aiChatDrawer.ai-float.flex { display: flex; }
 @media (max-width: 639.98px) {
