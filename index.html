@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261222s115" />
+  <link rel="stylesheet" href="style.css?v=20261222s121" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23f59e0b'/%3E%3Cpath d='M22.5 7 12 22h6l-1.5 11L28 16h-6l.5-9z' fill='%23fffbeb'/%3E%3Ccircle cx='31' cy='31' r='3' fill='%230ea5e9' stroke='%23e0f2fe' stroke-width='1.2'/%3E%3C/svg%3E" />
   <meta name="theme-color" content="#FFFFFF" />
 </head>
@@ -1436,24 +1436,28 @@
           <label class="block text-[10px] text-gray-400 mb-0.5">API Key *</label>
           <input type="password" id="inputOpenRouterApiKey" placeholder="sk-... / AIza..." class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-purple-200 font-mono focus:border-purple-400 focus:outline-none" />
         </div>
-        <div id="aiModelPrimaryField" class="space-y-1">
-  <label for="inputAiModelName" class="block text-[10px] font-semibold text-gray-600">โมเดลหลัก (Primary model)</label>
-  <select id="inputAiModelName" class="w-full h-9 bg-white border border-gray-300 rounded-lg px-2 text-[11px] font-mono text-gray-900 focus:border-purple-500 focus:outline-none">
-    <option value="">— เลือกโมเดลหลัก —</option>
-  </select>
-  <input id="inputAiModelNameCustom" type="text" class="hidden w-full h-9 bg-white border border-gray-300 rounded-lg px-2 text-[11px] font-mono text-gray-900" placeholder="พิมพ์ชื่อโมเดล เช่น my-model-large" />
-</div>
-
-<div id="aiModelBackupField" class="space-y-1">
-  <label for="inputAiBackupModels" class="block text-[10px] font-semibold text-gray-600">โมเดลสำรอง (Backup model) <span class="font-normal text-gray-400">· ไม่บังคับ</span></label>
-  <select id="inputAiBackupModels" class="w-full h-9 bg-white border border-gray-300 rounded-lg px-2 text-[11px] font-mono text-gray-900 focus:border-purple-500 focus:outline-none">
-    <option value="">— ไม่ใช้โมเดลสำรอง —</option>
-  </select>
-  <input id="inputAiBackupModelsCustom" type="text" class="hidden w-full h-9 bg-white border border-gray-300 rounded-lg px-2 text-[11px] font-mono text-gray-900" placeholder="ไม่บังคับ เช่น my-model-mini" />
-  <p class="text-[10px] text-gray-500 leading-snug">ใช้เป็นตัวเลือกถัดไปอัตโนมัติเมื่อโมเดลหลักใช้งานไม่ได้</p>
-</div>
-
-<button id="btnSaveOpenRouterConfig" type="button" class="w-full h-9 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs">บันทึก</button>
+        <div>
+          <label class="block text-[10px] text-gray-400 mb-0.5">ชื่อโมเดล (Model ID)</label>
+          <div class="flex gap-1">
+            <select id="inputAiModelName" class="min-w-0 flex-1 bg-white border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-amber-300 font-mono focus:border-purple-400 focus:outline-none"><option value=""></option></select>
+            <div id="aiModelNameInputGroup" class="hidden min-w-0 w-full">
+              <input type="text" id="inputAiModelNameCustom" placeholder="เช่น deepseek/deepseek-v4.1-flash-1017" class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-amber-300 font-mono focus:border-purple-400 focus:outline-none" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-[10px] text-gray-400 mb-0.5">โมเดลสำรอง (Backup Models)</label>
+            <div class="flex gap-1">
+              <select id="inputAiBackupModels" multiple class="min-w-0 flex-1 bg-white border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-sky-300 font-mono focus:border-purple-400 focus:outline-none"></select>
+              <div id="aiBackupModelsInputGroup" class="hidden min-w-0 w-full">
+                <input type="text" id="inputAiBackupModelsCustom" placeholder="ใส่ชื่อโมเดลเพิ่มเติม (คั่นด้วยเครื่องหมายจัตวา) เช่น openrouter/anthropic/claude-3.5-sonnet" class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-sky-300 font-mono focus:border-purple-400 focus:outline-none" />
+              </div>
+            </div>
+            <small class="text-[9px] text-gray-500">เลือกได้หลายตัว และระบบจะลองใช้ต่อเมื่อโมเดลหลักล้มเหลว</small>
+          </div>
+          <div class="flex justify-end">
+            <button id="btnSaveOpenRouterConfig" type="button" class="shrink-0 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]">บันทึก</button>
+          </div>
+        </div>
       </div>
 
       <!-- Blueprint Action Bar -->
@@ -2322,6 +2326,6 @@
   <span id="orthoLiveText" role="status" aria-live="polite">Ortho: ปิด — วาดช่วงเส้นใหม่อิสระ</span>
 
   <!-- ==================== MAIN APPLICATION SCRIPT (ES MODULES) ==================== -->
-  <script type="module" src="script.js?v=20261222s115"></script>
+  <script type="module" src="script.js?v=20261222s121"></script>
 </body>
 </html>

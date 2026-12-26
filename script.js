@@ -12798,8 +12798,9 @@ async function closeOrLeaveRoom() {
 const DEFAULT_AI_MODEL = "openrouter/free";
 const DEFAULT_BACKUP_MODEL = "openrouter/auto";
 // Fallback list of known model ids. refreshAiModelSelect() replaces these
-// with the live catalog when one is available (window.__hiroishoAiModels or
-// window.__openbotModels), so newly published models appear without a reload.
+// with the provider-specific list (or the live catalog) when one is available
+// (window.__hiroishoAiModels or window.__openbotModels), so newly published
+// models appear without a reload.
 const AI_MODEL_SUGGESTIONS = [
   "deepseek/deepseek-v4.1-flash-1017",
   "deepseek/deepseek-v4.1-flash",
@@ -12808,125 +12809,75 @@ const AI_MODEL_SUGGESTIONS = [
   "google/gemini-3.8-flash",
   "google/gemini-3.1-pro-preview",
   "anthropic/claude-sonnet-5",
+  "openrouter/free",
   "openai/gpt-5.4",
   "gemini-3.5-flash",
   "gemini-3.1-pro-preview",
-  "gpt-4o",
-  "openrouter/free"
+  "gpt-4o"
 ];
+// Model ids per provider (used to fill the Model ID / Backup Models dropdowns).
+const AI_MODELS_BY_PROVIDER = {
+  openrouter: ["anthropic/claude-sonnet-5.5", "z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-super-vl:free", "recursive/flint-v1.1:free", "openrouter/free"],
+  opencode: ["opencode/big-pickle", "opencode/deepseek-v4.1-flash-free", "opencode/hy4-flash-free", "opencode/mimo-v2.6-flash-free", "opencode/iceman-free", "opencode/muse-ember-1.1-free", "opencode-go/deepseek-v4.1-flash", "opencode-go/hy4-flash", "opencode-go/mimo-v2.6-flash"],
+  openai: ["openai/gpt-5.4"],
+  gemini: ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-pro"]
+};
+function aiModelCatalog() {
+  const g = window.__hiroishoAiModels || window.__openbotModels;
+  if (Array.isArray(g) && g.length) return g;
+  if (g && Array.isArray(g.models)) return g.models.map(m => typeof m === "string" ? m : (m && (m.id || m.value)) || "");
+  return AI_MODEL_SUGGESTIONS.slice();
+}
+function aiModelsForProvider(provider) {
+  if (provider === "custom") return [];
+  // Prefer the live catalog when available (it reflects model updates).
+  if (window.__hiroishoAiModels || window.__openbotModels) {
+    const catalog = aiModelCatalog();
+    if (catalog && catalog.length) return catalog.slice();
+  }
+  if (AI_MODELS_BY_PROVIDER[provider]) return AI_MODELS_BY_PROVIDER[provider].slice();
+  return aiModelCatalog();
+}
+function allModelIds() {
+  const ids = [];
+  for (const p of Object.keys(AI_MODELS_BY_PROVIDER)) {
+    for (const m of AI_MODELS_BY_PROVIDER[p]) if (ids.indexOf(m) < 0) ids.push(m);
+  }
+  if (window.__hiroishoAiModels || window.__openbotModels) {
+    const cat = aiModelCatalog();
+    for (const m of cat) if (ids.indexOf(m) < 0) ids.push(m);
+  }
+  return ids;
+}
+function modelEndpoint(model, fallback) {
+  for (const p of Object.keys(AI_MODELS_BY_PROVIDER)) {
+    if (AI_MODELS_BY_PROVIDER[p].indexOf(model) >= 0) return endpointForProvider(p) || fallback;
+  }
+  return fallback;
+}
+function anyModelWorksWithoutKey(s) {
+  const models = [s.model, ...s.backupModels.filter(m => m)].filter(Boolean);
+  for (const m of models) {
+    let ep = (m === s.model) ? s.endpoint : modelEndpoint(m, s.endpoint);
+    if (!ep) continue;
+    if (ep === endpointForProvider("opencode")) return true;
+  }
+  return false;
+}
 function firstFreeModelId(ids) {
   for (const id of ids) {
     if (id.indexOf(":free") >= 0 || id.indexOf("-free") >= 0) return id;
   }
   return "";
 }
-
-// จัดกลุ่มโมเดลตามผู้ให้บริการ
-function groupModelsByProvider(ids) {
-  const groups = {
-    openrouter: [],
-    "open-code-go": [],
-    openai: [],
-    gemini: [],
-    custom: []
-  };
-  
-  for (const id of ids) {
-    if (id && id.startsWith("openrouter")) {
-      groups.openrouter.push(id);
-    } else if (id && id.startsWith("opencode")) {
-      groups["open-code-go"].push(id);
-    } else if (id && id.startsWith("openai")) {
-      groups.openai.push(id);
-    } else if (id && (id.startsWith("google/gemini") || id.startsWith("gemini"))) {
-      groups.gemini.push(id);
-    } else {
-      groups.custom.push(id);
-    }
-  }
-  
-  return groups;
-}
-
-function populateBackupModelSelect() {
-  const provider = $("selectAiProvider")?.value || "openrouter";
-  const backupSel = $("inputAiBackupModels");
-  if (!backupSel || backupSel.tagName !== "SELECT") return;
-  
-  const allIds = aiModelCatalog();
-  const groups = groupModelsByProvider(allIds);
-  
-  // สร้าง HTML สำหรับ optgroup ตาม provider
-  let opts = ['<option value=""></option>']; // ตัวเลือกว่างแรกหมายถึง "ไม่ใช้โมเดลสำรอง"
-  
-  // เพิ่ม optgroup สำหรับแต่ละผู้ให้บริการ
-  const optgroupMap = {
-    openrouter: { label: "OpenRouter", valueKey: "openrouter" },
-    "open-code-go": { label: "OpenCode Go", valueKey: "open-code-go" },
-    openai: { label: "OpenAI", valueKey: "openai" },
-    gemini: { label: "Google Gemini", valueKey: "gemini" }
-  };
-  
-  for (const [providerKey, groupInfo] of Object.entries(optgroupMap)) {
-    const models = groups[providerKey] || [];
-    if (models.length > 0) {
-      opts.push(`<optgroup label="${groupInfo.label}">`);
-      for (const modelId of models) {
-        opts.push(`<option value="${modelId}"${modelId === "" ? " selected" : ""}>${modelId}</option>`);
-      }
-      opts.push(`</optgroup>`);
-    }
-  }
-  
-  // หาโมเดลที่ถูกเลือกไว้ก่อนหน้า
-  const savedBackup = backupSel.dataset?.current || "";
-  let found = false;
-  
-  // สร้างตัวเลือกทั้งหมด
-  const allOptions = opts.join("");
-  backupSel.innerHTML = allOptions;
-  
-  // Try to restore saved selection
-  if (savedBackup) {
-    const option = backupSel.querySelector(`option[value="${savedBackup}"]`);
-    if (option) {
-      option.selected = true;
-      found = true;
-    }
-  }
-  
-  // หากไม่พบการเลือกเดิม ให้เลือกตัวแรกในแต่ละกลุ่มหรือค่าว่าง
-  if (!found) {
-    // เลือกค่าว่าง (หมายถึงไม่ใช้โมเดลสำรอง) หากเป็นไปได้
-    const emptyOption = backupSel.querySelector("option[value=""]");
-    if (emptyOption) {
-      emptyOption.selected = true;
-    }
-  }
-  
-  if (savedBackup) backupSel.dataset.current = savedBackup;
-}
-
-function aiModelCatalog() {function aiModelCatalog() {
-  const g = window.__hiroishoAiModels || window.__openbotModels;
-  if (Array.isArray(g) && g.length) return g;
-  if (g && Array.isArray(g.models)) return g.models.map(m => typeof m === "string" ? m : (m && (m.id || m.value)) || "");
-  return AI_MODEL_SUGGESTIONS.slice();
-}
 function refreshAiModelSelect() {
   const sel = $("inputAiModelName");
   if (!sel || sel.tagName !== "SELECT") return;
+  const provider = $("selectAiProvider")?.value || "openrouter";
+  const ids = aiModelsForProvider(provider);
   let current = sel.dataset.current || sel.value || "";
-  // ถ้าไม่มีการเลือกไว้ ให้คัดเลือกโมเดลฟรีแรก
-  if (!current) {
-    const ids = aiModelCatalog();
-    current = firstFreeModelId(ids) || "";
-  }
-  const ids = aiModelCatalog();
-  
-  // ปรับปรุง: โหลดโมเดลสำรองพร้อม optgroup ตาม provider
-  populateBackupModelSelect();
-  if (current && ids.indexOf(current) < 0) ids.push(current);
+  if (ids.indexOf(current) < 0) current = "";
+  if (!current) current = firstFreeModelId(ids) || (ids.length ? ids[0] : "");
   const opts = ['<option value=""></option>'];
   for (const id of ids) {
     opts.push('<option value="' + escapeHtml(id) + '"' + (id === current ? " selected" : "") + "></option>");
@@ -12934,23 +12885,65 @@ function refreshAiModelSelect() {
   sel.innerHTML = opts.join("");
   if (current) sel.value = current;
 }
+function refreshAiBackupSelect() {
+  const sel = $("inputAiBackupModels");
+  if (!sel || sel.tagName !== "SELECT") return;
+  const ids = allModelIds();
+  // Only keep selections that are still available for this provider.
+  const current = ids.filter(id => Array.from(sel.options).some(o => o.value === id && o.selected));
+  const opts = ids.map(id => '<option value="' + escapeHtml(id) + '"></option>');
+  sel.innerHTML = opts.join("");
+  for (const id of current) {
+    const o = sel.querySelector('option[value="' + escapeHtml(id) + '"]');
+    if (o) o.selected = true;
+  }
+}
+function applyAiModelControlMode() {
+  const provider = $("selectAiProvider")?.value || "";
+  const isCustom = provider === "custom";
+  $("aiModelNameInputGroup")?.classList.toggle("hidden", !isCustom);
+  $("aiBackupModelsInputGroup")?.classList.toggle("hidden", !isCustom);
+}
 window.__refreshAiModelSelect = refreshAiModelSelect;
+function aiModelValue() {
+  const sel = $("inputAiModelName");
+  if (sel && !sel.classList.contains("hidden")) {
+    return sel.value.trim() || localStorage.getItem("hiroisho_ai_model") || DEFAULT_AI_MODEL;
+  }
+  const inp = $("inputAiModelNameCustom");
+  if (inp) return inp.value.trim() || localStorage.getItem("hiroisho_ai_model") || DEFAULT_AI_MODEL;
+  return localStorage.getItem("hiroisho_ai_model") || DEFAULT_AI_MODEL;
+}
+function aiBackupModelsValue() {
+  const sel = $("inputAiBackupModels");
+  if (sel && !sel.classList.contains("hidden")) {
+    return Array.from(sel.options).filter(o => o.selected).map(o => o.value);
+  }
+  const inp = $("inputAiBackupModelsCustom");
+  if (inp) return inp.value.split(">").map(s => s.trim()).filter(Boolean);
+  const backupModelsStr = localStorage.getItem("hiroisho_ai_backup_models");
+  return backupModelsStr ? JSON.parse(backupModelsStr) : [];
+}
+function endpointForProvider(provider) {
+  if (provider === "openrouter") return "https://openrouter.ai/api/v1/chat/completions";
+  if (provider === "opencode") return "https://opencode.ai/api/v1/chat/completions";
+  if (provider === "openai") return "https://api.openai.com/v1/chat/completions";
+  if (provider === "gemini") return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+  return "";
+}
 function aiSettings() {
   const provider = $("selectAiProvider")?.value || "openrouter";
   let endpoint = "";
-  if (provider === "openrouter") endpoint = "https://openrouter.ai/api/v1/chat/completions";
-  if (provider === "openai") endpoint = "https://api.openai.com/v1/chat/completions";
-  if (provider === "gemini") endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
   if (provider === "custom") endpoint = $("inputAiCustomEndpoint")?.value.trim() || "";
-  const primaryModel = $("inputAiModelName")?.value.trim() || localStorage.getItem("hiroisho_ai_model") || DEFAULT_AI_MODEL;
-  const backupModelsStr = localStorage.getItem("hiroisho_ai_backup_models");
-  const backupModels = backupModelsStr ? JSON.parse(backupModelsStr) : [];
+  else endpoint = endpointForProvider(provider);
+  const model = aiModelValue();
+  const backupModels = aiBackupModelsValue();
   return {
     provider,
     endpoint,
     key: $("inputOpenRouterApiKey")?.value.trim() || localStorage.getItem("hiroisho_ai_key") || "",
-    model: primaryModel,
-    backupModels: backupModels
+    model,
+    backupModels
   };
 }
 function loadAiSettings() {
@@ -12960,19 +12953,27 @@ function loadAiSettings() {
   if ($("inputAiModelName")) {
     const modelSel = $("inputAiModelName");
     modelSel.dataset.current = saved.model || DEFAULT_AI_MODEL;
-    refreshAiModelSelect();
+  }
+  if ($("inputAiModelNameCustom") && (saved.model || DEFAULT_AI_MODEL)) {
+    $("inputAiModelNameCustom").value = saved.model || DEFAULT_AI_MODEL;
+  }
+  refreshAiModelSelect();
+  refreshAiBackupSelect();
+  if (saved.backupModels && Array.isArray(saved.backupModels)) {
+    for (const m of saved.backupModels) {
+      const o = $("inputAiBackupModels")?.querySelector('option[value="' + escapeHtml(m) + '"]');
+      if (o) o.selected = true;
+    }
+  }
+  if ($("inputAiBackupModelsCustom") && saved.backupModels) {
+    $("inputAiBackupModelsCustom").value = saved.backupModels.join(">");
   }
   if ($("inputOpenRouterApiKey")) $("inputOpenRouterApiKey").value = localStorage.getItem("hiroisho_ai_key") || "";
-  if ($("inputAiBackupModels")) {
-    // โหลดค่าที่บันทึกไว้และ refresh optgroup
-    $("inputAiBackupModels").value = saved.backupModels || "";
-    populateBackupModelSelect();
-  }
   toggleAiCustomEndpoint();
 }
 function saveAiSettings() {
   const s = aiSettings();
-  if (!s.key) { showToast("กรุณากรอก API Key", "warn"); return; }
+  if (!anyModelWorksWithoutKey(s) && !s.key) { showToast("กรุณากรอก API Key", "warn"); return; }
   if (s.provider === "custom" && !s.endpoint) { showToast("กรุณากรอก Endpoint", "warn"); return; }
   localStorage.setItem("hiroisho_ai_key", s.key);
   localStorage.setItem("hiroisho_ai_model", s.model);
@@ -12982,16 +12983,12 @@ function saveAiSettings() {
   $("aiApiSettingsPanel")?.classList.add("hidden");
 }
 function toggleAiCustomEndpoint() {
-  // โชว/ดึงฟิลด์ผู้ให้บริการหลัก
-  $("aiCustomEndpointGroup")?.classList.toggle("hidden", $("selectAiProvider")?.value !== "custom");
-  // เมื่อเป็น Custom ให้โชว์ input โมเดลสำรองแทน dropdown
-  const isCustom = $("selectAiProvider")?.value === "custom";
-  $("inputAiBackupModels")?.classList.toggle("hidden", isCustom);
-  $("inputAiBackupModelsCustom")?.classList.toggle("hidden", !isCustom);
-  // เมื่อสลับไป-custom ให้เก็บค่าเดิมกลับมาเพื่อความปลอดภัย
-  if (isCustom && $("inputAiBackupModels").dataset?.current) {
-    $("inputAiBackupModelsCustom").value = $("inputAiBackupModels").dataset.current;
-  }
+  const provider = $("selectAiProvider")?.value || "";
+  $("aiCustomEndpointGroup")?.classList.toggle("hidden", provider !== "custom");
+  applyAiModelControlMode();
+  refreshAiModelSelect();
+  refreshAiBackupSelect();
+}
 function aiBubble(text, who = "ai") {
   const list = $("aiChatMessagesList");
   if (!list) return null;
@@ -13082,23 +13079,28 @@ async function aiImageDataUrl(crop = null, maxWidth = 1600) {
 }
 async function aiRequest(messages) {
   const s = aiSettings();
-  if (!s.key) throw new Error("ยังไม่ได้ตั้งค่า API Key (กด ⚙️ API ด้านบน)");
-  if (!s.endpoint) throw new Error("ยังไม่ได้ตั้งค่า Endpoint");
   
   // Try primary model first, then fallback models
-  const modelsToTry = [s.model, ...s.backupModels.filter(m => m !== "")];
+  const modelsToTry = [s.model, ...s.backupModels.filter(m => m !== "")].filter(m => m);
   
   let lastError = null;
   for (const model of modelsToTry) {
+    // Backup models may belong to a different provider; use that provider's endpoint.
+    const endpoint = (model === s.model) ? s.endpoint : modelEndpoint(model, s.endpoint);
+    if (!endpoint) {
+      lastError = new Error("ยังไม่ได้ตั้งค่า Endpoint สำหรับโมเดล " + model);
+      continue;
+    }
     try {
-      const res = await fetch(s.endpoint, {
+      const headers = {
+        "Content-Type": "application/json",
+        "HTTP-Referer": location.origin,
+        "X-Title": "Hiroisho Pro"
+      };
+      if (s.key) headers["Authorization"] = `Bearer ${s.key}`;
+      const res = await fetch(endpoint, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${s.key}`,
-          "HTTP-Referer": location.origin,
-          "X-Title": "Hiroisho Pro"
-        },
+        headers,
         body: JSON.stringify({ model, messages, temperature: 0.2 })
       });
       if (!res.ok) {
@@ -13142,7 +13144,7 @@ async function aiSendQa() {
   const prompt = input?.value.trim();
   if (!prompt) return;
   const s = aiSettings();
-  if (!s.key) {
+  if (!anyModelWorksWithoutKey(s) && !s.key) {
     aiBubble("กรุณาตั้งค่า API Key ก่อนใช้งาน AI (กดปุ่ม ⚙️ API ด้านบน)", "error");
     $("aiApiSettingsPanel")?.classList.remove("hidden");
     return;
