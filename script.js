@@ -12795,7 +12795,7 @@ async function closeOrLeaveRoom() {
 /* ------------------------------------------------------------------ *
  * 16. AI assistant (OpenRouter / OpenAI / Gemini compatible)
  * ------------------------------------------------------------------ */
-const DEFAULT_AI_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+const DEFAULT_AI_MODEL = "openrouter/free";
 const DEFAULT_BACKUP_MODEL = "openrouter/auto";
 // Fallback list of known model ids. refreshAiModelSelect() replaces these
 // with the provider-specific list (or the live catalog) when one is available
@@ -12809,6 +12809,7 @@ const AI_MODEL_SUGGESTIONS = [
   "google/gemini-3.8-flash",
   "google/gemini-3.1-pro-preview",
   "anthropic/claude-sonnet-5",
+  "openrouter/free",
   "openai/gpt-5.4",
   "gemini-3.5-flash",
   "gemini-3.1-pro-preview",
@@ -12863,6 +12864,12 @@ function anyModelWorksWithoutKey(s) {
   }
   return false;
 }
+function firstFreeModelId(ids) {
+  for (const id of ids) {
+    if (id.indexOf(":free") >= 0 || id.indexOf("-free") >= 0) return id;
+  }
+  return "";
+}
 function refreshAiModelSelect() {
   const sel = $("inputAiModelName");
   if (!sel || sel.tagName !== "SELECT") return;
@@ -12870,6 +12877,7 @@ function refreshAiModelSelect() {
   const ids = aiModelsForProvider(provider);
   let current = sel.dataset.current || sel.value || "";
   if (ids.indexOf(current) < 0) current = "";
+  if (!current) current = firstFreeModelId(ids) || (ids.length ? ids[0] : "");
   const opts = ['<option value=""></option>'];
   for (const id of ids) {
     opts.push('<option value="' + escapeHtml(id) + '"' + (id === current ? " selected" : "") + "></option>");
