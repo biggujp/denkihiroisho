@@ -1422,6 +1422,7 @@
           <label class="block text-[10px] text-gray-400 mb-0.5">ผู้ให้บริการ AI (Provider)</label>
           <select id="selectAiProvider" class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-purple-200 font-semibold">
             <option value="openrouter">OpenRouter (https://openrouter.ai/api/v1)</option>
+            <option value="opencode">OpenCode Go (https://opencode.ai)</option>
             <option value="openai">OpenAI (https://api.openai.com/v1)</option>
             <option value="gemini">Google Gemini (Native / OpenAI Compat)</option>
             <option value="custom">Custom Endpoint (กำหนด URL เอง)</option>
@@ -1435,18 +1436,24 @@
           <label class="block text-[10px] text-gray-400 mb-0.5">API Key *</label>
           <input type="password" id="inputOpenRouterApiKey" placeholder="sk-... / AIza..." class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-purple-200 font-mono focus:border-purple-400 focus:outline-none" />
         </div>
-        <div>
-          <label class="block text-[10px] text-gray-400 mb-0.5">ชื่อโมเดล (Model ID)</label>
-          <div class="flex gap-1">
-            <select id="inputAiModelName" class="min-w-0 flex-1 bg-white border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-amber-300 font-mono focus:border-purple-400 focus:outline-none"><option value=""></option></select>
-            <div class="mt-2">
-              <label class="block text-[10px] text-gray-400 mb-0.5">โมเดลสำรอง (Backup Models)</label>
-              <input type="text" id="inputAiBackupModels" placeholder="ใส่ชื่อโมเดลเพิ่มเติม (คั่นด้วยเครื่องหมายจัตวา) เช่น openrouter/anthropic/claude-3.5-sonnet" class="w-full bg-white border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-sky-300 font-mono focus:border-purple-400 focus:outline-none" />
-              <small class="text-[9px] text-gray-500">คั่นหลายตัวด้วยเครื่องหมายจัตวา (>) และระบบจะลองใช้ต่อเมื่อโมเดลหลักล้มเหลว</small>
-            </div>
-            <button id="btnSaveOpenRouterConfig" type="button" class="shrink-0 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]">บันทึก</button>
-          </div>
-        </div>
+        <div id="aiModelPrimaryField" class="space-y-1">
+  <label for="inputAiModelName" class="block text-[10px] font-semibold text-gray-600">โมเดลหลัก (Primary model)</label>
+  <select id="inputAiModelName" class="w-full h-9 bg-white border border-gray-300 rounded-lg px-2 text-[11px] font-mono text-gray-900 focus:border-purple-500 focus:outline-none">
+    <option value="">— เลือกโมเดลหลัก —</option>
+  </select>
+  <input id="inputAiModelNameCustom" type="text" class="hidden w-full h-9 bg-white border border-gray-300 rounded-lg px-2 text-[11px] font-mono text-gray-900" placeholder="พิมพ์ชื่อโมเดล เช่น my-model-large" />
+</div>
+
+<div id="aiModelBackupField" class="space-y-1">
+  <label for="inputAiBackupModels" class="block text-[10px] font-semibold text-gray-600">โมเดลสำรอง (Backup model) <span class="font-normal text-gray-400">· ไม่บังคับ</span></label>
+  <select id="inputAiBackupModels" class="w-full h-9 bg-white border border-gray-300 rounded-lg px-2 text-[11px] font-mono text-gray-900 focus:border-purple-500 focus:outline-none">
+    <option value="">— ไม่ใช้โมเดลสำรอง —</option>
+  </select>
+  <input id="inputAiBackupModelsCustom" type="text" class="hidden w-full h-9 bg-white border border-gray-300 rounded-lg px-2 text-[11px] font-mono text-gray-900" placeholder="ไม่บังคับ เช่น my-model-mini" />
+  <p class="text-[10px] text-gray-500 leading-snug">ใช้เป็นตัวเลือกถัดไปอัตโนมัติเมื่อโมเดลหลักใช้งานไม่ได้</p>
+</div>
+
+<button id="btnSaveOpenRouterConfig" type="button" class="w-full h-9 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs">บันทึก</button>
       </div>
 
       <!-- Blueprint Action Bar -->

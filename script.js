@@ -12795,7 +12795,7 @@ async function closeOrLeaveRoom() {
 /* ------------------------------------------------------------------ *
  * 16. AI assistant (OpenRouter / OpenAI / Gemini compatible)
  * ------------------------------------------------------------------ */
-const DEFAULT_AI_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+const DEFAULT_AI_MODEL = "openrouter/free";
 const DEFAULT_BACKUP_MODEL = "openrouter/auto";
 // Fallback list of known model ids. refreshAiModelSelect() replaces these
 // with the live catalog when one is available (window.__hiroishoAiModels or
@@ -12811,9 +12811,103 @@ const AI_MODEL_SUGGESTIONS = [
   "openai/gpt-5.4",
   "gemini-3.5-flash",
   "gemini-3.1-pro-preview",
-  "gpt-4o"
+  "gpt-4o",
+  "openrouter/free"
 ];
-function aiModelCatalog() {
+function firstFreeModelId(ids) {
+  for (const id of ids) {
+    if (id.indexOf(":free") >= 0 || id.indexOf("-free") >= 0) return id;
+  }
+  return "";
+}
+
+// จัดกลุ่มโมเดลตามผู้ให้บริการ
+function groupModelsByProvider(ids) {
+  const groups = {
+    openrouter: [],
+    "open-code-go": [],
+    openai: [],
+    gemini: [],
+    custom: []
+  };
+  
+  for (const id of ids) {
+    if (id && id.startsWith("openrouter")) {
+      groups.openrouter.push(id);
+    } else if (id && id.startsWith("opencode")) {
+      groups["open-code-go"].push(id);
+    } else if (id && id.startsWith("openai")) {
+      groups.openai.push(id);
+    } else if (id && (id.startsWith("google/gemini") || id.startsWith("gemini"))) {
+      groups.gemini.push(id);
+    } else {
+      groups.custom.push(id);
+    }
+  }
+  
+  return groups;
+}
+
+function populateBackupModelSelect() {
+  const provider = $("selectAiProvider")?.value || "openrouter";
+  const backupSel = $("inputAiBackupModels");
+  if (!backupSel || backupSel.tagName !== "SELECT") return;
+  
+  const allIds = aiModelCatalog();
+  const groups = groupModelsByProvider(allIds);
+  
+  // สร้าง HTML สำหรับ optgroup ตาม provider
+  let opts = ['<option value=""></option>']; // ตัวเลือกว่างแรกหมายถึง "ไม่ใช้โมเดลสำรอง"
+  
+  // เพิ่ม optgroup สำหรับแต่ละผู้ให้บริการ
+  const optgroupMap = {
+    openrouter: { label: "OpenRouter", valueKey: "openrouter" },
+    "open-code-go": { label: "OpenCode Go", valueKey: "open-code-go" },
+    openai: { label: "OpenAI", valueKey: "openai" },
+    gemini: { label: "Google Gemini", valueKey: "gemini" }
+  };
+  
+  for (const [providerKey, groupInfo] of Object.entries(optgroupMap)) {
+    const models = groups[providerKey] || [];
+    if (models.length > 0) {
+      opts.push(`<optgroup label="${groupInfo.label}">`);
+      for (const modelId of models) {
+        opts.push(`<option value="${modelId}"${modelId === "" ? " selected" : ""}>${modelId}</option>`);
+      }
+      opts.push(`</optgroup>`);
+    }
+  }
+  
+  // หาโมเดลที่ถูกเลือกไว้ก่อนหน้า
+  const savedBackup = backupSel.dataset?.current || "";
+  let found = false;
+  
+  // สร้างตัวเลือกทั้งหมด
+  const allOptions = opts.join("");
+  backupSel.innerHTML = allOptions;
+  
+  // Try to restore saved selection
+  if (savedBackup) {
+    const option = backupSel.querySelector(`option[value="${savedBackup}"]`);
+    if (option) {
+      option.selected = true;
+      found = true;
+    }
+  }
+  
+  // หากไม่พบการเลือกเดิม ให้เลือกตัวแรกในแต่ละกลุ่มหรือค่าว่าง
+  if (!found) {
+    // เลือกค่าว่าง (หมายถึงไม่ใช้โมเดลสำรอง) หากเป็นไปได้
+    const emptyOption = backupSel.querySelector("option[value=""]");
+    if (emptyOption) {
+      emptyOption.selected = true;
+    }
+  }
+  
+  if (savedBackup) backupSel.dataset.current = savedBackup;
+}
+
+function aiModelCatalog() {function aiModelCatalog() {
   const g = window.__hiroishoAiModels || window.__openbotModels;
   if (Array.isArray(g) && g.length) return g;
   if (g && Array.isArray(g.models)) return g.models.map(m => typeof m === "string" ? m : (m && (m.id || m.value)) || "");
@@ -12822,8 +12916,16 @@ function aiModelCatalog() {
 function refreshAiModelSelect() {
   const sel = $("inputAiModelName");
   if (!sel || sel.tagName !== "SELECT") return;
-  const current = sel.dataset.current || sel.value || "";
+  let current = sel.dataset.current || sel.value || "";
+  // ถ้าไม่มีการเลือกไว้ ให้คัดเลือกโมเดลฟรีแรก
+  if (!current) {
+    const ids = aiModelCatalog();
+    current = firstFreeModelId(ids) || "";
+  }
   const ids = aiModelCatalog();
+  
+  // ปรับปรุง: โหลดโมเดลสำรองพร้อม optgroup ตาม provider
+  populateBackupModelSelect();
   if (current && ids.indexOf(current) < 0) ids.push(current);
   const opts = ['<option value=""></option>'];
   for (const id of ids) {
@@ -12861,7 +12963,11 @@ function loadAiSettings() {
     refreshAiModelSelect();
   }
   if ($("inputOpenRouterApiKey")) $("inputOpenRouterApiKey").value = localStorage.getItem("hiroisho_ai_key") || "";
-  if ($("inputAiBackupModels")) $("inputAiBackupModels").value = saved.backupModels || "";
+  if ($("inputAiBackupModels")) {
+    // โหลดค่าที่บันทึกไว้และ refresh optgroup
+    $("inputAiBackupModels").value = saved.backupModels || "";
+    populateBackupModelSelect();
+  }
   toggleAiCustomEndpoint();
 }
 function saveAiSettings() {
@@ -12876,8 +12982,16 @@ function saveAiSettings() {
   $("aiApiSettingsPanel")?.classList.add("hidden");
 }
 function toggleAiCustomEndpoint() {
+  // โชว/ดึงฟิลด์ผู้ให้บริการหลัก
   $("aiCustomEndpointGroup")?.classList.toggle("hidden", $("selectAiProvider")?.value !== "custom");
-}
+  // เมื่อเป็น Custom ให้โชว์ input โมเดลสำรองแทน dropdown
+  const isCustom = $("selectAiProvider")?.value === "custom";
+  $("inputAiBackupModels")?.classList.toggle("hidden", isCustom);
+  $("inputAiBackupModelsCustom")?.classList.toggle("hidden", !isCustom);
+  // เมื่อสลับไป-custom ให้เก็บค่าเดิมกลับมาเพื่อความปลอดภัย
+  if (isCustom && $("inputAiBackupModels").dataset?.current) {
+    $("inputAiBackupModelsCustom").value = $("inputAiBackupModels").dataset.current;
+  }
 function aiBubble(text, who = "ai") {
   const list = $("aiChatMessagesList");
   if (!list) return null;
