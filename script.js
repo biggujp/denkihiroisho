@@ -13148,7 +13148,6 @@ async function aiSendQa() {
   const s = aiSettings();
   if (!anyModelWorksWithoutKey(s) && !s.key) {
     aiBubble("กรุณาตั้งค่า API Key ก่อนใช้งาน AI (กดปุ่ม ⚙️ API ด้านบน)", "error");
-    $("aiApiSettingsPanel")?.classList.remove("hidden");
     return;
   }
   input.value = "";
@@ -13277,7 +13276,6 @@ function startAiRegion(mode) {
   const s = aiSettings();
   if (!s.key) {
     aiBubble("กรุณาตั้งค่า API Key ก่อน", "error");
-    $("aiApiSettingsPanel")?.classList.remove("hidden");
     return;
   }
   if (!state.baseW) { showToast("เปิดแบบแปลนก่อน", "warn"); return; }
@@ -14617,37 +14615,6 @@ function bindUI() {
       aiReset();
     });
   };
-  const aiChatDrawerEl = $("aiChatDrawer");
-  if (aiChatDrawerEl) {
-    aiFloatInit(aiChatDrawerEl);
-    // Keep the whole window on screen when its height changes: new chat
-    // bubbles, the API settings panel opening, attachments bar.
-    const aiKeepOnScreen = () => {
-      if (aiChatDrawerEl.classList.contains("hidden")) return;
-      const r = aiChatDrawerEl.getBoundingClientRect();
-      const c = aiFloatClamp(aiChatDrawerEl, r.left, r.top);
-      if (c.x !== Math.round(r.left) || c.y !== Math.round(r.top)) aiFloatApply(aiChatDrawerEl, c.x, c.y);
-    };
-    if (typeof ResizeObserver === "function") {
-      try { new ResizeObserver(aiKeepOnScreen).observe(aiChatDrawerEl); } catch (err) {}
-    }
-    window.addEventListener("resize", () => {
-      if (aiChatDrawerEl.classList.contains("hidden")) return;
-      const r = aiChatDrawerEl.getBoundingClientRect();
-      const c = aiFloatClamp(aiChatDrawerEl, r.left, r.top);
-      aiFloatApply(aiChatDrawerEl, c.x, c.y);
-      if (aiChatDrawerEl.dataset.aiPos) {
-        // window shrank: the saved spot may no longer be fully on screen
-        const vw = window.innerWidth, vh = window.innerHeight;
-        if (c.x + aiChatDrawerEl.offsetWidth > vw - 7 || c.y + aiChatDrawerEl.offsetHeight > vh - 7) {
-          try { localStorage.removeItem(AI_POS_KEY); } catch (err) {}
-          aiChatDrawerEl.dataset.aiPos = "";
-        } else {
-          aiChatDrawerEl.dataset.aiPos = `${c.x},${c.y}`;
-        }
-      }
-    });
-  }
 
   $("btnOpenHiroisho")?.addEventListener("click", openHiroisho);
   $("btnOpenCollab")?.addEventListener("click", async () => {
@@ -14980,27 +14947,9 @@ function bindUI() {
   });
 
   // AI
-  $("btnCloseAiChatDrawer")?.addEventListener("click", () => {
-    const drawer = $("aiChatDrawer");
-    if (!drawer) return;
-    if (drawer.dataset.aiPos) aiFloatSave(drawer);
-    drawer.classList.add("hidden");
-    drawer.classList.remove("flex");
-  });
-  $("btnToggleAiApiSettings")?.addEventListener("click", () => {
-    $("aiApiSettingsPanel")?.classList.toggle("hidden");
-    toggleAiCustomEndpoint();
-  });
-  $("selectAiProvider")?.addEventListener("change", toggleAiCustomEndpoint);
-  $("btnSaveOpenRouterConfig")?.addEventListener("click", saveAiSettings);
   $("btnAiSendQa")?.addEventListener("click", aiSendQa);
   $("inputAiQaPrompt")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); aiSendQa(); }
-  });
-  $("btnClearAiChat")?.addEventListener("click", () => {
-    const list = $("aiChatMessagesList");
-    if (list) list.innerHTML = `<div class="p-2 rounded-xl bg-white border border-gray-300 text-gray-300 text-[11px]">เริ่มบทสนทนาใหม่</div>`;
-    state.ai.attachments = []; renderAiAttachments();
   });
   $("btnAiStartRegionCount")?.addEventListener("click", () => startAiRegion("count-region"));
   $("btnAiFullPageCount")?.addEventListener("click", () => aiCountTarget(null, "ทั้งหน้า"));
