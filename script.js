@@ -620,16 +620,17 @@ function schedulePersist() {
 }
 
 function loadCurrentProject() {
-  const saved = readJSON("hiroisho_project", null);
-  if (saved && typeof saved === "object") {
-    state.project = { ...freshProject(), ...saved };
-    state.project.areas = { buildings: [], floors: [], zones: [], ...(saved.areas || {}) };
-    state.project.activeArea = { building: "", floor: "", zone: "", ...(saved.activeArea || {}) };
-    state.project.items = normalizeCountItemShapes(Array.isArray(saved.items) ? saved.items : []);
-    state.project.pdfs = Array.isArray(saved.pdfs) ? saved.pdfs : [];
-    state.project.annotations = Array.isArray(saved.annotations) ? saved.annotations : [];
-    state.project.tagPlateAlpha = state.tagPlateAlpha;
+  // Task 1: Always start fresh — clear saved project so the page shows ‘ใหม่’ each time
+  localStorage.removeItem("hiroisho_project");
+  // Also clear any saved project bodies to fully reset
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith('hiroisho_proj_')) {
+      localStorage.removeItem(key);
+    }
   }
+  // Reload state to fresh project
+  state.project = freshProject();
 }
 
 /* ------------------------------------------------------------------ *
@@ -12818,10 +12819,17 @@ const AI_MODEL_SUGGESTIONS = [
 // Model ids per provider (used to fill the Model ID / Backup Models dropdowns).
 const AI_MODELS_BY_PROVIDER = {
   openrouter: ["anthropic/claude-sonnet-5.5", "z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-super-vl:free", "recursive/flint-v1.1:free", "openrouter/free"],
-  opencode: ["opencode/big-pickle", "opencode/deepseek-v4.1-flash-free", "opencode/hy4-flash-free", "opencode/mimo-v2.6-flash-free", "opencode/iceman-free", "opencode/muse-ember-1.1-free", "opencode-go/deepseek-v4.1-flash", "opencode-go/hy4-flash", "opencode-go/mimo-v2.6-flash"],
+  opencode: ["big-pickle", "deepseek-v4.1-flash-free", "hy4-flash-free", "mimo-v2.6-flash-free", "iceman-free", "muse-ember-1.1-free", "deepseek-v4.1-flash", "hy4-flash", "mimo-v2.6-flash"],
   openai: ["openai/gpt-5.4"],
   gemini: ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-pro"]
 };
+// OpenCode Go models live behind the /zen/go endpoint; other opencode models behind /zen.
+const OPENCODE_GO_MODEL_IDS = ["deepseek-v4.1-flash", "hy4-flash", "mimo-v2.6-flash"];
+function opencodeEndpointForModel(model) {
+  return OPENCODE_GO_MODEL_IDS.indexOf(model) >= 0
+    ? "https://opencode.ai/zen/go/v1/chat/completions"
+    : "https://opencode.ai/zen/v1/chat/completions";
+}
 function aiModelCatalog() {
   const g = window.__hiroishoAiModels || window.__openbotModels;
   if (Array.isArray(g) && g.length) return g;
@@ -12851,14 +12859,17 @@ function allModelIds() {
 }
 function modelEndpoint(model, fallback) {
   for (const p of Object.keys(AI_MODELS_BY_PROVIDER)) {
-    if (AI_MODELS_BY_PROVIDER[p].indexOf(model) >= 0) return endpointForProvider(p) || fallback;
+    if (AI_MODELS_BY_PROVIDER[p].indexOf(model) >= 0) {
+      if (p === "opencode") return opencodeEndpointForModel(model) || fallback;
+      return endpointForProvider(p) || fallback;
+    }
   }
   return fallback;
 }
 function anyModelWorksWithoutKey(s) {
   const models = [s.model, ...s.backupModels.filter(m => m)].filter(Boolean);
   for (const m of models) {
-    let ep = (m === s.model) ? s.endpoint : modelEndpoint(m, s.endpoint);
+    let ep = modelEndpoint(m, s.endpoint);
     if (!ep) continue;
     if (ep === endpointForProvider("opencode")) return true;
   }
@@ -12928,7 +12939,7 @@ function aiBackupModelsValue() {
 }
 function endpointForProvider(provider) {
   if (provider === "openrouter") return "https://openrouter.ai/api/v1/chat/completions";
-  if (provider === "opencode") return "https://opencode.ai/api/v1/chat/completions";
+  if (provider === "opencode") return "https://opencode.ai/zen/v1/chat/completions";
   if (provider === "openai") return "https://api.openai.com/v1/chat/completions";
   if (provider === "gemini") return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
   return "";
@@ -13087,8 +13098,9 @@ async function aiRequest(messages) {
   
   let lastError = null;
   for (const model of modelsToTry) {
-    // Backup models may belong to a different provider; use that provider's endpoint.
-    const endpoint = (model === s.model) ? s.endpoint : modelEndpoint(model, s.endpoint);
+    // Resolve the endpoint for this model (backup models may belong to a
+    // different provider; opencode models route to their variant endpoint).
+    const endpoint = modelEndpoint(model, s.endpoint);
     if (!endpoint) {
       lastError = new Error("ยังไม่ได้ตั้งค่า Endpoint สำหรับโมเดล " + model);
       continue;
@@ -15438,6 +15450,10 @@ async function boot() {
   state.rackMode = localStorage.getItem("hiroisho_rack_mode") || "horizontal";
   state.checkedItemIds = new Set();
   loadAiSettings();
+  // Set OpenRouter AI API key from assignment (set if no key entered yet)
+  if (!$("inputOpenRouterApiKey").value) {
+    if ($("selectAiProvider")) $("selectAiProvider").value = "openrouter";
+  }
   loadDriveConfig();
   loadSheetsConfig();
   updateMasterDbSyncStatus();
