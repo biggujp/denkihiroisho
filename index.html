@@ -448,10 +448,110 @@
         </div>
       </div>
 
-      <!-- OLD AI COMPONENTS (hidden, replaced by AI Takeoff Dock) -->
-<aside id="aiChatDrawer" class="ai-float hidden bg-white/95 border border-purple-500/40 flex-col overflow-hidden text-xs rounded-2xl shadow-2xl">
-</aside>
-<div id="aiApiSettingsPanel" class="hidden p-2.5 border-b border-gray-800 bg-gray-100/95 space-y-2 shrink-0">
+<!-- AI overlay layer (marker pins / review highlights for the takeoff assistant) -->
+<div id="aiOverlayLayer" class="absolute inset-0 z-20 pointer-events-none overflow-hidden" aria-hidden="true"></div>
+
+<!-- AI Takeoff Dock (AI Takeoff Copilot) -->
+<div id="aiTakeoffDock" role="dialog" aria-modal="false" aria-label="ผู้ช่วยถอดแบบ AI" class="hidden fixed inset-x-0 top-2 bottom-0 z-50 w-full flex-col overflow-hidden bg-white shadow-2xl sm:absolute sm:inset-y-0 sm:left-0 sm:top-0 sm:w-[400px] sm:max-w-full sm:border-r sm:border-emerald-400">
+  <!-- Header -->
+  <div class="shrink-0 border-b border-emerald-200 px-4 py-3 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <i data-lucide="sparkles" class="w-5 h-5 text-emerald-500 shrink-0"></i>
+      <span class="text-sm font-bold text-gray-900 truncate">ผู้ช่วยถอดแบบ AI</span>
+    </div>
+    <div class="flex items-center gap-1 shrink-0">
+      <button id="btnAiDockSettings" type="button" class="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600" title="ตั้งค่าผู้ให้บริการและโมเดล AI" aria-label="ตั้งค่าโมเดล AI">
+        <i data-lucide="settings-2" class="w-4 h-4"></i>
+      </button>
+      <button id="btnCloseAiTakeoffDock" type="button" class="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600" title="ปิดแผงผู้ช่วย" aria-label="ปิดแผงผู้ช่วยถอดแบบ AI">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Stepper -->
+  <nav aria-label="ขั้นตอนผู้ช่วย AI" class="shrink-0 border-b border-emerald-100 px-3 py-2">
+    <div class="grid grid-cols-3 gap-1 text-[11px] font-semibold">
+      <button type="button" data-step="1" class="stepper-item is-active">1. ขอบเขต</button>
+      <button type="button" data-step="2" class="stepper-item" aria-disabled="true">2. ร่างรายการ</button>
+      <button type="button" data-step="3" class="stepper-item" aria-disabled="true">3. ตรวจรับ</button>
+    </div>
+  </nav>
+
+  <div id="aiDockStatus" class="hidden shrink-0 mx-3 mt-2 rounded-lg border px-2.5 py-2 text-[11px] leading-snug" role="status" aria-live="polite"></div>
+
+  <!-- Body -->
+  <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3">
+    <!-- Step 1: Scope -->
+    <div id="aiStepScope" class="space-y-3">
+      <h3 class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">ขั้นที่ 1: เลือกขอบเขตการถอดแบบ</h3>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="flex flex-col gap-1">
+          <span class="text-[11px] text-gray-500">โหมด</span>
+          <select id="aiScopeMode" class="h-9 rounded-lg bg-white border border-gray-300 px-2 text-xs text-gray-900 focus:border-emerald-500 focus:outline-none">
+            <option value="new">ร่างใหม่</option>
+            <option value="existing">ตรวจของเดิม</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-[11px] text-gray-500">เลือกหน้าแบบ</span>
+          <select id="aiSelectPdfPage" class="h-9 rounded-lg bg-white border border-gray-300 px-2 text-xs text-gray-900 focus:border-emerald-500 focus:outline-none">
+            <option value="">— เปิดไฟล์ PDF ก่อน —</option>
+          </select>
+        </label>
+      </div>
+      <fieldset class="space-y-1">
+        <legend class="text-[11px] text-gray-500">ประเภทงานที่ให้ AI อ่าน</legend>
+        <div id="aiScopeKinds" class="grid grid-cols-2 gap-1.5 text-xs text-gray-800">
+          <label class="flex items-center gap-1.5 rounded-lg border border-gray-200 px-2 py-1.5 cursor-pointer hover:bg-gray-50"><input type="checkbox" class="ai-kind accent-emerald-600" value="count" checked /> นับจุด/อุปกรณ์</label>
+          <label class="flex items-center gap-1.5 rounded-lg border border-gray-200 px-2 py-1.5 cursor-pointer hover:bg-gray-50"><input type="checkbox" class="ai-kind accent-emerald-600" value="wire" checked /> เดินสาย</label>
+          <label class="flex items-center gap-1.5 rounded-lg border border-gray-200 px-2 py-1.5 cursor-pointer hover:bg-gray-50"><input type="checkbox" class="ai-kind accent-emerald-600" value="riser" /> แนวดิ่ง (RISER)</label>
+          <label class="flex items-center gap-1.5 rounded-lg border border-gray-200 px-2 py-1.5 cursor-pointer hover:bg-gray-50"><input type="checkbox" class="ai-kind accent-emerald-600" value="rack" /> ราง (RACK)</label>
+        </div>
+      </fieldset>
+      <label class="flex flex-col gap-1">
+        <span class="text-[11px] text-gray-500">คำสั่งเพิ่มเติม (ไม่บังคับ)</span>
+        <textarea id="aiScopeInstruction" rows="2" placeholder="เช่น นับเฉพาะเต้ารับในห้องน้ำ, อ่านเฉพาะโซนสีเหลือง" class="rounded-lg bg-white border border-gray-300 px-2 py-1.5 text-xs text-gray-900 resize-none focus:border-emerald-500 focus:outline-none"></textarea>
+      </label>
+      <button id="btnAiStartAnalysis" type="button" class="w-full h-10 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5">
+        <i data-lucide="scan-line" class="w-4 h-4"></i> ให้ AI อ่านแบบ
+      </button>
+      <p class="text-[10px] text-gray-500 leading-snug">AI จะร่างรายการพร้อมพิกัดบนแบบให้ตรวจก่อนบันทึกจริง ทุกครั้งที่รับรายการจะลงตารางถอดแบบทันทีและยกเลิกได้</p>
+    </div>
+
+    <!-- Step 2: Draft list -->
+    <div id="aiStepTakeoff" class="space-y-3 hidden">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">ขั้นที่ 2: ร่างรายการ</h3>
+        <span id="aiDraftCount" class="text-[10px] text-gray-500"></span>
+      </div>
+      <div id="aiTakeoffCards" class="space-y-2"></div>
+      <button id="btnAiNextStep" type="button" class="w-full h-9 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold">ถัดไป: ตรวจรับ</button>
+    </div>
+
+    <!-- Step 3: Review -->
+    <div id="aiStepReview" class="space-y-3 hidden">
+      <h3 class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">ขั้นที่ 3: ตรวจรับรายการ</h3>
+      <div id="aiReviewCards" class="space-y-2"></div>
+      <div class="flex gap-2">
+        <button id="btnAiAccept" type="button" class="flex-1 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold">รับ</button>
+        <button id="btnAiReject" type="button" class="flex-1 h-9 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold">ปฏิเสธ</button>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button id="btnAiPrevStep" type="button" class="flex-1 h-9 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold">ก่อนหน้า</button>
+        <button id="btnAiFinish" type="button" class="flex-1 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold">สรุปและ export</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="shrink-0 border-t border-emerald-100 px-4 py-2.5 bg-gray-50">
+    <div id="aiSummaryPanel" class="text-[11px] text-gray-600 hidden"></div>
+    <div class="mt-2 flex justify-end gap-2">
+      <button id="btnAiCancel" type="button" class="h-8 px-3 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-gray-600 text-xs font-semibold">ยกเลิก</button>
+      <button id="btnAiConfirm" type="button" class="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">เสร็จสิ้น</button>
+    </div>
+  </div>
 </div>
 
 <!-- AI Region Selection Banner (Multi-Shape: Rect / Polygon / Lasso + Live Dimensions + Adjustable Region) -->

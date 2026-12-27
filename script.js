@@ -14471,20 +14471,10 @@ function bindUI() {
   // the bottom-right (or its last dragged position), never resizes the
   // workspace and never folds the tray - it simply sits above the canvas.
   $("btnOpenAiAssistant")?.addEventListener("click", () => {
-    const drawer = $("aiChatDrawer");
-    if (!drawer) return;
-    drawer.classList.remove("hidden");
-    drawer.classList.add("flex");
-    aiFloatPlace(drawer, true);
-    // The chat list grows with messages (or the API panel opens), so the
-    // window can get taller than when it was placed. Re-clamp once it has
-    // laid out, so the bottom never slides off a small screen.
-    requestAnimationFrame(() => {
-      if (drawer.classList.contains("hidden")) return;
-      const r = drawer.getBoundingClientRect();
-      const c = aiFloatClamp(drawer, r.left, r.top);
-      if (c.x !== Math.round(r.left) || c.y !== Math.round(r.top)) aiFloatApply(drawer, c.x, c.y);
-    });
+    const dock = $("aiTakeoffDock");
+    if (!dock) return;
+    if (dock.classList.contains("hidden")) window.openAiTakeoffDock();
+    else window.closeAiTakeoffDock();
   });
   // ---- US-33 floating AI chat window ----------------------------------
   // Drag by the header bar only (mouse / touch / pen via Pointer Events with
@@ -15758,165 +15748,462 @@ async function boot() {
 }
 
 // ==================== AI TO TAKEOFF DOCK (AI Takeoff Copilot) ====================
-// US-85: desktop ≥1024px → absolute left-0 top-0 bottom-0 z-30 w-[400px] max-w-full
-//          mobile <1024px   → fixed inset-x-0 top-12 bottom-0 z-50 w-full
-// US-86: stepper 1=Scope, 2=Takeoff, 3=Review
-// US-87: overlay layer #aiOverlayLayer draws on the PDF canvas.
+// New assistant panel: 1) scope  2) AI draft  3) human review -> real takeoff rows.
+// Old floating chat drawer stays hidden and is only used as the model-settings host.
+const aiTakeoff = { candidates: [], index: 0, busy: false, step: 1, accepted: 0, rejected: 0 };
+const AI_KIND_LABEL = { count: "นับจุด", wire: "เดินสาย", riser: "แนวดิ่ง", rack: "ราง" };
 
-// Toggle AI Takeoff Dock visibility
 window.toggleAiTakeoffDock = function() {
   const dock = $("aiTakeoffDock");
   if (!dock) return;
-  const isHidden = dock.classList.contains("hidden");
-  dock.classList.toggle("hidden", isHidden);
-  dock.classList.toggle("", !isHidden);
-  // Update button text/aria
-  const btn = $("btnOpenAiAssistant");
-  if (btn) {
-    btn.setAttribute("aria-expanded", String(!isHidden));
-  }
+  if (dock.classList.contains("hidden")) window.openAiTakeoffDock();
+  else window.closeAiTakeoffDock();
 };
 
-// Show the AI Takeoff Dock (called from btnOpenAiAssistant click)
-window.openAiTakeoffDock = function() {
-  const dock = $("aiTakeoffDock");
-  const overlay = $("aiOverlayLayer");
-  if (!dock || !overlay) return;
-  dock.classList.remove("hidden");
-  dock.classList.add(""); // ensure visible
-  // Initialize stepper to step 1
-  selectStepperItem(1);
-  showStepContent(1);
-  // Position overlay at current viewport
-  updateOverlayLayer();
-  // Focus first interactive element
-  const firstInput = dock.querySelector('select, textarea, button');
-  if (firstInput) firstInput.focus();
-};
-
-// Close the AI Takeoff Dock
-window.closeAiTakeoffDock = function() {
-  const dock = $("aiTakeoffDock");
-  if (dock) dock.classList.add("hidden");
-};
-
-// Select stepper item and show corresponding content
-window.selectStepperItem = function(step) {
-  // Update stepper visual
-  const items = document.querySelectorAll(".stepper-item");
-  items.forEach((it, i) => {
-    if (i + 1 === step) {
-      it.classList.add("selected", "stepper-item-circle");
-      it.classList.remove("text-gray-400");
-      const span = it.querySelector("span");
-      if (span) span.classList.remove("hidden", "sm:inline");
-    } else {
-      it.classList.remove("selected", "stepper-item-circle");
-      it.classList.add("text-gray-400");
-      const span = it.querySelector("span");
-      if (span) span.classList.add("hidden", "sm:inline");
+window.populateAiTakeoffPages = function() {
+  const sel = $("aiSelectPdfPage");
+  if (!sel) return;
+  const pdfs = state.project.pdfs || [];
+  const cur = sel.value || (state.project.activePdfId ? `${state.project.activePdfId}::${pageNumber()}` : "");
+  const opts = [];
+  for (const pdf of pdfs) {
+    const n = Math.max(1, Number(pdf.pageCount) || 1);
+    for (let p = 1; p <= n; p++) {
+      opts.push(`<option value="${escapeHtml(pdf.id + "::" + p)}">${escapeHtml(pdf.name || "PDF")} · หน้า ${p}</option>`);
     }
-  });
-  // Show/hide step content
-  showStepContent(step);
-};
-
-// Show step content, hide others
-window.showStepContent = function(step) {
-  // Hide all step containers
-  ["aiStepScope", "aiStepTakeoff", "aiStepReview"].forEach(id => {
-    const el = $(id);
-    if (el) el.classList.add("hidden");
-  });
-  // Show selected step
-  const stepMap = {
-    1: "aiStepScope",
-    2: "aiStepTakeoff",
-    3: "aiStepReview"
-  };
-  const target = stepMap[step];
-  if (target) {
-    const el = $(target);
-    if (el) el.classList.remove("hidden");
   }
+  sel.innerHTML = opts.length ? opts.join("") : '<option value="">— เปิดไฟล์ PDF ก่อน —</option>';
+  if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+  else if (state.project.activePdfId) sel.value = `${state.project.activePdfId}::${pageNumber()}`;
 };
 
-// Create AI overlay layer on PDF canvas
+function aiDockSetStatus(message, tone) {
+  const el = $("aiDockStatus");
+  if (!el) return;
+  if (!message) { el.className = "hidden shrink-0 mx-3 mt-2 rounded-lg border px-2.5 py-2 text-[11px] leading-snug"; el.textContent = ""; return; }
+  const tones = {
+    info: "bg-sky-50 border-sky-200 text-sky-800",
+    success: "bg-emerald-50 border-emerald-200 text-emerald-800",
+    warn: "bg-amber-50 border-amber-200 text-amber-800",
+    error: "bg-rose-50 border-rose-200 text-rose-700"
+  };
+  el.className = `shrink-0 mx-3 mt-2 rounded-lg border px-2.5 py-2 text-[11px] leading-snug ${tones[tone] || tones.info}`;
+  el.textContent = message;
+}
+function aiDockEmptyCard(text) {
+  return `<div class="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-3 text-[11px] leading-relaxed text-gray-600">${text}</div>`;
+}
+function aiConfidenceInfo(c) {
+  const key = c === "high" ? "high" : c === "low" ? "low" : "medium";
+  const map = {
+    high: ["ความมั่นใจสูง", "bg-emerald-50 text-emerald-700 border-emerald-200"],
+    medium: ["ความมั่นใจกลาง", "bg-amber-50 text-amber-700 border-amber-200"],
+    low: ["ควรตรวจเพิ่ม", "bg-rose-50 text-rose-700 border-rose-200"]
+  };
+  return { label: map[key][0], cls: map[key][1] };
+}
+
 window.updateOverlayLayer = function() {
   const overlay = $("aiOverlayLayer");
-  const canvas = $("pdfRenderCanvas");
-  if (!overlay || !canvas) return;
-  // Set overlay to canvas size
-  overlay.style.width = canvas.clientWidth + "px";
-  overlay.style.height = canvas.clientHeight + "px";
-  // Clear any previous overlay content
+  const ws = $("canvasWorkspace");
+  if (!overlay || !ws) return;
   overlay.innerHTML = "";
-  // TODO: Add actual overlay drawing logic here
-  // This could include: AI region highlights, markers, etc.
+  const r = ws.getBoundingClientRect();
+  overlay.style.width = Math.max(0, Math.round(r.width)) + "px";
+  overlay.style.height = Math.max(0, Math.round(r.height)) + "px";
 };
 
-// Handle mode selection (new scope / check existing)
-window.handleAiModeChange = function(mode) {
-  const modeMap = {
-    new: "aiStepScope",
-    existing: "aiStepScope"
-  };
-  const target = modeMap[mode];
-  if (target) {
-    // Hide all step contents first
-    ["aiStepScope", "aiStepTakeoff", "aiStepReview"].forEach(id => {
-      const el = $(id);
-      if (el) el.classList.add("hidden");
-    });
-    // Show selected step
-    const el = $(target);
-    if (el) el.classList.remove("hidden");
+window.openAiTakeoffDock = function() {
+  const dock = $("aiTakeoffDock");
+  if (!dock) return;
+  window.populateAiTakeoffPages();
+  dock.classList.remove("hidden");
+  dock.setAttribute("aria-hidden", "false");
+  $("btnOpenAiAssistant")?.setAttribute("aria-expanded", "true");
+  window.selectStepperItem(aiTakeoff.step || 1);
+  window.updateOverlayLayer();
+  if (!currentPdf()) aiDockSetStatus("ยังไม่มีไฟล์ PDF — เปิดไฟล์แบบแปลนก่อน แล้วจึงให้ AI ช่วยอ่านแบบ", "warn");
+  const focusTarget = dock.querySelector("#aiStepScope:not(.hidden) select, #aiStepScope:not(.hidden) button, #aiStepReview:not(.hidden) button");
+  if (focusTarget) requestAnimationFrame(() => { try { focusTarget.focus({ preventScroll: true }); } catch (_) {} });
+};
+
+window.closeAiTakeoffDock = function() {
+  const dock = $("aiTakeoffDock");
+  if (!dock) return;
+  dock.classList.add("hidden");
+  dock.setAttribute("aria-hidden", "true");
+  $("btnOpenAiAssistant")?.setAttribute("aria-expanded", "false");
+  window.updateOverlayLayer();
+};
+
+window.showStepContent = function(step) {
+  ["aiStepScope", "aiStepTakeoff", "aiStepReview"].forEach(id => $(id)?.classList.add("hidden"));
+  const target = { 1: "aiStepScope", 2: "aiStepTakeoff", 3: "aiStepReview" }[step];
+  if (target) $(target)?.classList.remove("hidden");
+};
+
+window.selectStepperItem = function(step) {
+  const locked = aiTakeoff.candidates.length === 0;
+  if (step > 1 && locked) {
+    showToast("กด \"ให้ AI อ่านแบบ\" เพื่อสร้างร่างรายการก่อน", "info");
+    step = 1;
   }
+  aiTakeoff.step = step;
+  document.querySelectorAll("#aiTakeoffDock .stepper-item").forEach(el => {
+    const n = Number(el.dataset.step);
+    const active = n === step;
+    el.classList.toggle("is-active", active);
+    el.setAttribute("aria-disabled", n > 1 && locked ? "true" : "false");
+    if (active) el.setAttribute("aria-current", "step");
+    else el.removeAttribute("aria-current");
+  });
+  window.showStepContent(step);
+  if (step === 2) renderAiDraftCards();
+  if (step === 3) renderAiReviewCard();
 };
 
-// Initialize AI Takeoff Dock (called on page load)
+window.handleAiModeChange = function() { window.showStepContent(1); };
+
+function aiKindSummary(c) {
+  if (c.kind === "count") return `${c.qty} จุด`;
+  if (c.kind === "riser") return `${c.qty} จุด · สูง ${Number(c.meters || 0).toFixed(1)} ม.`;
+  return `${c.points.length} จุดบนเส้น`;
+}
+function renderAiDraftCards() {
+  const box = $("aiTakeoffCards");
+  const countEl = $("aiDraftCount");
+  const next = $("btnAiNextStep");
+  if (!box) return;
+  const list = aiTakeoff.candidates;
+  if (countEl) countEl.textContent = list.length ? `${list.length} รายการ` : "";
+  if (next) next.disabled = list.length === 0;
+  if (!list.length) {
+    box.innerHTML = aiDockEmptyCard("ยังไม่มีร่างรายการ — กลับไปขั้นที่ 1 แล้วกด \"ให้ AI อ่านแบบ\" อีกครั้ง");
+    return;
+  }
+  box.innerHTML = list.map((c, i) => {
+    const conf = aiConfidenceInfo(c.confidence);
+    const status = c.status === "accepted"
+      ? '<span class="text-[10px] font-semibold text-emerald-700">รับแล้ว</span>'
+      : c.status === "rejected"
+        ? '<span class="text-[10px] font-semibold text-rose-600">ปฏิเสธแล้ว</span>'
+        : '<span class="text-[10px] text-gray-400">รอตรวจ</span>';
+    return `<div class="rounded-xl border border-gray-200 bg-white p-2.5 space-y-1.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shrink-0">${i + 1}</span>
+            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700">${escapeHtml(AI_KIND_LABEL[c.kind] || c.kind)}</span>
+            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ${conf.cls}">${conf.label}</span>
+          </div>
+          <div class="mt-1 text-xs font-bold text-gray-900 break-words">${escapeHtml(c.label || "รายการจาก AI")}</div>
+          <div class="text-[11px] text-gray-600">${escapeHtml(aiKindSummary(c))}</div>
+        </div>
+        ${status}
+      </div>
+    </div>`;
+  }).join("");
+}
+function renderAiReviewCard() {
+  const box = $("aiReviewCards");
+  const accept = $("btnAiAccept");
+  const reject = $("btnAiReject");
+  const finish = $("btnAiFinish");
+  if (!box) return;
+  const total = aiTakeoff.candidates.length;
+  const pendingCount = aiTakeoff.candidates.filter(c => c.status === "pending").length;
+  if (finish) finish.disabled = total === 0 || pendingCount > 0;
+  if (!total || aiTakeoff.index >= total) {
+    if (accept) accept.disabled = true;
+    if (reject) reject.disabled = true;
+    box.innerHTML = aiDockEmptyCard(`ตรวจครบ ${total} รายการแล้ว — รับเข้าตาราง ${aiTakeoff.accepted} รายการ · ปฏิเสธ ${aiTakeoff.rejected} รายการ` + (pendingCount === 0 && total > 0 ? '<div class="mt-1 text-emerald-700 font-semibold">พร้อมสรุปและ export</div>' : ""));
+    return;
+  }
+  if (accept) accept.disabled = false;
+  if (reject) reject.disabled = false;
+  const c = aiTakeoff.candidates[aiTakeoff.index];
+  const conf = aiConfidenceInfo(c.confidence);
+  box.innerHTML = `<div class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-2">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[10px] font-semibold text-gray-500">รายการที่ ${aiTakeoff.index + 1} / ${total}</span>
+      <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ${conf.cls}">${conf.label}</span>
+    </div>
+    <div class="text-sm font-bold text-gray-900 break-words">${escapeHtml(c.label || "รายการจาก AI")}</div>
+    <div class="flex items-center gap-1.5 flex-wrap">
+      <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full border border-emerald-200 bg-white text-emerald-700">${escapeHtml(AI_KIND_LABEL[c.kind] || c.kind)}</span>
+      <span class="text-[11px] text-gray-700">${escapeHtml(aiKindSummary(c))}</span>
+    </div>
+    ${c.note ? `<div class="text-[11px] text-gray-600">${escapeHtml(c.note)}</div>` : ""}
+    <div class="text-[10px] text-gray-500">กด "รับ" เพื่อบันทึกลงตารางถอดแบบทันที หรือ "ปฏิเสธ" เพื่อข้ามรายการนี้</div>
+  </div>`;
+  const summary = $("aiSummaryPanel");
+  if (summary) {
+    summary.classList.remove("hidden");
+    summary.textContent = `รับแล้ว ${aiTakeoff.accepted} รายการ · รอตรวจ ${pendingCount} รายการ`;
+  }
+}
+
+function buildAiKindPrompt(kind, instruction) {
+  const base = "อ่านภาพแบบแปลน電気นี้อย่างละเอียด ตอบเป็น JSON เท่านั้น ห้ามมีข้อความอธิบายอื่นนอก JSON".replace("電気", "ไฟฟ้า");
+  const extra = instruction ? `\nคำสั่งเพิ่มเติมจากผู้ใช้: ${instruction}` : "";
+  if (kind === "count") {
+    return base + `\nงาน: นับอุปกรณ์ไฟฟ้า/สัญลักษณ์ในแบบทุกชิ้น แยกตามชนิดอุปกรณ์ เช่น เต้ารับ, สวิตช์, โคมไฟ, ตู้ไฟ\nรูปแบบ: {"items":[{"x":0.12,"y":0.34,"qty":1,"label":"เต้ารับ","confidence":"high","note":""}]}\n- x,y เป็นพิกัดกึ่งกลางของแต่ละชิ้นในภาพ อัตราส่วน 0..1 (ซ้ายบน=0,0)\n- ถ้าไม่พบให้ตอบ {"items":[]}\n- confidence เป็น high, medium หรือ low ตามความชัดเจนของภาพ` + extra;
+  }
+  if (kind === "wire") {
+    return base + `\nงาน: หาเส้นทางเดินสาย/ท่อในแบบ แต่ละเส้นให้ลากจุดตามแนวเส้น\nรูปแบบ: {"runs":[{"points":[[0.10,0.20],[0.35,0.20],[0.50,0.42]],"label":"VVF 2.0-2C","confidence":"medium","note":""}]}\n- points เป็นพิกัด 0..1 ของภาพ เรียงตามเส้นทางอย่างน้อย 2 จุด\n- label ใส่ชนิด/ขนาดสายตามที่เห็นในแบบ\n- ถ้าไม่พบให้ตอบ {"runs":[]}` + extra;
+  }
+  if (kind === "riser") {
+    return base + `\nงาน: หาจุดแนวดิ่ง (RISER) ขึ้น-ลง ของสายหรือท่อในแบบ\nรูปแบบ: {"items":[{"x":0.30,"y":0.40,"qty":1,"meters":3.0,"label":"RISER","confidence":"medium","note":""}]}\n- x,y เป็นพิกัด 0..1 ของจุดบนแบบ\n- meters คือความสูง/ความยาวแนวดิ่ง ถ้าอ่านจากแบบไม่ได้ให้ใส่ 3.0\n- ถ้าไม่พบให้ตอบ {"items":[]}` + extra;
+  }
+  return base + `\nงาน: หาเส้นทางราง (RACK / CABLE TRAY) ในแบบ แต่ละเส้นให้ลากจุดตามแนวราง\nรูปแบบ: {"runs":[{"points":[[0.15,0.25],[0.55,0.25],[0.55,0.60]],"label":"RACK CR","qty":1,"confidence":"medium","note":""}]}\n- points เป็นพิกัด 0..1 ของภาพ อย่างน้อย 2 จุด\n- label ใส่ชนิดรางตามที่เห็น (เช่น CR, RW)\n- ถ้าไม่พบให้ตอบ {"runs":[]}` + extra;
+}
+
+function parseAiCandidates(kind, answer) {
+  const parsed = parseJsonBlock(answer);
+  if (!parsed) return [];
+  const raw = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : (Array.isArray(parsed.runs) ? parsed.runs : []));
+  const out = [];
+  const conf = v => (v === "high" || v === "low") ? v : "medium";
+  for (const it of raw) {
+    if (!it || typeof it !== "object") continue;
+    if (kind === "count" || kind === "riser") {
+      const x = Number(it.x), y = Number(it.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      out.push({
+        kind, x: clamp(x, 0, 1), y: clamp(y, 0, 1), qty: clamp(Math.round(Number(it.qty) || 1), 1, 999),
+        meters: kind === "riser" ? clamp(Number(it.meters) || 3, 0.1, 999) : 0,
+        label: String(it.label || it.name || (kind === "riser" ? "RISER" : "อุปกรณ์")).slice(0, 80),
+        note: String(it.note || "").slice(0, 160), confidence: conf(it.confidence), status: "pending"
+      });
+    } else {
+      const pts = Array.isArray(it.points) ? it.points.map(p => [Number(p[0]), Number(p[1])]).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1])).map(p => [clamp(p[0], 0, 1), clamp(p[1], 0, 1)]) : [];
+      if (pts.length < 2) continue;
+      out.push({
+        kind, points: pts, qty: clamp(Math.round(Number(it.qty) || 1), 1, 99),
+        label: String(it.label || (kind === "rack" ? "RACK" : "สายไฟ")).slice(0, 80),
+        note: String(it.note || "").slice(0, 160), confidence: conf(it.confidence), status: "pending"
+      });
+    }
+  }
+  return out;
+}
+
+function addAiCandidateToProject(c) {
+  pushUndo();
+  let item = null;
+  const area = { ...state.project.activeArea };
+  const pdfId = state.project.activePdfId;
+  const page = pageNumber();
+  if (c.kind === "count") {
+    const cat = { id: "ai-count", category: "AI ถอดแบบ", name: c.label || "อุปกรณ์", spec1: "", spec2: "", spec3: "" };
+    item = newCountItem({ x: c.x, y: c.y }, cat, c.qty || 1);
+    item.color = "#7c3aed"; item.source = "ai"; item.aiConfidence = c.confidence;
+  } else if (c.kind === "riser") {
+    const cfg = wirePreset();
+    item = {
+      id: uid("riser"), type: "riser", rack: false, pdfId, page,
+      x: c.x, y: c.y, dir: state.riserDir === "↓" ? "↓" : "↑",
+      shape: normalizeRiserShape(state.riserShape), markerSize: markerSizeForKind("wireRiser"),
+      meters: clamp(Number(c.meters) || state.riserMeters || 3, 0.1, 999),
+      color: "#059669", side: cfg.side, circuit: cfg.circuit, wireType: cfg.wireType, wireSize: cfg.wireSize,
+      conduitCount: cfg.conduitCount, conduitType: cfg.conduitType, sharedConduit: Boolean(cfg.sharedConduit),
+      wiringMethod: cfg.wiringMethod, conduitMethod: cfg.conduitMethod,
+      area, system: state.project.activeSystem, source: "ai", aiConfidence: c.confidence, updatedAt: Date.now()
+    };
+  } else if (c.kind === "wire") {
+    item = newWireItem(c.points.map(p => ({ x: p[0], y: p[1] })), wirePreset());
+    item.color = "#0284c7"; item.source = "ai"; item.aiConfidence = c.confidence;
+  } else if (c.kind === "rack") {
+    const pts = c.points.map(p => ({ x: p[0], y: p[1] }));
+    item = {
+      id: uid("rack"), type: "rack", pdfId, page, points: pts, meters: rackMeters(pts, "horizontal"),
+      spec: c.label || (state.masterDb.rackSpecs && state.masterDb.rackSpecs[0]) || "CR",
+      count: clamp(Number(c.qty) || 1, 1, 99), fitting: "", fittingQty: 0, mode: "horizontal",
+      lineWidthPt: wireWidthPt(state.wireWidthMm), color: "#d97706",
+      area, system: state.project.activeSystem, source: "ai", aiConfidence: c.confidence, updatedAt: Date.now()
+    };
+  }
+  if (!item) return false;
+  state.project.items.push(item);
+  afterChange();
+  return true;
+}
+
+async function runAiTakeoffAnalysis() {
+  if (aiTakeoff.busy) return;
+  if (!currentPdf()) {
+    aiDockSetStatus("ยังไม่มีไฟล์ PDF — อัปโหลดหรือเปิดแบบแปลนก่อน แล้วจึงให้ AI ช่วยอ่าน", "warn");
+    showToast("เปิดแบบแปลน PDF ก่อน", "warn");
+    return;
+  }
+  const kinds = [...document.querySelectorAll(".ai-kind:checked")].map(e => e.value);
+  if (!kinds.length) {
+    aiDockSetStatus("เลือกประเภทงานอย่างน้อย 1 อย่าง (นับจุด / เดินสาย / แนวดิ่ง / ราง)", "warn");
+    showToast("เลือกประเภทงานก่อน", "warn");
+    return;
+  }
+  const s = aiSettings();
+  if (!anyModelWorksWithoutKey(s) && !s.key) {
+    aiDockSetStatus("ยังไม่ได้ตั้งค่า API Key — กดไอคอนเฟืองด้านบนเพื่อตั้งค่าผู้ให้บริการ/โมเดล หรือเลือก OpenCode Go ซึ่งใช้งานได้โดยไม่ต้องใส่คีย์", "error");
+    showToast("กรุณาตั้งค่าโมเดล AI ก่อน (ปุ่มเฟืองด้านบน)", "error");
+    return;
+  }
+  aiTakeoff.busy = true;
+  const btn = $("btnAiStartAnalysis");
+  const oldBtn = btn ? btn.innerHTML : "";
+  if (btn) { btn.disabled = true; btn.innerHTML = "กำลังอ่านแบบ…"; }
+  aiDockSetStatus("กำลังเตรียมภาพแบบหน้า " + pageNumber() + " …", "info");
+  try {
+    const img = await aiImageDataUrl(null, 1600);
+    if (!img) throw new Error("อ่านภาพแบบหน้าไม่สำเร็จ");
+    const instruction = $("aiScopeInstruction")?.value.trim() || "";
+    const all = [], failed = [];
+    for (let i = 0; i < kinds.length; i++) {
+      const kind = kinds[i];
+      aiDockSetStatus(`กำลังอ่าน: ${AI_KIND_LABEL[kind] || kind} (${i + 1}/${kinds.length})`, "info");
+      try {
+        const answer = await aiRequest([
+          { role: "system", content: "You are a precise electrical drawing takeoff assistant. Read the blueprint image and return only valid JSON." },
+          { role: "user", content: [
+            { type: "text", text: buildAiKindPrompt(kind, instruction) },
+            { type: "image_url", image_url: { url: img } }
+          ] }
+        ]);
+        const found = parseAiCandidates(kind, answer);
+        found.forEach((c, idx) => { c.id = `aic-${Date.now()}-${i}-${idx}`; all.push(c); });
+      } catch (e) {
+        failed.push(`${AI_KIND_LABEL[kind] || kind}: ${e && e.message ? e.message : e}`);
+      }
+    }
+    aiTakeoff.candidates = all;
+    aiTakeoff.index = 0; aiTakeoff.accepted = 0; aiTakeoff.rejected = 0;
+    const aSum = all.length;
+    if (!aSum) {
+      aiDockSetStatus(failed.length ? `อ่านแบบไม่สำเร็จ: ${failed.join(" · ")}` : "AI ไม่พบรายการในขอบเขตนี้ ลองเปลี่ยนประเภทงานหรือเพิ่มคำสั่งเฉพาะ เช่น \"นับเต้ารับในโซนสีเหลือง\"", failed.length ? "error" : "warn");
+      showToast(failed.length ? "AI อ่านแบบไม่สำเร็จ" : "AI ไม่พบรายการในหน้านี้", failed.length ? "error" : "info");
+      window.selectStepperItem(1);
+      return;
+    }
+    aiDockSetStatus(failed.length ? `อ่านได้ ${aSum} รายการ แต่บางประเภทอ่านไม่สำเร็จ: ${failed.join(" · ")}` : `AI อ่านแบบได้ ${aSum} รายการ — ตรวจรายการแล้วกด "ถัดไป: ตรวจรับ"`, failed.length ? "warn" : "success");
+    showToast(`AI ร่างรายการ ${aSum} รายการ`, "success");
+    window.selectStepperItem(2);
+  } catch (e) {
+    aiDockSetStatus("อ่านแบบไม่สำเร็จ: " + (e && e.message ? e.message : e), "error");
+    showToast("AI อ่านแบบไม่สำเร็จ", "error");
+  } finally {
+    aiTakeoff.busy = false;
+    if (btn) { btn.disabled = false; btn.innerHTML = oldBtn; }
+  }
+}
+
+function aiTakeoffReviewDecision(accepted) {
+  const c = aiTakeoff.candidates[aiTakeoff.index];
+  if (!c) return;
+  if (accepted) {
+    const ok = addAiCandidateToProject(c);
+    c.status = ok ? "accepted" : "rejected";
+    if (ok) aiTakeoff.accepted++; else aiTakeoff.rejected++;
+  } else {
+    c.status = "rejected";
+    aiTakeoff.rejected++;
+  }
+  aiTakeoff.index++;
+  renderAiDraftCards();
+  renderAiReviewCard();
+}
+function aiTakeoffReset() {
+  aiTakeoff.candidates = []; aiTakeoff.index = 0; aiTakeoff.accepted = 0; aiTakeoff.rejected = 0;
+  aiTakeoff.busy = false; aiTakeoff.step = 1;
+  aiDockSetStatus("", "info");
+  const sum = $("aiSummaryPanel");
+  if (sum) { sum.classList.add("hidden"); sum.textContent = ""; }
+  renderAiDraftCards();
+  window.selectStepperItem(1);
+}
+
+function openAiDockSettings() {
+  const drawer = $("aiChatDrawer");
+  if (!drawer) { showToast("ไม่พบหน้าตั้งค่าโมเดล AI", "error"); return; }
+  drawer.classList.remove("hidden");
+  drawer.classList.add("flex");
+  drawer.style.zIndex = "65";
+  drawer.style.left = window.innerWidth >= 640 ? "408px" : "8px";
+  drawer.style.top = "56px";
+  $("aiApiSettingsPanel")?.classList.remove("hidden");
+  if (typeof window.__refreshAiModelSelect === "function") { try { window.__refreshAiModelSelect(); } catch (_) {} }
+  if (window.lucide && typeof window.lucide.createIcons === "function") { try { window.lucide.createIcons(); } catch (_) {} }
+  showToast("ตั้งค่า API Key / ผู้ให้บริการ / โมเดล แล้วกด \"บันทึก\" ในหน้าต่างย่อย", "info");
+}
+
+function bindAiTakeoffDockUI() {
+  $("btnCloseAiTakeoffDock")?.addEventListener("click", window.closeAiTakeoffDock);
+  $("btnAiCancel")?.addEventListener("click", () => {
+    const accepted = aiTakeoff.accepted;
+    aiTakeoffReset();
+    window.closeAiTakeoffDock();
+    if (accepted > 0) showToast(`ปิดแผงแล้ว — รายการที่รับ ${accepted} รายการอยู่ในตารางถอดแบบ`, "success");
+  });
+  $("btnAiConfirm")?.addEventListener("click", () => {
+    const accepted = aiTakeoff.accepted;
+    window.closeAiTakeoffDock();
+    if (accepted > 0) showToast(`เสร็จสิ้น — บันทึกรับเข้า ${accepted} รายการแล้ว`, "success");
+  });
+  $("btnAiDockSettings")?.addEventListener("click", openAiDockSettings);
+  $("btnAiStartAnalysis")?.addEventListener("click", runAiTakeoffAnalysis);
+  $("btnAiNextStep")?.addEventListener("click", () => window.selectStepperItem(3));
+  $("btnAiPrevStep")?.addEventListener("click", () => window.selectStepperItem(2));
+  $("btnAiAccept")?.addEventListener("click", () => aiTakeoffReviewDecision(true));
+  $("btnAiReject")?.addEventListener("click", () => aiTakeoffReviewDecision(false));
+  $("btnAiFinish")?.addEventListener("click", () => {
+    if (aiTakeoff.candidates.some(c => c.status === "pending")) { showToast("ตรวจรายการที่เหลือให้ครบก่อน", "warn"); return; }
+    if (aiTakeoff.accepted <= 0) { showToast("ยังไม่มีรายการที่รับเข้า", "warn"); return; }
+    try { exportExcel(); showToast(`สรุปและส่งออก Excel แล้ว · รับเข้า ${aiTakeoff.accepted} รายการ`, "success"); }
+    catch (e) { showToast("ส่งออก Excel ไม่สำเร็จ: " + (e && e.message ? e.message : e), "error"); }
+    const sum = $("aiSummaryPanel");
+    if (sum) { sum.classList.remove("hidden"); sum.textContent = `เสร็จสิ้น: รับเข้า ${aiTakeoff.accepted} รายการ · ปฏิเสธ ${aiTakeoff.rejected} รายการ · ส่งออก Excel แล้ว`; }
+    const finish = $("btnAiFinish"); if (finish) finish.disabled = true;
+  });
+  document.querySelectorAll("#aiTakeoffDock .stepper-item").forEach(el => {
+    el.addEventListener("click", () => window.selectStepperItem(Number(el.dataset.step)));
+  });
+  $("aiSelectPdfPage")?.addEventListener("change", async (e) => {
+    const val = String(e.target.value || "");
+    const idx = val.lastIndexOf("::");
+    if (idx < 0) return;
+    const pdfId = val.slice(0, idx), p = Number(val.slice(idx + 2)) || 1;
+    if (state.project.activePdfId !== pdfId) {
+      state.project.activePdfId = pdfId;
+      const sel = $("selectActivePdf"); if (sel) sel.value = pdfId;
+    }
+    state.project.activePage = p;
+    state.selectedId = null;
+    try { await renderPdfPage(false); } catch (_) {}
+    renderAll();
+  });
+  const dockEl = $("aiTakeoffDock");
+  if (dockEl) dockEl.setAttribute("aria-hidden", "true");
+  const btn = $("btnOpenAiAssistant");
+  if (btn) { btn.setAttribute("aria-haspopup", "dialog"); btn.setAttribute("aria-expanded", "false"); }
+}
+
 window.initAiTakeoffDock = function() {
-  // Ensure dock is hidden by default
   const dock = $("aiTakeoffDock");
   if (dock) dock.classList.add("hidden");
-  // Ensure overlay layer exists
-  const overlay = $("aiOverlayLayer");
-  if (overlay) {
-    updateOverlayLayer();
-  }
-  // Initialize stepper to step 1
-  selectStepperItem(1);
-  showStepContent(1);
+  window.updateOverlayLayer();
+  window.populateAiTakeoffPages();
+  renderAiDraftCards();
+  renderAiReviewCard();
+  window.selectStepperItem(1);
 };
-
-// Clean up old AI drawer references (prevent memory leaks)
-window.cleanupOldAiComponents = function() {
-  // The old drawer and settings panel are already hidden in HTML
-  // This function ensures no event listeners or references remain active
-  // Can be called on page unload or navigation
-};
-
-// Export current takeoff data as JSON
+window.cleanupOldAiComponents = function() {};
 window.exportAiTakeoffData = function() {
-  const job = {
-    id: "auto-generated-" + Date.now(),
-    mode: "new", // or "existing"
-    pageIndexes: [],
-    kinds: [],
-    instruction: "",
-    status: "in-progress",
-    progress: 0,
-    candidates: []
+  return {
+    id: "takeoff-" + Date.now(), mode: $("aiScopeMode")?.value || "new",
+    page: pageNumber(), candidates: aiTakeoff.candidates.map(c => ({ ...c }))
   };
-  // Collect data from visible step
-  const visibleStep = document.querySelector(".step-content:not(.hidden)");
-  if (visibleStep) {
-    // TODO: Extract actual data from step UI
-  }
-  return job;
 };
-
 // ==================== END AI TO TAKEOFF DOCK ====================
+bindAiTakeoffDockUI();
 boot().catch(err => {
   window.__hiroishoError = String(err && err.stack || err);
   console.error(err);

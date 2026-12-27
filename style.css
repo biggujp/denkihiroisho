@@ -3396,7 +3396,7 @@ body.float-window-dragging #wireTouchFloatingBar .wire-bar-head { cursor: grabbi
   .float-grip::after { content: ""; position: absolute; inset: -6px; }
 }
 @media (max-width: 639px) {
-  #zoomHudBar { padding: 2px 5px; gap: 3px; flex-wrap: wrap; row-gap: 3px; }
+  #zoomHudBar { padding: 2px 5px; gap: 3px; flex-wrap: wrap; row-gap: 3px; top: 8px; bottom: auto; }
   #zoomHudBar button {
     min-width: 24px;
     min-height: 24px;
@@ -3427,4 +3427,29 @@ body.float-window-dragging #wireTouchFloatingBar .wire-bar-head { cursor: grabbi
   #wireTouchFloatingBar { padding: 2px 6px; gap: 3px; }
   #wireTouchFloatingBar .wire-bar-head { padding-bottom: 2px; }
   #wireTouchFloatingBar .wire-controls { gap: 2px; }
+}
+
+/* ---- AI Takeoff Dock (new takeoff assistant) ------------------------- */
+#aiTakeoffDock { display: none; }
+#aiTakeoffDock:not(.hidden) { display: flex; }
+#aiTakeoffDock .stepper-item {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 32px; padding: 4px 6px; border-radius: 8px;
+  border: 1px solid #e5e7eb; background: #fff; color: #6b7280;
+  font-weight: 600; line-height: 1.2; text-align: center; cursor: pointer;
+}
+#aiTakeoffDock .stepper-item:hover { background: #f9fafb; }
+#aiTakeoffDock .stepper-item[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
+#aiTakeoffDock .stepper-item.is-active {
+  border-color: #34d399; background: #ecfdf5; color: #047857;
+}
+#aiTakeoffDock .stepper-item:focus-visible,
+#aiTakeoffDock button:focus-visible,
+#aiTakeoffDock select:focus-visible,
+#aiTakeoffDock textarea:focus-visible { outline: 2px solid #10b981; outline-offset: 1px; }
+#aiTakeoffDock .ai-kind { width: 15px; height: 15px; flex: 0 0 auto; }
+#aiDockStatus.error { color: #be123c; }
+#aiOverlayLayer:empty { display: none; }
+@media (max-width: 639.98px) {
+  #aiTakeoffDock { border-radius: 16px 16px 0 0; }
 }
