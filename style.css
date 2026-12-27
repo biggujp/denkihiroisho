@@ -3301,7 +3301,7 @@ body.float-window-dragging #wireTouchFloatingBar .wire-bar-head { cursor: grabbi
 
 /* Zoom HUD. */
 @media (max-width: 639px) {
-  #zoomHudBar { left: 8px; bottom: 8px; padding: 3px 6px; gap: 5px; max-width: calc(100vw - 68px); }
+  #zoomHudBar { left: 8px; top: 8px; bottom: auto; padding: 3px 6px; gap: 5px; max-width: calc(100vw - 68px); }
   #zoomHudBar .float-grip { width: 20px; height: 20px; }
 }
 
