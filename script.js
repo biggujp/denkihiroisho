@@ -12878,9 +12878,9 @@ function refreshAiModelSelect() {
   let current = sel.dataset.current || sel.value || "";
   if (ids.indexOf(current) < 0) current = "";
   if (!current) current = firstFreeModelId(ids) || (ids.length ? ids[0] : "");
-  const opts = ['<option value=""></option>'];
+  const opts = ['<option value="">— เลือกโมเดล —</option>'];
   for (const id of ids) {
-    opts.push('<option value="' + escapeHtml(id) + '"' + (id === current ? " selected" : "") + "></option>");
+    opts.push('<option value="' + escapeHtml(id) + '"' + (id === current ? " selected" : "") + ">" + escapeHtml(id) + "</option>");
   }
   sel.innerHTML = opts.join("");
   if (current) sel.value = current;
@@ -12891,7 +12891,7 @@ function refreshAiBackupSelect() {
   const ids = allModelIds();
   // Only keep selections that are still available for this provider.
   const current = ids.filter(id => Array.from(sel.options).some(o => o.value === id && o.selected));
-  const opts = ids.map(id => '<option value="' + escapeHtml(id) + '"></option>');
+  const opts = ids.map(id => '<option value="' + escapeHtml(id) + '">' + escapeHtml(id) + '</option>');
   sel.innerHTML = opts.join("");
   for (const id of current) {
     const o = sel.querySelector('option[value="' + escapeHtml(id) + '"]');
@@ -12901,6 +12901,8 @@ function refreshAiBackupSelect() {
 function applyAiModelControlMode() {
   const provider = $("selectAiProvider")?.value || "";
   const isCustom = provider === "custom";
+  $("inputAiModelName")?.classList.toggle("hidden", isCustom);
+  $("inputAiBackupModels")?.classList.toggle("hidden", isCustom);
   $("aiModelNameInputGroup")?.classList.toggle("hidden", !isCustom);
   $("aiBackupModelsInputGroup")?.classList.toggle("hidden", !isCustom);
 }
@@ -12980,7 +12982,7 @@ function saveAiSettings() {
   localStorage.setItem("hiroisho_ai_backup_models", JSON.stringify(s.backupModels));
   writeJSON("hiroisho_ai_config", { provider: s.provider, endpoint: s.endpoint, model: s.model, backupModels: s.backupModels });
   showToast("บันทึกการตั้งค่า AI แล้ว", "success");
-  $("aiApiSettingsPanel")?.classList.add("hidden");
+  closeModal("modalAiDockSettings");
 }
 function toggleAiCustomEndpoint() {
   const provider = $("selectAiProvider")?.value || "";
@@ -16122,20 +16124,20 @@ function aiTakeoffReset() {
 }
 
 function openAiDockSettings() {
-  const drawer = $("aiChatDrawer");
-  if (!drawer) { showToast("ไม่พบหน้าตั้งค่าโมเดล AI", "error"); return; }
-  drawer.classList.remove("hidden");
-  drawer.classList.add("flex");
-  drawer.style.zIndex = "65";
-  drawer.style.left = window.innerWidth >= 640 ? "408px" : "8px";
-  drawer.style.top = "56px";
-  $("aiApiSettingsPanel")?.classList.remove("hidden");
-  if (typeof window.__refreshAiModelSelect === "function") { try { window.__refreshAiModelSelect(); } catch (_) {} }
+  loadAiSettings();
+  openModal("modalAiDockSettings");
   if (window.lucide && typeof window.lucide.createIcons === "function") { try { window.lucide.createIcons(); } catch (_) {} }
-  showToast("ตั้งค่า API Key / ผู้ให้บริการ / โมเดล แล้วกด \"บันทึก\" ในหน้าต่างย่อย", "info");
+  setTimeout(() => { try { $("inputOpenRouterApiKey")?.focus({ preventScroll: true }); } catch (_) {} }, 50);
 }
+function closeAiDockSettings() { closeModal("modalAiDockSettings"); }
 
 function bindAiTakeoffDockUI() {
+  $("btnCloseAiDockSettings")?.addEventListener("click", closeAiDockSettings);
+  $("btnCancelAiDockSettings")?.addEventListener("click", closeAiDockSettings);
+  $("modalAiDockSettings")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeAiDockSettings(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("modalAiDockSettings")?.classList.contains("hidden")) closeAiDockSettings();
+  });
   $("btnCloseAiTakeoffDock")?.addEventListener("click", window.closeAiTakeoffDock);
   $("btnAiCancel")?.addEventListener("click", () => {
     const accepted = aiTakeoff.accepted;
